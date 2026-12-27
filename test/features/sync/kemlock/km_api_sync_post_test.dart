@@ -75,4 +75,38 @@ void main() {
     expect(seen.map((r) => r.method), ['POST', 'GET']);
     expect(seen.last.url.queryParameters['since'], long);
   });
+
+  test('excludeKinds is sent as a query parameter on GET and POST /kem/v1/sync', () async {
+    final seen = <http.Request>[];
+    await _api((_) async => _page(), seen).sync(_server, 't', excludeKinds: const ['agent-receipt-batch']);
+    expect(seen.single.method, 'GET');
+    expect(seen.single.url.queryParameters, {'limit': '500', 'excludeKinds': 'agent-receipt-batch'});
+
+    final seenMulti = <http.Request>[];
+    await _api(
+      (_) async => _page(),
+      seenMulti,
+    ).sync(_server, 't', since: 'c1', limit: 50, excludeKinds: const ['agent-receipt-batch', 'agent-inbox-login', 'agent-receipt-batch']);
+    expect(seenMulti.single.method, 'GET');
+    expect(seenMulti.single.url.queryParameters, {
+      'since': 'c1',
+      'limit': '50',
+      'excludeKinds': 'agent-receipt-batch,agent-inbox-login',
+    });
+
+    final seenPost = <http.Request>[];
+    await _api((_) async => _page(), seenPost).sync(_server, 't', since: long, limit: 100, excludeKinds: const ['agent-receipt-batch']);
+    expect(seenPost.single.method, 'POST');
+    expect(seenPost.single.url.queryParameters, {'excludeKinds': 'agent-receipt-batch'});
+    expect(jsonDecode(seenPost.single.body), {'since': long, 'limit': 100});
+
+    final seenEmpty = <http.Request>[];
+    await _api((_) async => _page(), seenEmpty).sync(_server, 't', excludeKinds: const []);
+    expect(seenEmpty.single.url.queryParameters, {'limit': '500'});
+
+    expect(
+      () => _api((_) async => _page(), []).sync(_server, 't', excludeKinds: const ['bad kind!']),
+      throwsArgumentError,
+    );
+  });
 }

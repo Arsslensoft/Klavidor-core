@@ -36,6 +36,24 @@ abstract final class SealContext {
 
   /// A member's root key, to a space's recovery key.
   static const accountRecovery = 'account-recovery';
+
+  /// `agent1`: wrapping the 32-byte symmetric request key to an enrolled phone.
+  static const agentRequestKey = 'agent-request-key';
+
+  /// `agent1`: sealing the 32,768-byte padded `AgentRelease` to the runner's one-time `kx1` key.
+  static const agentReleaseBox = 'agent-release-box';
+
+  /// `agent1`: wrapping the 32-byte symmetric notice/result key to an enrolled phone.
+  static const agentNoticeKey = 'agent-notice-key';
+
+  /// `agent1`: sealing the 8,192-byte padded `RunnerControl` to the runner's static `kx1` key.
+  static const agentControlBox = 'agent-control-box';
+
+  /// `agent1`: sealing `ApproverSetSigned` to the runner's static `kx1` key.
+  static const agentApproverBox = 'agent-approver-box';
+
+  /// `agent1`: sealing `CapabilityManifestSigned` to the runner's static `kx1` key.
+  static const agentManifestBox = 'agent-manifest-box';
 }
 
 /// The version byte of a box.
@@ -85,6 +103,33 @@ Future<Uint8List> openBox(Uint8List box, Uint8List privateKey, {required String 
   final nonce = Uint8List.sublistView(box, nonceStart, nonceStart + _nonceLength);
   final sealed = Uint8List.sublistView(box, nonceStart + _nonceLength);
   final sharedSecret = await Kx1.decapsulate(ciphertext, privateKey);
+  final key = _boxKey(sharedSecret, contextBytes);
+  try {
+    return await aesGcmDecrypt(key, nonce, sealed, aad: _boxAad(contextBytes, aad));
+  } on AesGcmAuthError {
+    throw const CorruptedException();
+  } finally {
+    wipe(sharedSecret);
+    wipe(key);
+  }
+}
+
+/// Opens [box] with an already-expanded [ExpandedKx1PrivateKey] under [context]
+/// and [aad], skipping ML-KEM-1024 key expansion on repeated calls.
+Future<Uint8List> openBoxExpanded(
+  Uint8List box,
+  ExpandedKx1PrivateKey privateKey, {
+  required String context,
+  List<int> aad = const [],
+}) async {
+  final contextBytes = _contextBytes(context);
+  if (box.length < sealedBoxMinimumLength) throw const MalformedException('a sealed box is too short');
+  if (box[0] != sealedBoxVersion) throw MalformedException('unknown sealed box version ${box[0]}');
+  final ciphertext = Uint8List.sublistView(box, 1, 1 + Kx1.ciphertextLength);
+  final nonceStart = 1 + Kx1.ciphertextLength;
+  final nonce = Uint8List.sublistView(box, nonceStart, nonceStart + _nonceLength);
+  final sealed = Uint8List.sublistView(box, nonceStart + _nonceLength);
+  final sharedSecret = await privateKey.decapsulate(ciphertext);
   final key = _boxKey(sharedSecret, contextBytes);
   try {
     return await aesGcmDecrypt(key, nonce, sealed, aad: _boxAad(contextBytes, aad));

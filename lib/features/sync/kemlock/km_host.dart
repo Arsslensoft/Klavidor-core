@@ -149,6 +149,7 @@ class KmHost implements KemlockBackend {
     this.dedupSites,
     this.onHints,
     this.onMatching,
+    this.excludeKinds = const [],
     this.flush,
     this.reads,
   });
@@ -208,6 +209,9 @@ class KmHost implements KemlockBackend {
   /// Told whether the home has server matching on for the vault, each time a run asks it. The app keeps the answer in the
   /// settings, so matching turned off on another device is off here too.
   final void Function(bool enabled)? onMatching;
+
+  /// Optional item kinds excluded from `/kem/v1/sync` (e.g. `[KmKind.agentReceiptBatch]` on browser extensions).
+  final List<String> excludeKinds;
 
   final _clients = <http.Client>[];
 
@@ -592,6 +596,7 @@ class KmHost implements KemlockBackend {
         dedup: dedup,
         files: fileStore == null ? null : KmFiles(store: fileStore!, connection: connection, server: url, fetchMissing: fetchMissing),
         anchors: anchors,
+        excludeKinds: excludeKinds,
         loadCache: cache.read,
         saveCache: cache.write,
         saveSent: cache.writeSent,

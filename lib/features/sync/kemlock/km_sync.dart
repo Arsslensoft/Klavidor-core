@@ -336,6 +336,7 @@ class KmScopeSync {
     this.files,
     this.anchors,
     this.dedup,
+    this.excludeKinds = const [],
     this.clock = DateTime.now,
   });
 
@@ -365,6 +366,9 @@ class KmScopeSync {
 
   /// The anchors of the account's server spaces, carried in an item of their own; without it, none are carried.
   final KmAnchors? anchors;
+
+  /// Optional item kinds to exclude from `/kem/v1/sync` responses (e.g. `['agent-receipt-batch']` on extensions).
+  final List<String> excludeKinds;
   final DateTime Function() clock;
 
   KmApi get _api => connection.api;
@@ -1095,7 +1099,7 @@ class KmScopeSync {
     while (true) {
       final KmSyncPage? page;
       try {
-        page = await connection.call((token) => _api.sync(server, token, since: since, limit: limit));
+        page = await connection.call((token) => _api.sync(server, token, since: since, limit: limit, excludeKinds: excludeKinds));
       } on KmError catch (e) {
         // A page of large items: ask for fewer
         if (e.problem == KmProblem.tooLarge && limit > 1) {

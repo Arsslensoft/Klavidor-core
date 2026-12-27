@@ -41,6 +41,16 @@ enum SigSuite {
     2 => SigSuite.sig2,
     _ => throw MalformedException('unknown signing key version $version'),
   };
+
+  /// Canonical wire discriminant byte (`0x01` = `sig1`, `0x02` = `sig2`).
+  int toWireByte() => version;
+
+  /// Parses a canonical wire discriminant byte (`0x01` = `sig1`, `0x02` = `sig2`).
+  static SigSuite fromWireByte(int byte) => switch (byte) {
+    0x01 => SigSuite.sig1,
+    0x02 => SigSuite.sig2,
+    _ => throw MalformedException('unknown signing suite wire byte $byte'),
+  };
 }
 
 abstract final class Sig2 {
@@ -156,4 +166,88 @@ abstract final class DualSig {
 Uint8List _signedMessage(String context, List<int> message) {
   if (context.isEmpty) throw ArgumentError.value(context, 'context', 'must not be empty');
   return concatBytes([label('kemlock/v2/sig2'), lp(label(context)), lp(message)]);
+}
+
+/// `m' = "kemlock/v1/sig1" || lp(context) || lp(message)` (for cached `sig1` signing).
+Uint8List _signedMessageSig1(String context, List<int> message) {
+  if (context.isEmpty) throw ArgumentError.value(context, 'context', 'must not be empty');
+  return concatBytes([label('kemlock/v1/sig1'), lp(label(context)), lp(message)]);
+}
+
+/// An expanded `sig1` or `sig2` private key kept in memory across an unlocked
+/// session window so repeated signatures skip ML-DSA keygen, matrix `A_hat`
+/// expansion, and secret-vector NTTs. Call [dispose] when locking the session
+/// to zeroize the expanded NTT secret polynomials and Ed25519 key pair.
+final class ExpandedSigPrivateKey {
+  ExpandedSigPrivateKey._(
+    this.suite,
+    this.publicKey,
+    this._mlDsaKey,
+    this._edKeyPair,
+  );
+
+  final SigSuite suite;
+  final Uint8List publicKey;
+  final ExpandedMlDsaSecretKey _mlDsaKey;
+  final c.SimpleKeyPair _edKeyPair;
+  bool _disposed = false;
+
+  bool get isDisposed => _disposed;
+
+  /// Expands a 64-byte [privateKey] seed once for [suite], precomputing `A_hat`
+  /// and the NTT secret vectors.
+  static Future<ExpandedSigPrivateKey> expand(Uint8List privateKey, {SigSuite suite = SigSuite.sig2}) async {
+    requireLength(privateKey, Sig2.privateKeyLength, 'a signing private key');
+    final seed = Uint8List.fromList(privateKey.sublist(0, 32));
+    final ExpandedMlDsaSecretKey mlDsaKey;
+    try {
+      mlDsaKey = switch (suite) {
+        SigSuite.sig1 => MlDsa65.expandSeed(seed),
+        SigSuite.sig2 => MlDsa87.expandSeed(seed),
+      };
+    } finally {
+      wipe(seed);
+    }
+    final edSeed = Uint8List.fromList(privateKey.sublist(32, 64));
+    final c.SimpleKeyPair edPair;
+    final List<int> edPk;
+    try {
+      edPair = await c.Ed25519().newKeyPairFromSeed(edSeed);
+      edPk = (await edPair.extractPublicKey()).bytes;
+    } catch (_) {
+      mlDsaKey.dispose();
+      rethrow;
+    } finally {
+      wipe(edSeed);
+    }
+    return ExpandedSigPrivateKey._(
+      suite,
+      concatBytes([mlDsaKey.publicKey, edPk]),
+      mlDsaKey,
+      edPair,
+    );
+  }
+
+  /// Signs [message] under [context] using the cached pre-expanded NTT key material.
+  Future<Uint8List> sign(List<int> message, {required String context, Uint8List? randomness}) async {
+    if (_disposed) throw StateError('ExpandedSigPrivateKey has been disposed');
+    final signed = switch (suite) {
+      SigSuite.sig1 => _signedMessageSig1(context, message),
+      SigSuite.sig2 => _signedMessage(context, message),
+    };
+    final mlDsaSignature = switch (suite) {
+      SigSuite.sig1 => MlDsa65.signExpanded(_mlDsaKey, signed, randomness: randomness),
+      SigSuite.sig2 => MlDsa87.signExpanded(_mlDsaKey, signed, randomness: randomness),
+    };
+    final edSignature = (await c.Ed25519().sign(signed, keyPair: _edKeyPair)).bytes;
+    return concatBytes([mlDsaSignature, edSignature]);
+  }
+
+  /// Zeroizes the pre-expanded ML-DSA secret NTT vectors and destroys the Ed25519 key pair.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _mlDsaKey.dispose();
+    _edKeyPair.destroy();
+  }
 }

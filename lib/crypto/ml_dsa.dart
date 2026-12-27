@@ -103,6 +103,53 @@ const _mlDsa87 = _Params(
   cTildeLength: 64,
 );
 
+/// Pre-expanded ML-DSA secret key caching the NTT-form matrix `A_hat` and secret
+/// vectors `s1_hat`, `s2_hat`, `t0_hat` alongside `key`, `tr`, and `publicKey`.
+///
+/// Repeated signatures skip `_expandA` (up to 56 SHAKE128 calls for ML-DSA-87)
+/// and the secret-vector NTT transforms. Call [dispose] when locking the session
+/// to zeroize `s1_hat`, `s2_hat`, `t0_hat`, and `key`.
+final class ExpandedMlDsaSecretKey {
+  ExpandedMlDsaSecretKey._(
+    this._p,
+    this.publicKey,
+    this._aHat,
+    this._s1Hat,
+    this._s2Hat,
+    this._t0Hat,
+    this._key,
+    this._tr,
+  );
+
+  final _Params _p;
+  final Uint8List publicKey;
+  final List<List<Int32List>> _aHat;
+  final List<Int32List> _s1Hat;
+  final List<Int32List> _s2Hat;
+  final List<Int32List> _t0Hat;
+  final Uint8List _key;
+  final Uint8List _tr;
+  bool _disposed = false;
+
+  bool get isDisposed => _disposed;
+
+  /// Zeroizes the secret NTT vectors (`s1_hat`, `s2_hat`, `t0_hat`) and `K`.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    for (final poly in _s1Hat) {
+      poly.fillRange(0, poly.length, 0);
+    }
+    for (final poly in _s2Hat) {
+      poly.fillRange(0, poly.length, 0);
+    }
+    for (final poly in _t0Hat) {
+      poly.fillRange(0, poly.length, 0);
+    }
+    _key.fillRange(0, _key.length, 0);
+  }
+}
+
 /// ML-DSA-44 (FIPS 204, NIST Category 2): key generation, signing and
 /// verifying, used by OpenSSH's `ssh-mldsa44-ed25519` hybrid key type.
 abstract final class MlDsa44 {
@@ -116,8 +163,19 @@ abstract final class MlDsa44 {
 
   static Uint8List publicKeyOf(Uint8List secretKey) => _publicKeyOf(_mlDsa44, secretKey);
 
+  static ExpandedMlDsaSecretKey expandSeed([Uint8List? seed]) => _expandSeed(_mlDsa44, seed);
+
+  static ExpandedMlDsaSecretKey expandSecretKey(Uint8List secretKey) => _expandSecretKey(_mlDsa44, secretKey);
+
   static Uint8List sign(Uint8List secretKey, List<int> message, {List<int> context = const [], Uint8List? randomness}) =>
       _sign(_mlDsa44, secretKey, message, context: context, randomness: randomness);
+
+  static Uint8List signExpanded(
+    ExpandedMlDsaSecretKey secretKey,
+    List<int> message, {
+    List<int> context = const [],
+    Uint8List? randomness,
+  }) => _signExpanded(_mlDsa44, secretKey, message, context: context, randomness: randomness);
 
   static bool verify(Uint8List publicKey, List<int> message, Uint8List signature, {List<int> context = const []}) =>
       _verify(_mlDsa44, publicKey, message, signature, context: context);
@@ -143,6 +201,12 @@ abstract final class MlDsa65 {
   /// parts give: it is not an ML-DSA-65 secret key.
   static Uint8List publicKeyOf(Uint8List secretKey) => _publicKeyOf(_mlDsa65, secretKey);
 
+  /// Expands a 32-byte [seed] xi into a pre-transformed [ExpandedMlDsaSecretKey].
+  static ExpandedMlDsaSecretKey expandSeed([Uint8List? seed]) => _expandSeed(_mlDsa65, seed);
+
+  /// Decodes a 4032-byte packed [secretKey] into a pre-transformed [ExpandedMlDsaSecretKey].
+  static ExpandedMlDsaSecretKey expandSecretKey(Uint8List secretKey) => _expandSecretKey(_mlDsa65, secretKey);
+
   /// The signature of [message] under [secretKey], the 4032-byte expanded
   /// key [keygen] returns, in [context] (FIPS 204 Algorithm 2, ML-DSA.Sign,
   /// pure). Hedged with 32 fresh random bytes, or deterministic with the 32
@@ -152,6 +216,14 @@ abstract final class MlDsa65 {
   /// a context over 255 bytes, or a key with s1 or s2 out of range.
   static Uint8List sign(Uint8List secretKey, List<int> message, {List<int> context = const [], Uint8List? randomness}) =>
       _sign(_mlDsa65, secretKey, message, context: context, randomness: randomness);
+
+  /// Signs [message] using a cached [ExpandedMlDsaSecretKey] without recomputing `A_hat` or secret NTTs.
+  static Uint8List signExpanded(
+    ExpandedMlDsaSecretKey secretKey,
+    List<int> message, {
+    List<int> context = const [],
+    Uint8List? randomness,
+  }) => _signExpanded(_mlDsa65, secretKey, message, context: context, randomness: randomness);
 
   /// Whether [signature] signs [message] under [publicKey] in [context]
   /// (FIPS 204 Algorithm 3, ML-DSA.Verify, pure). False for a signature that
@@ -177,8 +249,19 @@ abstract final class MlDsa87 {
 
   static Uint8List publicKeyOf(Uint8List secretKey) => _publicKeyOf(_mlDsa87, secretKey);
 
+  static ExpandedMlDsaSecretKey expandSeed([Uint8List? seed]) => _expandSeed(_mlDsa87, seed);
+
+  static ExpandedMlDsaSecretKey expandSecretKey(Uint8List secretKey) => _expandSecretKey(_mlDsa87, secretKey);
+
   static Uint8List sign(Uint8List secretKey, List<int> message, {List<int> context = const [], Uint8List? randomness}) =>
       _sign(_mlDsa87, secretKey, message, context: context, randomness: randomness);
+
+  static Uint8List signExpanded(
+    ExpandedMlDsaSecretKey secretKey,
+    List<int> message, {
+    List<int> context = const [],
+    Uint8List? randomness,
+  }) => _signExpanded(_mlDsa87, secretKey, message, context: context, randomness: randomness);
 
   static bool verify(Uint8List publicKey, List<int> message, Uint8List signature, {List<int> context = const []}) =>
       _verify(_mlDsa87, publicKey, message, signature, context: context);
@@ -212,11 +295,83 @@ Uint8List _publicKeyOf(_Params p, Uint8List secretKey) {
   return publicKey;
 }
 
+ExpandedMlDsaSecretKey _expandSeed(_Params p, Uint8List? seed) {
+  final xi = seed ?? randomBytes(32);
+  if (xi.length != 32) throw ArgumentError.value(xi.length, 'seed', 'expected 32 bytes');
+  final h = shake256([...xi, p.k, p.l], 128);
+  try {
+    final rho = Uint8List.fromList(Uint8List.sublistView(h, 0, 32));
+    final rhoPrime = Uint8List.sublistView(h, 32, 96);
+    final key = Uint8List.fromList(Uint8List.sublistView(h, 96, 128));
+    final s1 = [for (var r = 0; r < p.l; r++) _rejBoundedPoly(p, rhoPrime, r)];
+    final s2 = [for (var r = 0; r < p.k; r++) _rejBoundedPoly(p, rhoPrime, r + p.l)];
+    final aHat = _expandA(p, rho);
+    final s1Hat = [for (final s in s1) _ntt(s)];
+    final (t1, t0) = _tFromExpanded(p, aHat, s1Hat, s2);
+    final s2Hat = [for (final s in s2) _ntt(s)];
+    final t0Hat = [for (final t in t0) _ntt(t)];
+    final publicKey = _pkEncode(p, rho, t1);
+    final tr = shake256(publicKey, 64);
+    return ExpandedMlDsaSecretKey._(p, publicKey, aHat, s1Hat, s2Hat, t0Hat, key, tr);
+  } finally {
+    h.fillRange(0, h.length, 0);
+  }
+}
+
+ExpandedMlDsaSecretKey _expandSecretKey(_Params p, Uint8List secretKey) {
+  _checkLength(secretKey, p.secretKeyLength, 'secretKey');
+  final (:rho, :key, :tr, :s1, :s2, :t0) = _skDecode(p, secretKey);
+  final aHat = _expandA(p, rho);
+  final s1Hat = [for (final s in s1) _ntt(s)];
+  final (t1, t0Again) = _tFromExpanded(p, aHat, s1Hat, s2);
+  for (var i = 0; i < p.k; i++) {
+    if (!_samePoly(t0[i], t0Again[i])) throw ArgumentError('ML-DSA: t0 does not match s1 and s2');
+  }
+  final publicKey = _pkEncode(p, rho, t1);
+  if (!_sameBytes(shake256(publicKey, 64), tr)) throw ArgumentError('ML-DSA: tr does not match the public key');
+  final s2Hat = [for (final s in s2) _ntt(s)];
+  final t0Hat = [for (final t in t0) _ntt(t)];
+  return ExpandedMlDsaSecretKey._(
+    p,
+    publicKey,
+    aHat,
+    s1Hat,
+    s2Hat,
+    t0Hat,
+    Uint8List.fromList(key),
+    Uint8List.fromList(tr),
+  );
+}
+
 Uint8List _sign(_Params p, Uint8List secretKey, List<int> message, {required List<int> context, Uint8List? randomness}) {
   _checkLength(secretKey, p.secretKeyLength, 'secretKey');
   if (randomness != null) _checkLength(randomness, 32, 'randomness');
   final mPrime = _messagePrime(message, context);
   return _signInternal(p, secretKey, mPrime, randomness ?? randomBytes(32));
+}
+
+Uint8List _signExpanded(
+  _Params p,
+  ExpandedMlDsaSecretKey secretKey,
+  List<int> message, {
+  required List<int> context,
+  Uint8List? randomness,
+}) {
+  if (!identical(secretKey._p, p)) throw ArgumentError('ML-DSA parameter set mismatch');
+  if (secretKey._disposed) throw StateError('ExpandedMlDsaSecretKey has been disposed');
+  if (randomness != null) _checkLength(randomness, 32, 'randomness');
+  final mPrime = _messagePrime(message, context);
+  return _signWithPrecomputed(
+    p,
+    aHat: secretKey._aHat,
+    s1Hat: secretKey._s1Hat,
+    s2Hat: secretKey._s2Hat,
+    t0Hat: secretKey._t0Hat,
+    key: secretKey._key,
+    tr: secretKey._tr,
+    mPrime: mPrime,
+    rnd: randomness ?? randomBytes(32),
+  );
 }
 
 bool _verify(_Params p, Uint8List publicKey, List<int> message, Uint8List signature, {required List<int> context}) {
@@ -250,6 +405,30 @@ Uint8List _signInternal(_Params p, Uint8List secretKey, Uint8List mPrime, Uint8L
   final s1Hat = [for (final s in s1) _ntt(s)];
   final s2Hat = [for (final s in s2) _ntt(s)];
   final t0Hat = [for (final t in t0) _ntt(t)];
+  return _signWithPrecomputed(
+    p,
+    aHat: aHat,
+    s1Hat: s1Hat,
+    s2Hat: s2Hat,
+    t0Hat: t0Hat,
+    key: key,
+    tr: tr,
+    mPrime: mPrime,
+    rnd: rnd,
+  );
+}
+
+Uint8List _signWithPrecomputed(
+  _Params p, {
+  required List<List<Int32List>> aHat,
+  required List<Int32List> s1Hat,
+  required List<Int32List> s2Hat,
+  required List<Int32List> t0Hat,
+  required Uint8List key,
+  required Uint8List tr,
+  required Uint8List mPrime,
+  required Uint8List rnd,
+}) {
   // mu = H(tr || M', 64), rho'' = H(K || rnd || mu, 64)
   final mu =
       (Keccak.shake256()
@@ -367,6 +546,15 @@ Uint8List _commitment(_Params p, Uint8List mu, List<Int32List> w1) =>
 (List<Int32List>, List<Int32List>) _t(_Params p, Uint8List rho, List<Int32List> s1, List<Int32List> s2) {
   final aHat = _expandA(p, rho);
   final s1Hat = [for (final s in s1) _ntt(Int32List.fromList(s))];
+  return _tFromExpanded(p, aHat, s1Hat, s2);
+}
+
+(List<Int32List>, List<Int32List>) _tFromExpanded(
+  _Params p,
+  List<List<Int32List>> aHat,
+  List<Int32List> s1Hat,
+  List<Int32List> s2,
+) {
   final t1 = <Int32List>[];
   final t0 = <Int32List>[];
   for (var r = 0; r < p.k; r++) {

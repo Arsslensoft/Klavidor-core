@@ -41,6 +41,48 @@ final class _Params {
 const _mlKem768 = _Params(3, 2, 2, 10, 4);
 const _mlKem1024 = _Params(4, 2, 2, 11, 5);
 
+/// Pre-expanded ML-KEM secret key caching the NTT-form matrix `A_hat`, public
+/// vector `t_hat`, secret vector `s_hat`, public-key hash `pkHash`, and implicit
+/// rejection seed `z`.
+///
+/// Repeated decapsulations skip the `k * k` SHAKE128 `_sampleNtt` loops (16 for
+/// ML-KEM-1024), `sha3_256(publicKey)`, and 12-bit polynomial decoding. Call
+/// [dispose] when locking the session to zeroize `s_hat` and `z`.
+final class ExpandedMlKemSecretKey {
+  ExpandedMlKemSecretKey._(
+    this._p,
+    this.publicKey,
+    this._aHat,
+    this._tHat,
+    this._sHat,
+    this._pkHash,
+    this._z,
+  );
+
+  final _Params _p;
+  final Uint8List publicKey;
+
+  /// `k x k` matrix where `_aHat[i][j] = SampleNTT(rho || j || i)` (`A[i][j]`).
+  final List<List<Uint16List>> _aHat;
+  final List<Uint16List> _tHat;
+  final List<Uint16List> _sHat;
+  final Uint8List _pkHash;
+  final Uint8List _z;
+  bool _disposed = false;
+
+  bool get isDisposed => _disposed;
+
+  /// Zeroizes the secret NTT vector `s_hat` and implicit rejection seed `z`.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    for (final poly in _sHat) {
+      poly.fillRange(0, poly.length, 0);
+    }
+    _z.fillRange(0, _z.length, 0);
+  }
+}
+
 /// ML-KEM-1024 key generation, encapsulation and decapsulation, matching
 /// noble's `ml_kem1024`.
 ///
@@ -71,6 +113,23 @@ abstract final class MlKem1024 {
   /// 18). A ciphertext the key didn't make gives SHAKE256(z || cipherText)
   /// instead, as noble does.
   static Uint8List decapsulate(Uint8List cipherText, Uint8List secretKey) => _decapsulate(_mlKem1024, cipherText, secretKey).sharedSecret;
+
+  /// Expands a 64-byte [seed] `d || z` once into a cached [ExpandedMlKemSecretKey].
+  static ExpandedMlKemSecretKey expandSeed([Uint8List? seed]) => _expandKemSeed(_mlKem1024, seed);
+
+  /// Decodes a 3168-byte packed [secretKey] once into a cached [ExpandedMlKemSecretKey].
+  static ExpandedMlKemSecretKey expandSecretKey(Uint8List secretKey) => _expandKemSecretKey(_mlKem1024, secretKey);
+
+  /// Decapsulates [cipherText] using a cached [ExpandedMlKemSecretKey], skipping
+  /// repeated SHAKE128 matrix sampling and public-key hashing.
+  static Uint8List decapsulateExpanded(Uint8List cipherText, ExpandedMlKemSecretKey secretKey) =>
+      _decapsulateExpanded(_mlKem1024, cipherText, secretKey).sharedSecret;
+
+  /// [decapsulateWithMessage] using a cached [ExpandedMlKemSecretKey].
+  static ({Uint8List sharedSecret, Uint8List? message}) decapsulateExpandedWithMessage(
+    Uint8List cipherText,
+    ExpandedMlKemSecretKey secretKey,
+  ) => _decapsulateExpanded(_mlKem1024, cipherText, secretKey);
 
   /// What [decapsulate] gives, and with it the message `m` [encapsulate]
   /// made [cipherText] from. Decapsulation finds that message anyway: it
@@ -106,6 +165,13 @@ abstract final class MlKem768 {
       _encapsulate(_mlKem768, publicKey, message);
 
   static Uint8List decapsulate(Uint8List cipherText, Uint8List secretKey) => _decapsulate(_mlKem768, cipherText, secretKey).sharedSecret;
+
+  static ExpandedMlKemSecretKey expandSeed([Uint8List? seed]) => _expandKemSeed(_mlKem768, seed);
+
+  static ExpandedMlKemSecretKey expandSecretKey(Uint8List secretKey) => _expandKemSecretKey(_mlKem768, secretKey);
+
+  static Uint8List decapsulateExpanded(Uint8List cipherText, ExpandedMlKemSecretKey secretKey) =>
+      _decapsulateExpanded(_mlKem768, cipherText, secretKey).sharedSecret;
 }
 
 ({Uint8List publicKey, Uint8List secretKey}) _keygen(_Params p, Uint8List? seed) {
@@ -153,6 +219,131 @@ abstract final class MlKem768 {
   return _equal(cipherText, again)
       ? (sharedSecret: Uint8List.fromList(kr.sublist(0, 32)), message: m)
       : (sharedSecret: rejected, message: null);
+}
+
+ExpandedMlKemSecretKey _expandKemSeed(_Params p, Uint8List? seed) {
+  final s = seed ?? randomBytes(64);
+  _checkLength(s, 64, 'seed');
+  final k = p.k;
+  final g = sha3_512([...Uint8List.sublistView(s, 0, 32), k]);
+  try {
+    final rho = Uint8List.sublistView(g, 0, 32);
+    final sigma = Uint8List.sublistView(g, 32, 64);
+
+    final sHat = [for (var i = 0; i < k; i++) _ntt(_sampleCbd(_prf(sigma, i, p.eta1), p.eta1))];
+    final aHat = [
+      for (var i = 0; i < k; i++) [for (var j = 0; j < k; j++) _sampleNtt(rho, j, i)],
+    ];
+    final tHat = <Uint16List>[];
+    final publicKey = Uint8List(p.publicKeyLength);
+    for (var i = 0; i < k; i++) {
+      final t = _ntt(_sampleCbd(_prf(sigma, k + i, p.eta1), p.eta1));
+      for (var j = 0; j < k; j++) {
+        _addInPlace(t, _multiplyNtts(aHat[i][j], sHat[j]));
+      }
+      _byteEncode(t, 12, publicKey, i * _polyBytes);
+      tHat.add(t);
+    }
+    publicKey.setAll(_polyBytes * k, rho);
+    final pkHash = sha3_256(publicKey);
+    final z = Uint8List.fromList(Uint8List.sublistView(s, 32, 64));
+    return ExpandedMlKemSecretKey._(p, publicKey, aHat, tHat, sHat, pkHash, z);
+  } finally {
+    g.fillRange(0, g.length, 0);
+  }
+}
+
+ExpandedMlKemSecretKey _expandKemSecretKey(_Params p, Uint8List secretKey) {
+  final publicKey = Uint8List.fromList(_publicKeyIn(p, secretKey));
+  final k = p.k;
+  final k768 = 768 * k;
+  final pkeSecret = Uint8List.sublistView(secretKey, 0, k768 ~/ 2);
+  final sHat = [for (var i = 0; i < k; i++) _byteDecode12(pkeSecret, i * _polyBytes)];
+  final tHat = [for (var i = 0; i < k; i++) _byteDecode12(publicKey, i * _polyBytes)];
+  final rho = Uint8List.sublistView(publicKey, _polyBytes * k);
+  final aHat = [
+    for (var i = 0; i < k; i++) [for (var j = 0; j < k; j++) _sampleNtt(rho, j, i)],
+  ];
+  final pkHash = Uint8List.fromList(Uint8List.sublistView(secretKey, k768 + 32, k768 + 64));
+  final z = Uint8List.fromList(Uint8List.sublistView(secretKey, k768 + 64, k768 + 96));
+  return ExpandedMlKemSecretKey._(p, publicKey, aHat, tHat, sHat, pkHash, z);
+}
+
+({Uint8List sharedSecret, Uint8List? message}) _decapsulateExpanded(
+  _Params p,
+  Uint8List cipherText,
+  ExpandedMlKemSecretKey key,
+) {
+  if (!identical(key._p, p)) throw ArgumentError('ML-KEM parameter set mismatch');
+  if (key._disposed) throw StateError('ExpandedMlKemSecretKey has been disposed');
+  _checkLength(cipherText, p.cipherTextLength, 'cipherText');
+
+  final m = _pkeDecryptExpanded(p, cipherText, key._sHat);
+  final kr = sha3_512(concatBytes([m, key._pkHash]));
+  try {
+    final again = _pkeEncryptExpanded(p, key._aHat, key._tHat, m, Uint8List.sublistView(kr, 32, 64));
+    final rejected = shake256(concatBytes([key._z, cipherText]), 32);
+    if (_equal(cipherText, again)) {
+      rejected.fillRange(0, rejected.length, 0);
+      return (sharedSecret: Uint8List.fromList(kr.sublist(0, 32)), message: m);
+    }
+    m.fillRange(0, m.length, 0);
+    return (sharedSecret: rejected, message: null);
+  } finally {
+    kr.fillRange(0, kr.length, 0);
+  }
+}
+
+Uint8List _pkeEncryptExpanded(
+  _Params p,
+  List<List<Uint16List>> aHat,
+  List<Uint16List> tHat,
+  Uint8List message,
+  Uint8List r,
+) {
+  final k = p.k;
+  final yHat = [for (var i = 0; i < k; i++) _ntt(_sampleCbd(_prf(r, i, p.eta1), p.eta1))];
+  final cipherText = Uint8List(p.cipherTextLength);
+  for (var i = 0; i < k; i++) {
+    final sum = Uint16List(_n);
+    for (var j = 0; j < k; j++) {
+      // A^T[i][j] = A[j][i] = SampleNTT(rho, i, j).
+      _addInPlace(sum, _multiplyNtts(aHat[j][i], yHat[j]));
+    }
+    final u = _invNtt(sum);
+    _addInPlace(u, _sampleCbd(_prf(r, k + i, p.eta2), p.eta2));
+    _compressInPlace(u, p.du);
+    _byteEncode(u, p.du, cipherText, i * 32 * p.du);
+  }
+
+  final sum = Uint16List(_n);
+  for (var i = 0; i < k; i++) {
+    _addInPlace(sum, _multiplyNtts(tHat[i], yHat[i]));
+  }
+  final v = _invNtt(sum);
+  _addInPlace(v, _sampleCbd(_prf(r, 2 * k, p.eta2), p.eta2));
+  final mu = _byteDecode(message, 0, 1);
+  _decompressInPlace(mu, 1);
+  _addInPlace(v, mu);
+  _compressInPlace(v, p.dv);
+  _byteEncode(v, p.dv, cipherText, k * 32 * p.du);
+  return cipherText;
+}
+
+Uint8List _pkeDecryptExpanded(_Params p, Uint8List cipherText, List<Uint16List> sHat) {
+  final w = _byteDecode(cipherText, p.k * 32 * p.du, p.dv);
+  _decompressInPlace(w, p.dv);
+  final sum = Uint16List(_n);
+  for (var i = 0; i < p.k; i++) {
+    final u = _byteDecode(cipherText, i * 32 * p.du, p.du);
+    _decompressInPlace(u, p.du);
+    _addInPlace(sum, _multiplyNtts(sHat[i], _ntt(u)));
+  }
+  _subInPlace(w, _invNtt(sum));
+  _compressInPlace(w, 1);
+  final m = Uint8List(32);
+  _byteEncode(w, 1, m, 0);
+  return m;
 }
 
 /// The public key a secret key holds after its K-PKE half, as a view, once
