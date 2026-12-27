@@ -9,7 +9,7 @@ import { RegistryError } from './http.mjs'
 
 const BASE = 'https://registry.npmjs.org'
 
-const encode = (name) => name.replace('/', '%2f')
+const encode = (name) => name.replaceAll('/', '%2f')
 
 /** "owner/repo" of a GitHub address, in lower case, or null. */
 export function repositoryOf(address) {

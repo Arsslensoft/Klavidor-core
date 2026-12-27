@@ -198,7 +198,7 @@ export function npmPackage(web, name, versions, { created = daysAgo(900) } = {})
       ],
     })
   }
-  web.set(`https://registry.npmjs.org/${name.replace('/', '%2f')}`, document)
+  web.set(`https://registry.npmjs.org/${name.replaceAll('/', '%2f')}`, document)
 }
 
 /** A package-lock.json of { name: version } or { name: { version, script, dev } }. */
