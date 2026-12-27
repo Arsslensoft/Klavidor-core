@@ -219,6 +219,7 @@ final _edgeSpace = RegExp(r'^\s+|\s+$');
 final _totpScheme = RegExp(r'^[Oo][Tt][Pp][Aa][Uu][Tt][Hh]://[Tt][Oo][Tt][Pp]/([^?#]+)\?([^#]+)$');
 final _secretPattern = RegExp(r'^[2-7A-Za-z]+=*$');
 final _positiveInt = RegExp(r'^[1-9]\d{0,5}$');
+final _queryKeyPattern = RegExp(r'^[A-Za-z0-9_-]{1,32}$');
 final _unsafeNameChars = RegExp(r'[\x00-\x1F\x7F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]');
 final _kemlockSafeCodeParam = RegExp(r'(?:^|[?&])kemlock=safe_code(?:&|#|$)', caseSensitive: false);
 
@@ -292,7 +293,10 @@ SafeCode? parseSafeCodeUri(String uri) {
     for (final pair in query.split('&')) {
       final eq = pair.indexOf('=');
       if (eq <= 0) return null;
-      final key = pair.substring(0, eq).toLowerCase();
+      final rawKey = pair.substring(0, eq);
+      // Reject percent-encoded or malformed query keys to prevent parser differentials.
+      if (!_queryKeyPattern.hasMatch(rawKey)) return null;
+      final key = rawKey.toLowerCase();
       // Reject duplicate keys to prevent last-wins vs first-wins parser differentials.
       if (params.containsKey(key)) return null;
       final value = Uri.decodeComponent(pair.substring(eq + 1));

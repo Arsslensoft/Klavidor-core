@@ -159,10 +159,13 @@ void main() {
       expect(withFrag?.name, 'Fam');
     });
 
-    test('rejects duplicate parameters, unsupported wordlists, and sanitizes BiDi/control characters', () {
+    test('rejects duplicate parameters, percent-encoded keys, unsupported wordlists, and sanitizes BiDi/control characters', () {
       // Duplicate query keys (last-wins vs first-wins smuggling) must be rejected.
       expect(parseSafeCodeUri('otpauth://totp/Test:Mom?secret=$rfcSecret&secret=$rfcSecret&period=300&kemlock=safe_code'), isNull);
       expect(parseSafeCodeUri('otpauth://totp/Test:Mom?secret=$rfcSecret&period=30&period=300&kemlock=safe_code'), isNull);
+      // Percent-encoded query keys (e.g. %73ecret or %70eriod) must also be rejected.
+      expect(parseSafeCodeUri('otpauth://totp/Test:Mom?%73ecret=$rfcSecret&secret=$rfcSecret&period=300&kemlock=safe_code'), isNull);
+      expect(parseSafeCodeUri('otpauth://totp/Test:Mom?secret=$rfcSecret&%70eriod=30&period=300&kemlock=safe_code'), isNull);
       expect(parseSafeCodeUri('otpauth://totp/Test:Mom?secret=$rfcSecret&period=300&kemlock=safe_code&wordlist=unknown_fr'), isNull);
       expect(isSafeCodeLinkCandidate('otpauth://totp/Test:Mom?secret=$rfcSecret&algorithm=SHA256&kemlock=safe_code'), isTrue);
       expect(isSafeCodeLinkCandidate('otpauth://totp/GitHub:alice?secret=$rfcSecret&period=30'), isFalse);
