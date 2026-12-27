@@ -15,6 +15,7 @@ import '../models/login.dart';
 import '../models/otp_account.dart';
 import '../models/passkey.dart';
 import '../models/payment_card.dart';
+import '../models/safe_code.dart';
 import '../models/secure_note.dart';
 import '../models/trash.dart' show liveItems;
 import '../models/vault_key.dart';
@@ -90,6 +91,7 @@ class QrItems {
     this.keys = const [],
     this.passkeys = const [],
     this.contacts = const [],
+    this.safeCodes = const [],
   });
 
   static const none = QrItems();
@@ -101,9 +103,11 @@ class QrItems {
   final List<VaultKey> keys;
   final List<Passkey> passkeys;
   final List<Contact> contacts;
+  final List<SafeCode> safeCodes;
 
   /// How many items there are.
-  int get count => logins.length + cards.length + identities.length + notes.length + keys.length + passkeys.length + contacts.length;
+  int get count =>
+      logins.length + cards.length + identities.length + notes.length + keys.length + passkeys.length + contacts.length + safeCodes.length;
 
   bool get isEmpty => count == 0;
 
@@ -111,8 +115,9 @@ class QrItems {
   bool get hasPrivateKeys => keys.any((key) => key.privateKey.isNotEmpty) || passkeys.isNotEmpty;
 
   /// These items as a transfer of the given kind can carry them: a plain transfer carries no passkey.
-  QrItems forTransfer({required bool encrypted}) =>
-      encrypted ? this : QrItems(logins: logins, cards: cards, identities: identities, notes: notes, keys: keys, contacts: contacts);
+  QrItems forTransfer({required bool encrypted}) => encrypted
+      ? this
+      : QrItems(logins: logins, cards: cards, identities: identities, notes: notes, keys: keys, contacts: contacts, safeCodes: safeCodes);
 }
 
 /// What a transfer brought over. The codes of a version 1 transfer have new ids, added now; a version 2 transfer's
@@ -128,6 +133,7 @@ class QrTransfer {
     this.keys = const [],
     this.passkeys = const [],
     this.contacts = const [],
+    this.safeCodes = const [],
     this.version = 1,
   });
 
@@ -140,12 +146,14 @@ class QrTransfer {
   final List<VaultKey> keys;
   final List<Passkey> passkeys;
   final List<Contact> contacts;
+  final List<SafeCode> safeCodes;
 
   /// 1 for codes alone, [qrItemsVersion] for a transfer that may carry items.
   final int version;
 
   /// How many items beside the codes it brought.
-  int get itemCount => logins.length + cards.length + identities.length + notes.length + keys.length + passkeys.length + contacts.length;
+  int get itemCount =>
+      logins.length + cards.length + identities.length + notes.length + keys.length + passkeys.length + contacts.length + safeCodes.length;
 }
 
 /// The codes can't be read. [message] is the text the dialog shows, as `qrVault.ts` worded it.
@@ -273,6 +281,7 @@ Uint8List _compactJson(List<OtpAccount> allAccounts, List<BackupService> allBack
     keys: liveItems(allItems.keys),
     passkeys: liveItems(allItems.passkeys),
     contacts: liveItems(allItems.contacts),
+    safeCodes: liveItems(allItems.safeCodes),
   );
   final withItems = !items.isEmpty;
   final ids = <String>{
@@ -286,6 +295,7 @@ Uint8List _compactJson(List<OtpAccount> allAccounts, List<BackupService> allBack
       for (final i in items.keys) i.id.toLowerCase(),
       for (final i in items.passkeys) i.id.toLowerCase(),
       for (final i in items.contacts) i.id.toLowerCase(),
+      for (final i in items.safeCodes) i.id.toLowerCase(),
     ],
   };
   final accountIds = {for (final a in accounts) a.id};
@@ -315,6 +325,7 @@ Uint8List _compactJson(List<OtpAccount> allAccounts, List<BackupService> allBack
       if (items.keys.isNotEmpty) 'K': [for (final k in items.keys) _carried(k.toJson(), ids)],
       if (items.passkeys.isNotEmpty) 'P': [for (final p in items.passkeys) _carried(p.toJson(), ids)],
       if (items.contacts.isNotEmpty) 'T': [for (final c in items.contacts) _carried(c.toJson(), ids)],
+      if (items.safeCodes.isNotEmpty) 'S': [for (final s in items.safeCodes) _carried(s.toJson(), ids)],
     }),
   );
 }
@@ -535,6 +546,7 @@ QrTransfer _expand(Object? payload, int now) {
     keys: items('K', VaultKey.fromJson, (i) => i.id, (i, id) => i.copyWith(id: id)),
     passkeys: items('P', Passkey.fromJson, (i) => i.id, (i, id) => i.copyWith(id: id)),
     contacts: items('T', Contact.fromJson, (i) => i.id, (i, id) => i.copyWith(id: id)),
+    safeCodes: items('S', SafeCode.fromJson, (i) => i.id, (i, id) => i.copyWith(id: id)),
     version: version,
   );
 }

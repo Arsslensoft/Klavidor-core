@@ -100,8 +100,9 @@ int _rank(String kind) => switch (kind) {
   KmKind.contact => 6,
   KmKind.card => 7,
   KmKind.identity => 8,
-  KmKind.login => 9,
-  _ => 10,
+  KmKind.safeCode => 9,
+  KmKind.login => 10,
+  _ => 11,
 };
 
 /// The plan for [own], the vault's own entries, as items of [owner]'s. An entry with no id is left out.

@@ -32,6 +32,7 @@ import '../../models/otp_account.dart';
 import '../../models/passkey.dart';
 import '../../models/payment_card.dart';
 import '../../models/report_settings.dart';
+import '../../models/safe_code.dart';
 import '../../models/secure_note.dart';
 import '../../models/trash.dart';
 import '../../models/vault_entry.dart';
@@ -99,6 +100,7 @@ class Lists {
     this.cards = const [],
     this.identities = const [],
     this.files = const [],
+    this.safeCodes = const [],
     this.settings = const [],
   });
 
@@ -127,6 +129,9 @@ class Lists {
   /// The vault's File items, each holding one attached file (the `files` list, left out of a file while empty).
   final List<VaultFile> files;
 
+  /// The vault's Safe Codes (shared rotating call-verification codes), left out of a file while empty.
+  final List<SafeCode> safeCodes;
+
   /// The account's report settings: none until the person changes one, else the one item `settingsItemId` names. Only ever in
   /// the vault's own scope, and left out of a file while empty.
   final List<ReportSettings> settings;
@@ -144,6 +149,7 @@ class Lists {
     for (final card in cards) card.id,
     for (final identity in identities) identity.id,
     for (final file in files) file.id,
+    for (final code in safeCodes) code.id,
     for (final item in settings) item.id,
   ];
 
@@ -161,6 +167,7 @@ class Lists {
     if (cards.isNotEmpty) 'cards': [for (final card in cards) card.toJson()],
     if (identities.isNotEmpty) 'identities': [for (final identity in identities) identity.toJson()],
     if (files.isNotEmpty) 'files': [for (final file in files) file.toJson()],
+    if (safeCodes.isNotEmpty) 'safeCodes': [for (final code in safeCodes) code.toJson()],
     if (settings.isNotEmpty) 'settings': [for (final item in settings) item.toJson()],
   };
 
@@ -181,6 +188,7 @@ class Lists {
     cards.length,
     identities.length,
     files.length,
+    safeCodes.length,
     settings.length,
   );
 
@@ -189,7 +197,7 @@ class Lists {
       '$runtimeType(accounts: ${accounts.length}, backupServices: ${backupServices.length}, keys: ${keys.length}, '
       'notes: ${notes.length}, passkeys: ${passkeys.length}, keyAccounts: ${keyAccounts.length}, '
       'contacts: ${contacts.length}, logins: ${logins.length}, cards: ${cards.length}, '
-      'identities: ${identities.length}, files: ${files.length}, settings: ${settings.length})';
+      'identities: ${identities.length}, files: ${files.length}, safeCodes: ${safeCodes.length}, settings: ${settings.length})';
 }
 
 /// One scope's entries and deletions: what a sync file holds once decrypted.
@@ -208,6 +216,7 @@ class SyncDoc extends Lists {
     super.cards,
     super.identities,
     super.files,
+    super.safeCodes,
     super.settings,
     this.deleted = const [],
     this.seq,
@@ -229,6 +238,7 @@ class SyncDoc extends Lists {
     cards: [for (final card in _objects(json['cards'])) PaymentCard.fromJson(card)],
     identities: [for (final identity in _objects(json['identities'])) Identity.fromJson(identity)],
     files: [for (final file in _objects(json['files'])) VaultFile.fromJson(file)],
+    safeCodes: [for (final code in _objects(json['safeCodes'])) SafeCode.fromJson(code)],
     settings: [for (final item in _objects(json['settings'])) ReportSettings.fromJson(item)],
     deleted: [for (final tombstone in _objects(json['deleted'])) Tombstone.fromJson(tombstone)],
     seq: syncSeq(json['seq']),
@@ -244,6 +254,7 @@ class SyncDoc extends Lists {
       'cards',
       'identities',
       'files',
+      'safeCodes',
       'settings',
       'deleted',
       'seq',
@@ -342,6 +353,7 @@ Lists scopeLists(Lists lists, String? scope) => Lists(
   cards: inScope(lists.cards, scope),
   identities: inScope(lists.identities, scope),
   files: inScope(lists.files, scope),
+  safeCodes: inScope(lists.safeCodes, scope),
   settings: scope == null ? lists.settings : const [],
 );
 
@@ -400,6 +412,7 @@ Future<Lists> combineKeyCopies(Lists local, SyncDoc? remote, {int? now}) async {
     cards: local.cards,
     identities: local.identities,
     files: local.files,
+    safeCodes: local.safeCodes,
     settings: local.settings,
   );
 }
@@ -532,6 +545,7 @@ Future<VaultKey> _combineKey(VaultKey winner, VaultKey other, {required int ceil
   final cards = _mergeEntries(local.cards, _trashedNoLaterThan(remote?.cards, ceiling), tombs, ceiling: ceiling);
   final identities = _mergeEntries(local.identities, _trashedNoLaterThan(remote?.identities, ceiling), tombs, ceiling: ceiling);
   final files = _mergeEntries(local.files, _trashedNoLaterThan(remote?.files, ceiling), tombs, ceiling: ceiling);
+  final safeCodes = _mergeEntries(local.safeCodes, _trashedNoLaterThan(remote?.safeCodes, ceiling), tombs, ceiling: ceiling);
   final settings = _mergeEntries(
     local.settings,
     remote?.settings ?? const <ReportSettings>[],
@@ -560,6 +574,7 @@ Future<VaultKey> _combineKey(VaultKey winner, VaultKey other, {required int ceil
     cards: cards,
     identities: identities,
     files: files,
+    safeCodes: safeCodes,
     settings: settings,
     deleted: deleted,
     extra: _withAnchors(remote?.extra ?? const {}, anchors),
@@ -591,6 +606,7 @@ Map<String, int> entryChanges(Lists? doc, {bool trashedOnly = false}) {
   note(doc.cards);
   note(doc.identities);
   note(doc.files);
+  note(doc.safeCodes);
   return out;
 }
 
@@ -653,6 +669,10 @@ bool sameDoc(SyncDoc a, SyncDoc b) {
         'files': [
           for (final file in _sortById([...doc.files])) file.toJson(),
         ],
+      if (doc.safeCodes.isNotEmpty)
+        'safeCodes': [
+          for (final code in _sortById([...doc.safeCodes])) code.toJson(),
+        ],
       if (doc.settings.isNotEmpty)
         'settings': [
           for (final item in _sortById([...doc.settings])) item.toJson(),
@@ -686,6 +706,7 @@ Lists applyScope(Lists all, String? scope, Lists doc) => Lists(
   cards: _placeScope(all.cards, scope, doc.cards),
   identities: _placeScope(all.identities, scope, doc.identities),
   files: _placeScope(all.files, scope, doc.files),
+  safeCodes: _placeScope(all.safeCodes, scope, doc.safeCodes),
   settings: scope == null ? _placeScope(all.settings, scope, doc.settings) : all.settings,
 );
 
@@ -707,6 +728,7 @@ Set<String> heldElsewhere(Lists all, String? scope, Lists doc) => {
   ..._keptOut(all.cards, scope, doc.cards),
   ..._keptOut(all.identities, scope, doc.identities),
   ..._keptOut(all.files, scope, doc.files),
+  ..._keptOut(all.safeCodes, scope, doc.safeCodes),
   // And passkeys, which a space may hold since 2026-12-07
   ..._keptOut(all.passkeys, scope, doc.passkeys),
   if (scope == null) ...[
@@ -730,6 +752,7 @@ bool sameLists(Lists a, Lists b) =>
         _sameEntries(a.cards, b.cards) &&
         _sameEntries(a.identities, b.identities) &&
         _sameEntries(a.files, b.files) &&
+        _sameEntries(a.safeCodes, b.safeCodes) &&
         _sameEntries(a.settings, b.settings);
 
 // Entry by entry, and no text made of either: both sides of a large vault as text stall the screen

@@ -37,6 +37,7 @@ import '../models/login.dart';
 import '../models/otp_account.dart';
 import '../models/passkey.dart';
 import '../models/payment_card.dart';
+import '../models/safe_code.dart';
 import '../models/secure_note.dart';
 import '../models/trash.dart' show TrashableItem;
 import '../models/vault_entry.dart';
@@ -76,6 +77,7 @@ List<VaultEntry<Object?>> entriesOf(Lists lists) => [
   ...lists.cards,
   ...lists.identities,
   ...lists.files,
+  ...lists.safeCodes,
 ];
 
 /// The owner an entry's item id is made for: its space when it is in one, else [account] (the Klavidor Server account's
@@ -242,6 +244,7 @@ bool _inTrash(VaultEntry<Object?>? entry) => switch (entry) {
   final VaultKey item => item.isTrashed,
   final Passkey item => item.isTrashed,
   final VaultFile item => item.isTrashed,
+  final SafeCode item => item.isTrashed,
   final OtpAccount item => item.isTrashed,
   final BackupService item => item.isTrashed,
   final Contact item => item.isTrashed,
@@ -272,6 +275,7 @@ VaultEntry<Object?> _withLinks(VaultEntry<Object?> entry, List<ItemLink> links, 
   final PaymentCard entry => entry.withLinks(links, ownIds: ownIds),
   final Identity entry => entry.withLinks(links, ownIds: ownIds),
   final VaultFile entry => entry.withLinks(links, ownIds: ownIds),
+  final SafeCode entry => entry.withLinks(links, ownIds: ownIds),
   _ => throw ArgumentError.value(entry, 'entry', 'not an entry of a kind this version knows'),
 };
 
@@ -288,6 +292,7 @@ VaultEntry<Object?> _stamped(VaultEntry<Object?> entry, int at) => switch (entry
   final PaymentCard entry => entry.stamped(at),
   final Identity entry => entry.stamped(at),
   final VaultFile entry => entry.stamped(at),
+  final SafeCode entry => entry.stamped(at),
   _ => throw ArgumentError.value(entry, 'entry', 'not an entry of a kind this version knows'),
 };
 
@@ -494,6 +499,7 @@ Lists withNewIds(Lists lists, Map<String, String> newIds, {int? now, bool Functi
     cards: each(lists.cards),
     identities: each(lists.identities),
     files: each(lists.files),
+    safeCodes: each(lists.safeCodes),
     settings: lists.settings,
   );
 }
@@ -660,6 +666,7 @@ VaultEntry<Object?> _entryFrom(VaultEntry<Object?> like, Map<String, Object?> js
   PaymentCard() => PaymentCard.fromJson(json),
   Identity() => Identity.fromJson(json),
   VaultFile() => VaultFile.fromJson(json),
+  SafeCode() => SafeCode.fromJson(json),
   _ => throw ArgumentError.value(like, 'entry', 'not an entry of a kind this version knows'),
 };
 
@@ -923,6 +930,7 @@ VaultEntry<Object?> _withMembers(VaultEntry<Object?> entry, Map<String, Object?>
     PaymentCard() => PaymentCard.fromJson(json),
     Identity() => Identity.fromJson(json),
     VaultFile() => VaultFile.fromJson(json),
+    SafeCode() => SafeCode.fromJson(json),
     _ => throw ArgumentError.value(entry, 'entry', 'not an entry of a kind this version knows'),
   };
 }
@@ -938,6 +946,7 @@ List<CustomField> _fieldsOf(VaultEntry<Object?> entry) => switch (entry) {
   final Login entry => entry.fields,
   final PaymentCard entry => entry.fields,
   final Identity entry => entry.fields,
+  final SafeCode entry => entry.fields,
   _ => const [],
 };
 
@@ -952,6 +961,7 @@ VaultEntry<Object?> _withFields(VaultEntry<Object?> entry, List<CustomField> fie
   final Login entry => entry.copyWith(fields: fields),
   final PaymentCard entry => entry.copyWith(fields: fields),
   final Identity entry => entry.copyWith(fields: fields),
+  final SafeCode entry => entry.copyWith(fields: fields),
   _ => entry,
 };
 

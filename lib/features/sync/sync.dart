@@ -508,6 +508,7 @@ SyncDoc _withoutUnsent(SyncDoc doc, SyncDoc? remote, Set<String> unsent) {
       for (final item in doc.files)
         if (!unsent.contains(item.file.id)) item else ?files[item.id],
     ],
+    safeCodes: doc.safeCodes,
     settings: doc.settings,
     deleted: doc.deleted,
     extra: doc.extra,
@@ -527,6 +528,7 @@ SyncDoc _counted(SyncDoc doc, int seq) => SyncDoc(
   cards: doc.cards,
   identities: doc.identities,
   files: doc.files,
+  safeCodes: doc.safeCodes,
   settings: doc.settings,
   deleted: doc.deleted,
   seq: seq,

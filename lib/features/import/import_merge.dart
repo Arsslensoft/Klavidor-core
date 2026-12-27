@@ -15,6 +15,7 @@ import '../../models/login.dart';
 import '../../models/otp_account.dart';
 import '../../models/passkey.dart';
 import '../../models/payment_card.dart';
+import '../../models/safe_code.dart';
 import '../../models/secure_note.dart';
 import '../../models/trash.dart';
 import '../../models/vault_entry.dart';
@@ -97,6 +98,7 @@ class ImportPreview {
     this.cards = const [],
     this.identities = const [],
     this.files = const [],
+    this.safeCodes = const [],
     this.skips = const [],
     this.notices = const [],
     this.units = const [],
@@ -138,6 +140,7 @@ class ImportPreview {
         cards: payload.cards,
         identities: payload.identities,
         files: payload.files,
+        safeCodes: payload.safeCodes,
       );
 
   /// This preview with [more] listed as left out as well.
@@ -156,6 +159,7 @@ class ImportPreview {
           cards: cards,
           identities: identities,
           files: files,
+          safeCodes: safeCodes,
           skips: [...skips, ...more],
           notices: notices,
           units: units,
@@ -181,6 +185,7 @@ class ImportPreview {
           cards: movedLinks(cards, accountIds),
           identities: movedLinks(identities, accountIds),
           files: movedLinks(files, accountIds),
+          safeCodes: movedLinks(safeCodes, accountIds),
           skips: skips,
           notices: notices,
           units: units,
@@ -214,6 +219,9 @@ class ImportPreview {
 
   /// File items, which an import only ever adds too. The attached files come beside them, as they do for notes.
   final List<VaultFile> files;
+
+  /// Safe Codes, which an import only ever adds too.
+  final List<SafeCode> safeCodes;
 
   /// Each credential and item a Credential Exchange payload held that
   /// Klavidor doesn't keep, with the reason; entries kept with a caveat; the
@@ -545,6 +553,15 @@ List<VaultFile> newFiles(ImportPreview preview, List<VaultFile> current) {
   return [
     for (final file in preview.files)
       if (held.add(file.id)) file.copyWith(file: kmUnnamedFile(file.file)),
+  ];
+}
+
+/// The Safe Codes of [preview] that [current] doesn't hold, by id, each once.
+List<SafeCode> newSafeCodes(ImportPreview preview, List<SafeCode> current) {
+  final held = _heldIds(current, preview.safeCodes);
+  return [
+    for (final code in preview.safeCodes)
+      if (held.add(code.id)) code,
   ];
 }
 

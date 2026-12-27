@@ -15,6 +15,7 @@ import '../models/login.dart';
 import '../models/otp_account.dart';
 import '../models/passkey.dart';
 import '../models/payment_card.dart';
+import '../models/safe_code.dart';
 import '../models/secure_note.dart';
 import '../models/trash.dart';
 import '../models/vault_entry.dart';
@@ -24,7 +25,7 @@ import 'vault_store.dart';
 
 /// The kinds of item the Trash holds: every kind that syncs as an item and that the person can delete. Backup codes, contacts and
 /// the accounts kept on a security key are not in the Trash: deleting one is final, as before.
-enum TrashKind { login, card, identity, note, key, passkey, file, code }
+enum TrashKind { login, card, identity, note, key, passkey, file, code, safeCode }
 
 const _dayMs = 24 * 60 * 60 * 1000;
 
@@ -82,6 +83,7 @@ class TrashLists {
     this.keys = const [],
     this.passkeys = const [],
     this.files = const [],
+    this.safeCodes = const [],
     this.accounts = const [],
     this.backupServices = const [],
     this.contacts = const [],
@@ -95,6 +97,7 @@ class TrashLists {
   final List<VaultKey> keys;
   final List<Passkey> passkeys;
   final List<VaultFile> files;
+  final List<SafeCode> safeCodes;
 
   /// The one-time-code accounts, which the web vault and the apps call codes.
   final List<OtpAccount> accounts;
@@ -123,6 +126,8 @@ class TrashLists {
           if (item.trashedAt case final at?) TrashEntry(kind: TrashKind.passkey, entry: item, name: item.displayName, trashedAt: at),
         for (final item in files)
           if (item.trashedAt case final at?) TrashEntry(kind: TrashKind.file, entry: item, name: item.name, trashedAt: at),
+        for (final item in safeCodes)
+          if (item.trashedAt case final at?) TrashEntry(kind: TrashKind.safeCode, entry: item, name: item.name, trashedAt: at),
         for (final item in accounts)
           if (item.trashedAt case final at?) TrashEntry(kind: TrashKind.code, entry: item, name: codeName(item), trashedAt: at),
       ]..sort((a, b) {
@@ -165,6 +170,7 @@ class TrashLists {
       keys,
       passkeys,
       files,
+      safeCodes,
       accounts,
       backupServices,
       contacts,
@@ -223,6 +229,7 @@ class TrashLists {
       keys: apply(keys),
       passkeys: apply(passkeys),
       files: apply(files),
+      safeCodes: apply(safeCodes),
       accounts: apply(accounts),
       backupServices: apply(backupServices),
       contacts: apply(contacts),
@@ -249,6 +256,7 @@ extension VaultTrash on VaultStore {
     keys: await loadKeys(session),
     passkeys: await loadPasskeys(session),
     files: await loadFiles(session),
+    safeCodes: await loadSafeCodes(session),
     accounts: await loadAccounts(session),
     backupServices: await loadBackupServices(session),
     contacts: await loadContacts(session),
@@ -264,6 +272,7 @@ extension VaultTrash on VaultStore {
     if (!identical(before.keys, after.keys)) await saveKeys(after.keys, session);
     if (!identical(before.passkeys, after.passkeys)) await savePasskeys(after.passkeys, session);
     if (!identical(before.files, after.files)) await saveFiles(after.files, session);
+    if (!identical(before.safeCodes, after.safeCodes)) await saveSafeCodes(after.safeCodes, session);
     if (!identical(before.accounts, after.accounts)) await saveAccounts(after.accounts, session);
     if (!identical(before.backupServices, after.backupServices)) await saveBackupServices(after.backupServices, session);
     if (!identical(before.contacts, after.contacts)) await saveContacts(after.contacts, session);
