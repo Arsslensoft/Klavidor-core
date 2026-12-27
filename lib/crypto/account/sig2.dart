@@ -100,7 +100,7 @@ abstract final class Sig2 {
     requireLength(publicKey, publicKeyLength, 'a sig2 public key');
     requireLength(signature, signatureLength, 'a sig2 signature');
     final edSig = Uint8List.sublistView(signature, _mlDsaSignature);
-    if (!isCanonicalEd25519Scalar(Uint8List.sublistView(edSig, 32, 64))) {
+    if (!passesEd25519Rule(Uint8List.sublistView(publicKey, _mlDsaPublic), edSig)) {
       return false;
     }
     final signed = _signedMessage(context, message);

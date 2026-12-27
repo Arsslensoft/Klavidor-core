@@ -288,6 +288,9 @@ enum SyncProblem {
   /// again or kept.
   spaceMembersReturned,
 
+  /// Klavidor Server: the server's disk is nearly full, and it takes nothing new. What is new on this device waits.
+  serverStorage,
+
   /// The sync file this device saw before is gone from the folder. Nothing was written: the server may mean to bring back
   /// entries other devices deleted. The person can be asked, and the sync run again with `allowMissingFile`.
   missing,
@@ -342,6 +345,7 @@ SyncProblem problemOf(Object? error) => switch (error) {
     VwSyncIssue.modeChanged => SyncProblem.modeChanged,
     VwSyncIssue.removals => SyncProblem.removals,
   },
+  KmError(slug: 'server-storage-low') => SyncProblem.serverStorage,
   KmError(:final problem, :final reason) => switch (problem) {
     KmProblem.insecure => SyncProblem.insecure,
     KmProblem.address => SyncProblem.kemlockAddress,

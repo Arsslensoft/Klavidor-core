@@ -158,7 +158,9 @@ void main() {
 
     test('carries a password only as its proof', () async {
       final rig = await _rig();
-      final made = await rig.service.make(NewSend.text(name: 'Code', text: 'hunter2 is not it', password: 'hunter2', maxAccess: 2));
+      final made = await rig.service.make(
+        NewSend.text(name: 'Code', text: 'hunter2 is not it', password: 'hunter2', maxAccess: 2, acceptDownloadOnlyPassword: true),
+      );
       expect(rig.argon.seen.single.settings, sendProofSettings);
       expect(rig.argon.seen.single.password, 'hunter2');
       expect(rig.argon.seen.single.salt, hasLength(16));
@@ -377,14 +379,17 @@ void main() {
 
     test('removing the password lets the link open with none, and a new one is asked for', () async {
       final rig = await _rig();
-      final made = await rig.service.make(NewSend.text(name: 'a', text: 'b', password: 'old'));
+      final made = await rig.service.make(NewSend.text(name: 'a', text: 'b', password: 'old', acceptDownloadOnlyPassword: true));
       var row = (await rig.service.list()).single;
       expect(row.send.hasPassword, isTrue);
       await rig.service.update(row, SendEdit(name: 'a', notes: '', deletionAt: row.send.deletionAt, removePassword: true));
       expect((await _open(rig, made.link)).text, 'b');
       row = (await rig.service.list()).single;
       expect(row.send.hasPassword, isFalse);
-      await rig.service.update(row, SendEdit(name: 'a', notes: '', deletionAt: row.send.deletionAt, newPassword: 'fresh'));
+      await rig.service.update(
+        row,
+        SendEdit(name: 'a', notes: '', deletionAt: row.send.deletionAt, newPassword: 'fresh', acceptDownloadOnlyPassword: true),
+      );
       expect((await _open(rig, made.link, password: 'fresh')).text, 'b');
       final none = await _error(() => _open(rig, made.link));
       expect(none, isA<SendsError>().having((e) => e.problem, 'problem', SendsProblem.passwordRequired));
@@ -392,7 +397,7 @@ void main() {
 
     test('keeping the password sends none, and the Send still asks for it', () async {
       final rig = await _rig();
-      final made = await rig.service.make(NewSend.text(name: 'a', text: 'b', password: 'kept'));
+      final made = await rig.service.make(NewSend.text(name: 'a', text: 'b', password: 'kept', acceptDownloadOnlyPassword: true));
       final row = (await rig.service.list()).single;
       await rig.service.update(row, SendEdit(name: 'a', notes: 'x', deletionAt: row.send.deletionAt));
       // The key version the edit was sealed for goes with it, so the server refuses one a rotation has overtaken
@@ -489,6 +494,361 @@ void main() {
     expect(sendStatus(send(file: const KmSendFile(size: 30, ready: true)), now), SendStatus.active);
   });
 
+  group('a password that protects the contents', () {
+    SendsRecipient recipient(_Rig rig) => SendsRecipient(clientFor: (pin) => rig.server.client, proofRunner: rig.argon.run);
+
+    SendLink linkOf(String text) => SendLink.parse(text)!;
+
+    Matcher problem(SendsProblem problem) => isA<SendsError>().having((e) => e.problem, 'problem', problem);
+
+    Matcher refused(SendsInvalid reason) => isA<SendsInvalidInput>().having((e) => e.reason, 'reason', reason);
+
+    Iterable<http.Request> publicRequests(_Rig rig) => rig.sends.requests.where((request) => request.url.path.contains('/send-access/'));
+
+    Future<_Rig> sealedRig() async {
+      final rig = await _rig();
+      rig.server.features.add('send-2');
+      return rig;
+    }
+
+    /// The link [text] without its `/2`.
+    String cut(String text) => text.substring(0, text.length - 2);
+
+    test('a new Send with a password says so in its link, and its payload opens with the password alone', () async {
+      final rig = await sealedRig();
+      final made = await rig.service.make(NewSend.text(name: 'Code', text: 'seven', password: 'hunter2'));
+      final link = linkOf(made.link);
+      expect(made.link, endsWith('/2'));
+      expect(link.format, sendFormatSealed);
+      final passwordKey = await sendProof('hunter2', link.key, link.sendId, runner: rig.argon.run);
+      final stored = rig.sends.sends.values.single;
+      expect(stored.format, 2);
+      expect(stored.proof, sendProofV2(passwordKey));
+      expect(rig.sends.requestsHold(passwordKey), isFalse, reason: 'the server never has what the payload key is made of');
+      expect(rig.sends.requestsHold(link.key), isFalse);
+      await expectLater(
+        openSendPart(
+          sealLabel: SendLabel.payload,
+          key: sendPayloadKey(link.key),
+          sendId: link.sendId,
+          kind: sendKindText,
+          sealed: stored.payload,
+        ),
+        throwsA(isA<CorruptedException>()),
+      );
+
+      expect(await _error(() => recipient(rig).open(link)), problem(SendsProblem.passwordRequired));
+      expect(await _error(() => recipient(rig).open(link, password: 'nope')), problem(SendsProblem.wrongPassword));
+      expect((await recipient(rig).open(link, password: 'hunter2')).payload.text, 'seven');
+    });
+
+    test('a file Send downloads with its password', () async {
+      final rig = await sealedRig();
+      final plain = Uint8List.fromList(List.generate(70000, (i) => i & 0xff));
+      final made = await rig.service.make(NewSend.file(name: 'a.bin', bytes: plain, mime: 'x/y', password: 'hunter2'));
+      final received = await recipient(rig).open(linkOf(made.link), password: 'hunter2');
+      expect(await recipient(rig).download(received), plain);
+      received.dispose();
+    });
+
+    test('a server without the format takes a password only once the person accepted what it does', () async {
+      final rig = await _rig();
+      expect(await rig.service.passwordProtectsContents(), isFalse);
+      expect(
+        await _error(() => rig.service.make(NewSend.text(name: 'a', text: 'b', password: 'hunter2'))),
+        refused(SendsInvalid.downloadOnlyPassword),
+      );
+      expect(rig.sends.sends, isEmpty);
+      expect(rig.argon.seen, isEmpty);
+
+      final made = await rig.service.make(NewSend.text(name: 'a', text: 'b', password: 'hunter2', acceptDownloadOnlyPassword: true));
+      expect(linkOf(made.link).format, sendFormatPlain);
+      expect((await recipient(rig).open(linkOf(made.link), password: 'hunter2')).payload.text, 'b');
+
+      final row = (await rig.service.list()).single;
+      SendEdit edit({bool accepted = false}) =>
+          SendEdit(name: 'a', notes: '', deletionAt: row.send.deletionAt, newPassword: 'other', acceptDownloadOnlyPassword: accepted);
+      expect(await _error(() => rig.service.update(row, edit())), refused(SendsInvalid.downloadOnlyPassword));
+      expect(rig.sends.requests.where((r) => r.method == 'PUT'), isEmpty);
+      expect((await rig.service.update(row, edit(accepted: true))).newLink, isNull);
+
+      rig.server.features.add('send-2');
+      expect(await rig.service.passwordProtectsContents(), isTrue);
+    });
+
+    test('a link cut short is said to be incomplete, with and without a password', () async {
+      final rig = await sealedRig();
+      final made = await rig.service.make(NewSend.text(name: 'a', text: 'b', password: 'hunter2'));
+      final short = linkOf(cut(made.link));
+      expect(await _error(() => recipient(rig).open(short)), problem(SendsProblem.incompleteLink));
+      expect(await _error(() => recipient(rig).open(short, password: 'hunter2')), problem(SendsProblem.incompleteLink));
+      expect(rig.sends.sends.values.single.accessCount, 0);
+    });
+
+    test('a link that says 2 opens nothing when the server names another format', () async {
+      final rig = await sealedRig();
+      final made = await rig.service.make(NewSend.text(name: 'a', text: 'b', password: 'hunter2'));
+      final link = linkOf(made.link);
+      final stored = rig.sends.sends.values.single;
+      stored.format = 1;
+      expect(await _error(() => recipient(rig).open(link)), isA<SendsDoesntOpen>(), reason: 'named with the refusal');
+      expect(await _error(() => recipient(rig).open(link, password: 'hunter2')), isA<SendsDoesntOpen>(), reason: 'named with the answer');
+      stored.proof = null;
+      expect(await _error(() => recipient(rig).open(link)), isA<SendsDoesntOpen>(), reason: 'as a Send with no password');
+      final passwordKey = await sendProof('hunter2', link.key, link.sendId, runner: rig.argon.run);
+      for (final request in publicRequests(rig)) {
+        expect(utf8.decode(request.bodyBytes), isNot(contains(b64urlEncode(passwordKey))));
+      }
+    });
+
+    test('a wait after too many tries names no format, and stays a wait', () async {
+      final rig = await sealedRig();
+      final made = await rig.service.make(NewSend.text(name: 'a', text: 'b', password: 'hunter2'));
+      for (final link in [linkOf(made.link), linkOf(cut(made.link))]) {
+        Object? last;
+        for (var i = 0; i < 12; i++) {
+          last = await _error(() => recipient(rig).open(link, password: 'wrong $i'));
+        }
+        expect(last, problem(SendsProblem.rateLimited));
+      }
+    });
+
+    test('a link with a part this version does not know asks nothing', () async {
+      final rig = await sealedRig();
+      final made = await rig.service.make(NewSend.text(name: 'a', text: 'b', password: 'hunter2'));
+      rig.sends.requests.clear();
+      final newer = linkOf('${cut(made.link)}/3');
+      expect(await _error(() => recipient(rig).open(newer, password: 'hunter2')), problem(SendsProblem.newerLink));
+      expect(publicRequests(rig), isEmpty);
+    });
+
+    test('its owner reads it with the password, and gets the link that says 2 whatever the server says', () async {
+      final rig = await sealedRig();
+      final made = await rig.service.make(NewSend.text(name: 'a', text: 'secret', password: 'hunter2'));
+      var row = (await rig.service.list()).single;
+      expect(row.send.format, 2);
+      expect(await _error(() => rig.service.view(row)), refused(SendsInvalid.passwordNeeded));
+      expect(await _error(() => rig.service.view(row, password: 'nope')), problem(SendsProblem.wrongPassword));
+      expect((await rig.service.view(row, password: 'hunter2')).text, 'secret');
+
+      rig.sends.sends.values.single.format = 1;
+      row = (await rig.service.list()).single;
+      expect(await rig.service.linkOf(row), made.link);
+    });
+
+    test('its options and notes change without the password, its text and password only with it', () async {
+      final rig = await sealedRig();
+      final made = await rig.service.make(NewSend.text(name: 'a', text: 'old', password: 'hunter2'));
+      final link = made.link;
+      var row = (await rig.service.list()).single;
+      await rig.service.update(row, SendEdit(name: 'a', notes: 'mine', deletionAt: row.send.deletionAt, hideEmail: true));
+      expect((await recipient(rig).open(linkOf(link), password: 'hunter2')).payload.text, 'old');
+
+      row = (await rig.service.list()).single;
+      SendEdit edit({String? text, String? current, String? next, bool remove = false}) => SendEdit(
+        name: 'a',
+        notes: 'mine',
+        deletionAt: row.send.deletionAt,
+        text: text,
+        currentPassword: current,
+        newPassword: next,
+        removePassword: remove,
+      );
+      expect(await _error(() => rig.service.update(row, edit(text: 'new'))), refused(SendsInvalid.passwordNeeded));
+      expect(await _error(() => rig.service.update(row, edit(next: 'other'))), refused(SendsInvalid.passwordNeeded));
+      expect(await _error(() => rig.service.update(row, edit(text: 'new', current: 'nope'))), problem(SendsProblem.wrongPassword));
+
+      await rig.service.update(row, edit(text: 'new', current: 'hunter2'));
+      expect((await recipient(rig).open(linkOf(link), password: 'hunter2')).payload.text, 'new');
+
+      row = (await rig.service.list()).single;
+      await rig.service.update(row, edit(current: 'hunter2', next: 'other'));
+      expect((await recipient(rig).open(linkOf(link), password: 'other')).payload.text, 'new');
+
+      row = (await rig.service.list()).single;
+      final change = await rig.service.update(row, edit(current: 'other', remove: true));
+      expect(change.newLink, cut(link));
+      expect(await _error(() => recipient(rig).open(linkOf(link))), isA<SendsDoesntOpen>(), reason: 'the link changed');
+      row = (await rig.service.list()).single;
+      final plain = await rig.service.linkOf(row);
+      expect(plain, cut(link));
+      expect((await recipient(rig).open(linkOf(plain))).payload.text, 'new');
+    });
+
+    test('a file Send keeps its password', () async {
+      final rig = await sealedRig();
+      await rig.service.make(NewSend.file(name: 'a.txt', bytes: Uint8List(10), mime: 'text/plain', password: 'hunter2'));
+      final row = (await rig.service.list()).single;
+      for (final edit in [
+        SendEdit(name: 'a.txt', notes: '', deletionAt: row.send.deletionAt, newPassword: 'other', currentPassword: 'hunter2'),
+        SendEdit(name: 'a.txt', notes: '', deletionAt: row.send.deletionAt, removePassword: true, currentPassword: 'hunter2'),
+      ]) {
+        expect(await _error(() => rig.service.update(row, edit)), refused(SendsInvalid.filePassword));
+      }
+      await rig.service.update(row, SendEdit(name: 'a.txt', notes: 'only me', deletionAt: row.send.deletionAt));
+      expect((await rig.service.list()).single.meta!.notes, 'only me');
+    });
+
+    test('a password added to a text Send changes its link, which is given', () async {
+      final rig = await sealedRig();
+      final made = await rig.service.make(NewSend.text(name: 'a', text: 'b'));
+      final row = (await rig.service.list()).single;
+      final change = await rig.service.update(row, SendEdit(name: 'a', notes: '', deletionAt: row.send.deletionAt, newPassword: 'later'));
+
+      expect(change.newLink, '${made.link}/2');
+      expect(rig.sends.sends.values.single.format, 2);
+      expect(await _error(() => recipient(rig).open(linkOf(made.link))), problem(SendsProblem.incompleteLink));
+      expect((await recipient(rig).open(linkOf(change.newLink!), password: 'later')).payload.text, 'b');
+    });
+
+    test('every new payload names the format of the Send', () async {
+      final rig = await sealedRig();
+      Future<Object?> named(NewSend send, {String? password}) async {
+        await rig.service.make(send);
+        final row = (await rig.service.list()).first;
+        await rig.service.update(
+          row,
+          SendEdit(name: row.meta!.name, notes: '', deletionAt: row.send.deletionAt, text: 'new', currentPassword: password),
+        );
+        final put = rig.sends.requests.lastWhere((r) => r.method == 'PUT');
+        await rig.service.delete(row);
+        return (jsonDecode(put.body) as Map<String, Object?>)['format'];
+      }
+
+      expect(
+        await named(
+          NewSend.text(name: 'a', text: 'b', password: 'hunter2'),
+          password: 'hunter2',
+        ),
+        2,
+      );
+      expect(await named(NewSend.text(name: 'c', text: 'd')), 1);
+    });
+
+    test('a format this version does not know is a newer version, whatever the link says', () async {
+      final rig = await sealedRig();
+      final made = await rig.service.make(NewSend.text(name: 'a', text: 'b', password: 'hunter2'));
+      rig.sends.sends.values.single.format = 3;
+
+      expect(await _error(() => recipient(rig).open(linkOf(made.link), password: 'hunter2')), problem(SendsProblem.newerLink));
+    });
+
+    test('a lost answer to a change that makes a new link still gives the link', () async {
+      final rig = await sealedRig();
+      final made = await rig.service.make(NewSend.text(name: 'a', text: 'b'));
+      final row = (await rig.service.list()).single;
+      var lose = true;
+      rig.server.respond = (request) async {
+        final answer = await rig.server.handle(request);
+        if (lose && request.method == 'PUT' && request.url.path.contains('/sends/')) {
+          lose = false;
+          throw http.ClientException('the answer was lost');
+        }
+        return answer;
+      };
+
+      final change = await rig.service.update(row, SendEdit(name: 'a', notes: '', deletionAt: row.send.deletionAt, newPassword: 'later'));
+
+      expect(change.newLink, '${made.link}/2');
+    });
+
+    test('a lost answer with the server gone says the link may have changed', () async {
+      final rig = await sealedRig();
+      await rig.service.make(NewSend.text(name: 'a', text: 'b'));
+      final row = (await rig.service.list()).single;
+      var down = false;
+      rig.server.respond = (request) async {
+        if (down) throw http.ClientException('gone');
+        final answer = await rig.server.handle(request);
+        if (request.method == 'PUT' && request.url.path.contains('/sends/')) {
+          down = true;
+          throw http.ClientException('the answer was lost');
+        }
+        return answer;
+      };
+
+      expect(
+        await _error(() => rig.service.update(row, SendEdit(name: 'a', notes: '', deletionAt: row.send.deletionAt, newPassword: 'later'))),
+        isA<SendsLinkUncertain>(),
+      );
+    });
+
+    test('a lost answer to a change of password that keeps the link is read again with the new password', () async {
+      final rig = await sealedRig();
+      final made = await rig.service.make(NewSend.text(name: 'a', text: 'b', password: 'hunter2'));
+      var row = (await rig.service.list()).single;
+      var lose = true;
+      var applies = true;
+      rig.server.respond = (request) async {
+        if (lose && request.method == 'PUT' && request.url.path.contains('/sends/')) {
+          lose = false;
+          if (applies) await rig.server.handle(request);
+          throw http.ClientException('the answer was lost');
+        }
+        return rig.server.handle(request);
+      };
+      SendEdit edit(String current, String next) =>
+          SendEdit(name: 'a', notes: '', deletionAt: row.send.deletionAt, currentPassword: current, newPassword: next);
+
+      final change = await rig.service.update(row, edit('hunter2', 'other'));
+      expect(change.newLink, isNull);
+      expect((await recipient(rig).open(linkOf(made.link), password: 'other')).payload.text, 'b');
+
+      // Lost before the server had it: the failure stands, and the old password still opens
+      row = (await rig.service.list()).single;
+      lose = true;
+      applies = false;
+      expect(await _error(() => rig.service.update(row, edit('other', 'third'))), isA<KmError>());
+      expect((await recipient(rig).open(linkOf(made.link), password: 'other')).payload.text, 'b');
+    });
+
+    test('a lost answer to a change of password with the server gone says the password may have changed', () async {
+      final rig = await sealedRig();
+      await rig.service.make(NewSend.text(name: 'a', text: 'b', password: 'hunter2'));
+      final row = (await rig.service.list()).single;
+      var down = false;
+      rig.server.respond = (request) async {
+        if (down) throw http.ClientException('gone');
+        final answer = await rig.server.handle(request);
+        if (request.method == 'PUT' && request.url.path.contains('/sends/')) {
+          down = true;
+          throw http.ClientException('the answer was lost');
+        }
+        return answer;
+      };
+
+      expect(
+        await _error(
+          () => rig.service.update(
+            row,
+            SendEdit(name: 'a', notes: '', deletionAt: row.send.deletionAt, currentPassword: 'hunter2', newPassword: 'other'),
+          ),
+        ),
+        isA<SendsPasswordUncertain>(),
+      );
+    });
+
+    test('a password changed on a Send made before the server had the format moves it to the format', () async {
+      final rig = await _rig();
+      final made = await rig.service.make(NewSend.text(name: 'a', text: 'b', password: 'old', acceptDownloadOnlyPassword: true));
+      rig.server.features.add('send-2');
+      final row = (await rig.service.list()).single;
+      final change = await rig.service.update(row, SendEdit(name: 'a', notes: '', deletionAt: row.send.deletionAt, newPassword: 'new'));
+
+      expect(change.newLink, '${made.link}/2');
+      expect((await recipient(rig).open(linkOf(change.newLink!), password: 'new')).payload.text, 'b');
+    });
+
+    test('a file Send takes no password after it is made', () async {
+      final rig = await sealedRig();
+      await rig.service.make(NewSend.file(name: 'a.txt', bytes: Uint8List(10), mime: 'text/plain'));
+      final row = (await rig.service.list()).single;
+      final edit = SendEdit(name: 'a.txt', notes: '', deletionAt: row.send.deletionAt, newPassword: 'late');
+      expect(await _error(() => rig.service.update(row, edit)), refused(SendsInvalid.filePassword));
+      expect(rig.sends.requests.where((r) => r.method == 'PUT' && !r.url.path.endsWith('/file')), isEmpty);
+    });
+  });
+
   group('opening as a recipient', () {
     SendsRecipient recipient(_Rig rig, {http.Client Function(String? pin)? clientFor}) =>
         SendsRecipient(clientFor: clientFor ?? (pin) => rig.server.client, proofRunner: rig.argon.run);
@@ -549,7 +909,7 @@ void main() {
 
     test('asks for a password only when the server says so, and again after a wrong one', () async {
       final rig = await _rig();
-      final made = await rig.service.make(NewSend.text(name: 'Code', text: 'seven', password: 'hunter2'));
+      final made = await rig.service.make(NewSend.text(name: 'Code', text: 'seven', password: 'hunter2', acceptDownloadOnlyPassword: true));
       final link = linkOf(made.link);
       final none = await _error(() => recipient(rig).open(link));
       expect(none, isA<SendsError>().having((e) => e.problem, 'problem', SendsProblem.passwordRequired));
@@ -562,7 +922,7 @@ void main() {
 
     test('the eleventh wrong try in a minute is told to wait', () async {
       final rig = await _rig();
-      final made = await rig.service.make(NewSend.text(name: 'Code', text: 'seven', password: 'hunter2'));
+      final made = await rig.service.make(NewSend.text(name: 'Code', text: 'seven', password: 'hunter2', acceptDownloadOnlyPassword: true));
       final link = linkOf(made.link);
       for (var i = 0; i < 10; i++) {
         final wrong = await _error(() => recipient(rig).open(link, password: 'wrong $i'));

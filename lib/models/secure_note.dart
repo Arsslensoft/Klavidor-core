@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart' as hash;
+
 import 'custom_field.dart';
 import 'item_link.dart';
 import 'json.dart';
@@ -30,6 +34,14 @@ String? normalSha256(String? text) {
   return digest != null && isSha256Hex(digest) ? digest : null;
 }
 
+final _attachmentId = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
+
+/// [id] as a name a file can be stored under: itself when it is 1 to 64 letters, digits, `_` or `-`, else `x` and the first
+/// 40 hex digits of its SHA-256. The same id gives the same name on every device. Every attachment read from anywhere is
+/// given such an id, so no store is ever asked for a name it refuses.
+String safeAttachmentId(String id) =>
+    _attachmentId.hasMatch(id) ? id : 'x${hash.sha256.convert(utf8.encode(id)).toString().substring(0, 40)}';
+
 /// A file attached to a note. The file itself is stored encrypted, apart
 /// from the vault (`KMA1`, see `attachment_format.dart`), under its [id];
 /// this record is all that says what it is, and the [key] that opens it.
@@ -51,8 +63,10 @@ class NoteAttachment {
     // A hash written in upper case or padded is read as the lower-case one, and the member stays among the keys this version
     // doesn't know, as it was written: the entry is written back exactly, and a new hash replaces it (`withSha256`)
     final plain = digest != null && digest == raw;
+    final id = asString(json['id']);
     return NoteAttachment(
-      id: asString(json['id']),
+      // Empty stays empty: it says there is no file
+      id: id.isEmpty ? '' : safeAttachmentId(id),
       name: asString(json['name']),
       size: asInt(json['size']) ?? 0,
       type: asOptionalString(json['type']),

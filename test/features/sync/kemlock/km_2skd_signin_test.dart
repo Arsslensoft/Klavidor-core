@@ -56,7 +56,31 @@ void main() {
       sk.wipeKey();
     });
 
-    test('demands Secret Key before Argon2id when server reports secretKeyVersion = 1 and none is provided', () async {
+    test('with no key and no pin it tries the password alone, and says a Secret Key may be needed', () async {
+      final server = FakeKemlockAccountServer(userId: _account.userId);
+      final sk = KmSecretKey.generate();
+      await server.registerOpaqueV2(_password, sk, _account);
+      final signIn = KmSignIn(
+        api: KmApi(server.client, proofs: KmDpop(SoftwareDeviceKey.generate())),
+        server: FakeKemlockServer.url,
+        device: _device,
+        opaque: FakeKmOpaque(),
+        deviceKey: const {'protection': 'software'},
+        argon2: cheapArgon2,
+      );
+
+      await expectLater(
+        signIn.password(_email, _password),
+        throwsA(
+          isA<KmSignInError>()
+              .having((e) => e.issue, 'issue', KmSignInIssue.wrongPassword)
+              .having((e) => e.secretKeyMayBeMissing, 'secretKeyMayBeMissing', isTrue),
+        ),
+      );
+      sk.wipeKey();
+    });
+
+    test('once a key was used here, a sign-in without it sends nothing', () async {
       final server = FakeKemlockAccountServer(userId: _account.userId);
       final sk = KmSecretKey.generate();
       await server.registerOpaqueV2(_password, sk, _account);
@@ -69,6 +93,7 @@ void main() {
         device: _device,
         opaque: FakeKmOpaque(),
         deviceKey: const {'protection': 'software'},
+        minSecretKeyVersion: 1,
         argon2: (pw, salt, s) async {
           argon2Calls++;
           return cheapArgon2(pw, salt, s);
@@ -80,39 +105,30 @@ void main() {
         throwsA(isA<KmSignInError>().having((e) => e.issue, 'issue', KmSignInIssue.secretKeyRequired)),
       );
       expect(argon2Calls, 0);
-      expect(server.opaqueStarts, 0);
+      expect(server.requests, isEmpty);
       sk.wipeKey();
     });
 
-    test('blocks malicious server 2SKD -> v1 downgrade before Argon2id runs', () async {
+    test('a prelogin that says there is no Secret Key does not drop the one held', () async {
       final server = FakeKemlockAccountServer(userId: _account.userId);
-      await server.registerOpaque(_password, _account);
-      // Server maliciously claims secretKeyVersion = 0 for an account pinned at minSecretKeyVersion = 1!
+      final sk = KmSecretKey.generate();
+      await server.registerOpaqueV2(_password, sk, _account);
       server.secretKeyVersion = 0;
 
-      var argon2Calls = 0;
-      final sk = KmSecretKey.generate();
-      final dpopKey = SoftwareDeviceKey.generate();
       final signIn = KmSignIn(
-        api: KmApi(server.client, proofs: KmDpop(dpopKey)),
+        api: KmApi(server.client, proofs: KmDpop(SoftwareDeviceKey.generate())),
         server: FakeKemlockServer.url,
         device: _device,
         opaque: FakeKmOpaque(),
         deviceKey: const {'protection': 'software'},
         secretKey: sk,
-        minSecretKeyVersion: 1,
-        argon2: (pw, salt, s) async {
-          argon2Calls++;
-          return cheapArgon2(pw, salt, s);
-        },
+        argon2: cheapArgon2,
       );
 
-      await expectLater(
-        signIn.password(_email, _password),
-        throwsA(isA<KmSignInError>().having((e) => e.issue, 'issue', KmSignInIssue.downgrade)),
-      );
-      expect(argon2Calls, 0);
-      expect(server.opaqueStarts, 0);
+      // The record of this account needs the key: the password alone would not have verified
+      final step = await signIn.password(_email, _password) as KmSignedIn;
+
+      expect(step.account!.rootKey, _account.root);
       sk.wipeKey();
     });
 

@@ -37,6 +37,9 @@ import '../../../crypto/bytes.dart';
 import '../../../models/secure_note.dart';
 import '../../../models/vault_file.dart';
 import '../../../vault/attachment_seal.dart' show sha256Hex;
+import '../../spaces/space_scope.dart' show serverSpaceUuidOrNull;
+import '../attachment_sync.dart' show scopedAttachmentKey;
+import '../sync.dart' show kemlockScope, personalScope;
 import '../sync_merge.dart';
 import 'km_api.dart';
 import 'km_cache.dart';
@@ -285,14 +288,15 @@ Map<String, Object?> kmWithUnsentFiles(Map<String, Object?> extra, Set<String> u
 /// Whether [e] is the server refusing this one file (no right to it, no such item, too large, not as it takes
 /// them, or its space waiting for new keys), which is no reason to stop a run.
 bool _refusesFile(KmError e) =>
-    e.problem == KmProblem.tooLarge || (e.problem == KmProblem.auth && e.status == 403) || const {404, 422, 423}.contains(e.status);
+    e.problem == KmProblem.tooLarge ||
+    (e.problem == KmProblem.auth && e.status == 403) ||
+    e.slug == 'server-storage-low' ||
+    const {404, 422, 423}.contains(e.status);
 
 /// Whether [error], thrown by a write, means the server certainly stored nothing, so the files it was to name may be
-/// removed. An answer that never came, or one that couldn't be used, says nothing: the write may have been stored.
-bool kmWriteRefused(Object error) {
-  final status = error is KmError ? error.status : null;
-  return status != null && status >= 400 && status < 500;
-}
+/// removed. Only a refusal of the request says that ([kmNothingWritten]): after no answer, a time limit or a refusal of
+/// the session the write may have been stored.
+bool kmWriteRefused(Object error) => kmNothingWritten(error);
 
 /// [doc] with [notes] and [files] in place of its own.
 SyncDoc _withItems(SyncDoc doc, List<SecureNote> notes, List<VaultFile> files) => SyncDoc(
@@ -377,10 +381,108 @@ Map<String, Set<String>> kmNewFileIds(Map<String, Set<String>> before, Map<Strin
     if (ids.difference(before[itemId] ?? const {}).isNotEmpty) itemId: ids.difference(before[itemId] ?? const {}),
 };
 
+/// Whether [sealed] is the `KMA1` file of [file]: it opens with the entry's key, and is its size and, when it holds one, its
+/// SHA-256.
+Future<bool> _isFileOf(Uint8List sealed, NoteAttachment file) async {
+  if (file.size < 0 || file.size > attachmentReadLimit || sealed.length != kma1Length(file.size)) return false;
+  Uint8List? key;
+  Uint8List? plain;
+  try {
+    key = unb64(file.key);
+    plain = await kma1Decrypt(sealed, key);
+    final hash = normalSha256(file.sha256);
+    return plain.length == file.size && (hash == null || hash == sha256Hex(plain));
+  } on Object {
+    return false;
+  } finally {
+    key?.fillRange(0, key.length, 0);
+    plain?.fillRange(0, plain.length, 0);
+  }
+}
+
+/// The files already found to be the one an entry names under their plain id, as `<id>/<key>`, by store: each is opened
+/// once.
+final _plainFilesOpened = Expando<Set<String>>();
+
+/// The files under a plain id that were found not to be the one an entry names, by store: read and refused once.
+final _plainFilesRefused = Expando<Set<String>>();
+
+/// Whether [store] holds [file] under [key], the name its scope gives it. Under its plain id another item's file may sit
+/// (one a space brought, copied there for a space also kept as a WebDAV file), so there it counts only when it opens with
+/// the entry's key.
+Future<bool> _holdsFile(KmFileStore store, NoteAttachment file, String key) async {
+  if (!await store.exists(key)) return false;
+  if (key != file.id) return true;
+  final mark = '${file.id}/${file.key}';
+  final opened = _plainFilesOpened[store] ??= <String>{};
+  if (opened.contains(mark)) return true;
+  final sealed = await store.readSealed(key);
+  if (sealed == null || !await _isFileOf(sealed, file)) return false;
+  opened.add(mark);
+  return true;
+}
+
+/// The name this device keeps the file of the attachment [id] under, for an item of the space [scope] (the server's id of
+/// the space or the phone's; null for the vault's own, whose files keep their plain id). A space's files have names of their
+/// own, so an item of a space never reads or replaces a file of the vault or of another space.
+String kmAttachmentKey(String id, {String? scope}) {
+  if (scope == null || scope.isEmpty || scope == personalScope || scope == kemlockScope) return id;
+  return scopedAttachmentKey(id, scope: serverSpaceUuidOrNull(scope) ?? scope);
+}
+
+/// The sealed file of [file] as an item of [scope] keeps it ([kmAttachmentKey]), or null when [store] has none. A file
+/// that an earlier version stored under the plain id is copied to the scope's name first, only when it is this very file: it
+/// opens with the entry's key. The plain one stays, as the vault's own items may name it.
+Future<Uint8List?> kmReadScopedFile(KmFileStore store, NoteAttachment file, {required String? scope}) async {
+  if (file.id.isEmpty) return null;
+  final key = kmAttachmentKey(file.id, scope: scope);
+  final held = await store.readSealed(key);
+  if (held != null || key == file.id) return held;
+  final refused = _plainFilesRefused[store] ??= <String>{};
+  final mark = '${file.id}/${file.key}';
+  if (refused.contains(mark)) return null;
+  final plainNamed = await store.readSealed(file.id);
+  if (plainNamed == null) return null;
+  if (!await _isFileOf(plainNamed, file)) {
+    refused.add(mark);
+    return null;
+  }
+  await store.writeSealed(key, plainNamed);
+  return plainNamed;
+}
+
+/// Copies the file of [file] from the scope [from] to the scope [to] (null for the vault's own), for an item moved or copied
+/// between them. A file [to] has already is left as it is. False when [store] doesn't hold the file.
+Future<bool> kmCopyScopedFile(KmFileStore store, NoteAttachment file, {required String? from, required String? to}) async {
+  if (file.id.isEmpty) return false;
+  final target = kmAttachmentKey(file.id, scope: to);
+  if (await store.exists(target)) return true;
+  final sealed = await kmReadScopedFile(store, file, scope: from);
+  if (sealed == null) return false;
+  await store.writeSealed(target, sealed);
+  return true;
+}
+
 /// The files of one vault, uploaded and fetched.
 class KmFiles {
-  KmFiles({required this.store, required this.connection, required this.server, this.fetchMissing = true, Set<String>? refused})
-    : refused = refused ?? <String>{};
+  KmFiles({required this.store, required this.connection, required this.server, this.fetchMissing = true, Set<String>? refused, this.scope})
+    : refused = refused ?? <String>{},
+      unsent = <String>{};
+
+  KmFiles._scoped(KmFiles from, this.scope)
+    : store = from.store,
+      connection = from.connection,
+      server = from.server,
+      fetchMissing = from.fetchMissing,
+      refused = from.refused,
+      unsent = from.unsent;
+
+  /// The server space whose items these files belong to, which names them in [store] ([kmAttachmentKey]); null for the
+  /// vault's own.
+  final String? scope;
+
+  /// These files for the items of [scope], sharing [refused] and [unsent].
+  KmFiles forScope(String? scope) => scope == this.scope ? this : KmFiles._scoped(this, scope);
 
   final KmFileStore store;
   final KmConnection connection;
@@ -395,8 +497,8 @@ class KmFiles {
   /// in its scope state ([kmRefusedFilesOf], [kmWithRefusedFiles]); an attachment that holds its hash is never listed.
   final Set<String> refused;
 
-  /// The ids of the attachments the server refused in this object's calls ([kmUnsentFilesKey]).
-  final unsent = <String>{};
+  /// The ids of the attachments the server refused in this object's calls, or this device couldn't read ([kmUnsentFilesKey]).
+  final Set<String> unsent;
 
   KmApi get _api => connection.api;
 
@@ -497,10 +599,17 @@ class KmFiles {
   /// [file] naming its upload, or null when this phone doesn't have the file, it isn't the size its item says, it doesn't open
   /// with its key (only checked for a file whose item holds no `sha256`, to write it), or the server won't take it.
   Future<NoteAttachment?> _uploadOne(String itemId, NoteAttachment file) async {
-    if (file.size < 0 || file.size > attachmentReadLimit || (file.sha256 == null && refused.contains(file.id))) {
+    if (file.id.isEmpty || file.size < 0 || file.size > attachmentReadLimit || (file.sha256 == null && refused.contains(file.id))) {
       return null;
     }
-    final bytes = await store.readSealed(file.id);
+    final Uint8List? bytes;
+    try {
+      bytes = await kmReadScopedFile(store, file, scope: scope);
+    } on Object {
+      // A file the store can't give is this file's problem, not the run's
+      unsent.add(file.id);
+      return null;
+    }
     if (bytes == null || bytes.length != kma1Length(file.size)) {
       return null;
     }
@@ -518,6 +627,10 @@ class KmFiles {
         return null;
       } on FormatException {
         refused.add(file.id);
+        return null;
+      } on Object {
+        // A key of another length, or a failure of this device: tried again at a later run
+        unsent.add(file.id);
         return null;
       } finally {
         key?.fillRange(0, key.length, 0);
@@ -583,7 +696,16 @@ class KmFiles {
     final wanted = <({String itemId, NoteAttachment file, String fileId})>[];
     Future<void> want(String itemId, NoteAttachment file) async {
       final fileId = kmServerFileId(file);
-      if (fileId == null || file.size < 0 || file.size > attachmentReadLimit || await store.exists(file.id)) {
+      if (fileId == null || file.id.isEmpty || file.size < 0 || file.size > attachmentReadLimit) {
+        return;
+      }
+      try {
+        final key = kmAttachmentKey(file.id, scope: scope);
+        if (await _holdsFile(store, file, key) || (key != file.id && await kmReadScopedFile(store, file, scope: scope) != null)) {
+          return;
+        }
+      } on Object {
+        // One file the store can't answer for doesn't end the run
         return;
       }
       wanted.add((itemId: itemId, file: file, fileId: fileId));
@@ -622,13 +744,10 @@ class KmFiles {
           key.fillRange(0, key.length, 0);
           if (plain != null) plain.fillRange(0, plain.length, 0);
         }
-        await store.writeSealed(file.id, bytes);
+        await store.writeSealed(kmAttachmentKey(file.id, scope: scope), bytes);
         stored++;
-      } on KmError {
-        continue;
-      } on AttachmentDamagedError {
-        continue;
-      } on FormatException {
+      } on Object {
+        // Not reached, damaged, or not storable: this file is tried again at the next run, the others go on
         continue;
       }
     }

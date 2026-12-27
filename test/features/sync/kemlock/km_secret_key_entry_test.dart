@@ -47,20 +47,53 @@ void main() {
     expect(scanned.email, 'me@example.com');
   });
 
-  test('the sheet\'s QR is the format the first Emergency Sheet wrote', () {
+  test('the sheet\'s QR text names the server, the address and the key, and the QR of an earlier sheet is still read', () {
+    final sheet = KmEmergencySheetText(
+      serverUrl: 'https://km.example',
+      email: 'Me@Example.com',
+      formattedSecretKey: two.format(),
+      createdAt: DateTime.utc(2026, 12, 7),
+    );
+
+    expect(sheet.qrText, 'klavidor-setup:1?server=https%3A%2F%2Fkm.example&email=me%40example.com&key=${two.format()}');
+    final scanned = parseKmSecretKeyEntry(sheet.qrText);
+    expect(scanned.v2, two);
+    expect(scanned.serverUrl, 'https://km.example');
+    expect(scanned.email, 'me@example.com');
+    // Pasted with what follows it
+    expect(parseKmSecretKeyEntry('${sheet.qrText} and more\nServer: elsewhere').v2, two);
+    expect(sheet.toPrintableText(), contains('Secret Key: ${two.format()}'));
+    expect(sheet.toPrintableText(), contains('Created:    2026-12-07'));
+    expect(sheet.toPrintableText(), contains('https://km.example'));
+    expect(sheet.toPrintableText(), isNot(contains('NEVER stores')));
+
+    final earlier = Uri(
+      scheme: 'kemlock-sk',
+      host: 'v1',
+      queryParameters: {'server': 'https://km.example', 'email': 'me@example.com', 'sk': one.format()},
+    );
+    expect(parseKmSecretKeyEntry(earlier.toString()).v1, one);
+  });
+
+  test('the pasted text of a whole sheet gives the key, the server and the address', () {
     final sheet = KmEmergencySheetText(
       serverUrl: 'https://km.example',
       email: 'me@example.com',
-      formattedSecretKey: one.format(),
+      formattedSecretKey: two.format(),
       createdAt: DateTime.utc(2026, 12, 7),
     );
-    final old = KmSecretKeyEntry(v1: one).v1!;
+    for (final text in [
+      sheet.toPrintableText(),
+      // Without the line of the QR text, as a sheet copied by hand
+      sheet.toPrintableText().replaceAll(sheet.qrText, ''),
+    ]) {
+      final pasted = parseKmSecretKeyEntry(text);
 
-    expect(sheet.toQrUri().scheme, 'kemlock-sk');
-    expect(sheet.toQrUri().queryParameters['sk'], old.format());
-    expect(sheet.toPrintableText(), contains('Secret Key: ${one.format()}'));
-    expect(sheet.toPrintableText(), contains('Created:    2026-12-07'));
-    expect(sheet.toPrintableText(), contains('https://km.example'));
+      expect(pasted.v2, two);
+      expect(pasted.serverUrl, 'https://km.example');
+      expect(pasted.email, 'me@example.com');
+    }
+    expect(problemOf('a text\nof two lines'), KmSecretKeyEntryProblem.format);
   });
 
   test('what is wrong with the text is said: format, typo and the wrong version', () {

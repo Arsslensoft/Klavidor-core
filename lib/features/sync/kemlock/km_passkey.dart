@@ -14,8 +14,10 @@
 ///    browser's `PublicKeyCredential.toJSON()` writes it ([kmPasskeyCredential]),
 ///    and answers the copy of the root key this credential holds for the
 ///    account's current key version, when it has one;
-/// 4. the PRF output unwraps that copy (`crypto.md` "The passkey PRF wrap"),
-///    which opens the account.
+/// 4. the PRF output, with the account's Secret Key, unwraps that copy
+///    (`crypto.md` "The passkey PRF wrap"), which opens the account. A copy of
+///    the old kind takes the PRF output alone and is replaced once opened
+///    ([KmSignIn.openWithPasskey]).
 ///
 /// The PRF output never leaves the phone: it goes straight into the unwrap and
 /// is wiped, and it is not in the credential the server gets. A passkey with no
@@ -32,9 +34,33 @@ import 'package:crypto/crypto.dart' show sha256;
 
 import '../../../core/public_suffix_list.dart';
 import '../../../crypto/account/encoding.dart';
+import '../../../crypto/account/prf_wrap.dart';
+import '../../../crypto/account/secret_key.dart';
+import 'km_account.dart';
 import 'km_api.dart' show KmError, KmProblem;
 import 'km_auth_api.dart' show KmPasskeyGrant, KmPasskeyOptions, KmSignInAnswer;
 import 'km_signin.dart';
+
+export 'km_signin.dart' show KmFingerprintAnswer, KmNothingToCompare, KmPasskeyNotice, KmPasskeyPrompts, KmTypedGroups;
+
+/// The `prf` member a passkey route takes: the account's root key wrapped under [prfOutput] of the credential
+/// [credentialId] and the account's [secretKey]. Send it only to a server that lists `prf-wrap-2`.
+Future<Map<String, Object?>> kmPrfCopy({
+  required KmAccount account,
+  required Uint8List prfOutput,
+  required Uint8List credentialId,
+  required KmSecretKeyV2 secretKey,
+}) async {
+  final wrapped = await wrapRootWithPrfV2(
+    prfOutput: prfOutput,
+    secretKey: secretKey.bytes,
+    credentialId: credentialId,
+    accountId: uuidBytes(account.accountId),
+    keyVersion: account.keyVersion,
+    rootKey: account.rootKey,
+  );
+  return {'wrappedKey': b64urlEncode(wrapped), 'keyVersion': account.keyVersion, 'wrapVersion': prfWrapVersion};
+}
 
 /// What an authenticator answered: the assertion the server verifies, and the PRF output when it gave one.
 class KmPasskeyAssertion {
@@ -63,8 +89,8 @@ class KmPasskeyAssertion {
 
 /// An authenticator that signs a passkey challenge and asks the PRF.
 abstract interface class KmPasskeyAsserter {
-  /// Signs [options]' challenge for the server at [server]. Throws what the authenticator throws (cancelled,
-  /// no credential, a PIN it locked).
+  /// Signs [options]' challenge for the server at [server]. An empty [prfInput] asks no PRF: the account is not to be
+  /// opened with this answer. Throws what the authenticator throws (cancelled, no credential, a PIN it locked).
   Future<KmPasskeyAssertion> assertion(KmPasskeyOptions options, Uint8List prfInput, Uri server);
 }
 
@@ -123,14 +149,16 @@ Uint8List kmPasskeyClientData({required String challenge, required String origin
 Uint8List kmPasskeyClientDataHash(Uint8List clientData) => Uint8List.fromList(sha256.convert(clientData).bytes);
 
 /// Signs [signIn] in with a passkey and, when the authenticator gave a PRF output and the server a copy of the root
-/// key for it, opens the account with them. Goes on as [KmSignIn.continueWith] does. [email] is only what the
-/// sign-in remembers for later steps: the request names no account.
+/// key for it, opens the account with them ([KmSignIn.openWithPasskey], which asks [prompts] for what only the person
+/// has). Goes on as [KmSignIn.continueWith] does. [email] is only what the sign-in remembers for later steps: the
+/// request names no account.
 Future<KmSignInStep> kmPasskeySignIn(
   KmSignIn signIn,
   KmPasskeyAsserter asserter,
   String email,
   Uint8List prfInput, {
   PublicSuffixList? suffixes,
+  KmPasskeyPrompts? prompts,
 }) async {
   final options = await signIn.auth.passkeyOptions(signIn.server);
   if (!kmPasskeyRpIdAllowed(options.rpId, signIn.server, suffixes: suffixes)) {
@@ -150,10 +178,40 @@ Future<KmSignInStep> kmPasskeySignIn(
     final step = await signIn.continueWith(KmSignInAnswer(grant: answer.grant), email: email);
     final wrap = answer.prf;
     if (step is KmSignedIn && prf != null && wrap != null) {
-      final account = await signIn.openWithPrf(step.session, prf, assertion.credentialId, wrap);
-      if (account != null) {
-        return KmSignedIn(session: step.session, account: account, newAccount: step.newAccount, mfaViaSso: step.mfaViaSso);
+      final KmPasskeyOpened opened;
+      try {
+        opened = await signIn.openWithPasskey(
+          step.session,
+          prf,
+          assertion.credentialId,
+          wrap,
+          passkeyId: answer.passkeyId,
+          prompts: prompts,
+        );
+      } catch (e) {
+        // The host never gets this session, so it is ended here. A refused fingerprint has ended it already
+        if (e is! KmSignInError || e.issue != KmSignInIssue.fingerprintMismatch) {
+          try {
+            await signIn.auth.signOutDevice(signIn.server, step.session.tokens.access, step.session.deviceId);
+          } on Object {
+            // The session is dropped here either way
+          }
+        }
+        rethrow;
       }
+      final account = opened.account;
+      return KmSignedIn(
+        session: step.session,
+        account: account,
+        newAccount: step.newAccount,
+        mfaViaSso: step.mfaViaSso,
+        secretKey: account == null ? null : signIn.accountSecretKey,
+        secretKeyKeyVersion: account == null ? null : signIn.accountSecretKeyVersion,
+        replaceKeptSecretKey: account != null && signIn.replaceKeptSecretKey,
+        secretKeyNotice: account == null ? null : signIn.secretKeyNotice,
+        passkeyNotice: opened.notice,
+        replaceVaultKey: opened.replaceVaultKey,
+      );
     }
     return step;
   } finally {
@@ -165,8 +223,9 @@ Future<KmSignInStep> kmPasskeySignIn(
 
 /// Answers the second step [signIn] owes with a security key: the options of the account's keys
 /// ([KmSignIn.securityKeyOptions]), then [asserter] signs them as it does a passkey's, and [KmSignIn.securityKeyStep]
-/// sends the credential. Nothing here opens with a PRF output, so one that [asserter] gives for [prfInput] is wiped
-/// unread. Goes on as [KmSignIn.secondStep] does.
+/// sends the credential. Nothing here opens with a PRF output, so none is asked for: the asserter is given an empty
+/// input in place of [prfInput], and one that gives an output anyway has it wiped unread. Goes on as
+/// [KmSignIn.secondStep] does.
 Future<KmSignInStep> kmSecurityKeySecondStep(
   KmSignIn signIn,
   KmPasskeyAsserter asserter,
@@ -177,7 +236,8 @@ Future<KmSignInStep> kmSecurityKeySecondStep(
   if (!kmPasskeyRpIdAllowed(options.rpId, signIn.server, suffixes: suffixes)) {
     throw const KmError(KmProblem.server, message: 'security key rpId does not match server');
   }
-  final assertion = await asserter.assertion(options, prfInput, signIn.server);
+  // An empty input asks no PRF
+  final assertion = await asserter.assertion(options, Uint8List(0), signIn.server);
   final prf = assertion.prfOutput;
   try {
     return await signIn.securityKeyStep(kmPasskeyCredential(assertion));

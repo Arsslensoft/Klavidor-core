@@ -164,6 +164,67 @@ void main() {
       expect(await api.list(_server, 'tok'), hasLength(2));
     });
 
+    test('read the list a page at a time, and put the newest first', () async {
+      const second = '3f2c9a71-e4b0-4856-8a00-000000000002';
+      Map<String, Object?> dto(String id, int createdAt) => {
+        ..._sendDto(),
+        'id': id,
+        'accessId': sendAccessId(uuidBytes(id)),
+        'createdAt': createdAt,
+      };
+      final seen = <http.Request>[];
+      final api = _api(
+        (request) async => request.url.queryParameters['after'] == null
+            ? _json({
+                'sends': [dto(_id, 100)],
+                'next': 'c1',
+              })
+            : _json({
+                'sends': [dto(second, 200)],
+                'next': null,
+              }),
+        seen: seen,
+      );
+
+      final sends = await api.list(_server, 'tok');
+
+      expect([for (final send in sends) send.id], [second, _id]);
+      expect(
+        [for (final request in seen) request.url.queryParameters],
+        [
+          {'limit': '100'},
+          {'limit': '100', 'after': 'c1'},
+        ],
+      );
+    });
+
+    test('fail when a cursor comes again, so that a part is not shown as the whole', () async {
+      final seen = <http.Request>[];
+      final api = _api(
+        (request) async => _json({
+          'sends': [_sendDto()],
+          'next': 'same',
+        }),
+        seen: seen,
+      );
+
+      expect(await _error(() => api.list(_server, 'tok')), isA<KmError>().having((e) => e.problem, 'problem', KmProblem.server));
+      expect(seen, hasLength(2));
+    });
+
+    test('name the limits of the server', () async {
+      for (final (status, slug, problem) in [
+        (403, 'send-limit-reached', SendsProblem.sendLimit),
+        (507, 'server-storage-low', SendsProblem.serverStorage),
+      ]) {
+        final error = await _error(() => _api((request) async => _problem(status, slug)).list(_server, 'tok'));
+        expect((error as SendsError).problem, problem);
+      }
+      expect(kmLimitOf(const KmError(KmProblem.server, status: 403, slug: 'space-limit-reached')), KmLimit.spaces);
+      expect(kmLimitOf(const KmError(KmProblem.tooLarge, status: 413, slug: 'storage-limit-exceeded')), KmLimit.accountStorage);
+      expect(kmLimitOf(const KmError(KmProblem.auth, status: 403, slug: 'forbidden')), isNull);
+    });
+
     test('list leaves out a row whose sealedKey is not 64 bytes, as an older server made it', () async {
       final old = {..._sendDto(), 'sealedKey': b64urlEncode(Uint8List(32))};
       final api = _api((request) async => _json([_sendDto(), old, _sendDto()]));

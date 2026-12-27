@@ -413,6 +413,7 @@ void main() {
         opaque: FakeKmOpaque(),
         opaque2: _FakeKmOpaque2(),
         secretKeyV2: sk2,
+        pinnedOpaque2ServerKey: serverSig2Pk,
         rememberSecretKeyVersion: (v) => store.pinSecretKeyVersion(serverUri, email, v),
         rememberAuthProtocolVersion: (v) => store.pinAuthProtocolVersion(serverUri, email, v),
         rememberOpaque2ServerKey: (k) async => pinnedServerKey = k,
@@ -473,6 +474,29 @@ void main() {
         throwsA(isA<KmSignInError>().having((e) => e.issue, 'issue', KmSignInIssue.downgrade)),
       );
       expect(argon2Calls, 0);
+
+      // 3. With no identity key held, or with another, nothing is derived from the password
+      activeSig = serverKx1Sig;
+      for (final (pinned, issue) in [
+        (null, KmSignInIssue.serverKeyUnknown),
+        (Uint8List.fromList(serverSig2Pk)..[3] ^= 1, KmSignInIssue.downgrade),
+      ]) {
+        final refused = KmSignIn(
+          api: KmApi(mockClient, proofs: KmDpop(SoftwareDeviceKey.generate())),
+          server: serverUri,
+          device: const KmDeviceInfo(name: 'Pixel 9', kind: 'kemlock-android'),
+          opaque: FakeKmOpaque(),
+          opaque2: _FakeKmOpaque2(),
+          secretKeyV2: sk2,
+          pinnedOpaque2ServerKey: pinned,
+          argon2: (pw, s, cfg) async {
+            argon2Calls++;
+            return cheapArgon2(pw, s, cfg);
+          },
+        );
+        await expectLater(refused.password(email, password), throwsA(isA<KmSignInError>().having((e) => e.issue, 'issue', issue)));
+      }
+      expect(argon2Calls, 0);
       sk2.wipeKey();
     });
 
@@ -516,7 +540,10 @@ void main() {
         accountId: uuidBytes(memberId),
         keyVersion: 2,
         kx1PublicKey: Uint8List(Kx1.publicKeyLength),
-        sig1PublicKey: Uint8List(Sig1.publicKeyLength),
+        // The curve's base point: a key the strict rule takes, so that only the older suite is refused
+        sig1PublicKey: Uint8List(Sig1.publicKeyLength)
+          ..fillRange(0, Sig1.publicKeyLength, 0x66)
+          ..[0] = 0x58,
       );
       final downgradeRekey = SpaceChainEntry(
         space: spaceId,

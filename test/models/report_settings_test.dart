@@ -138,4 +138,47 @@ void main() {
       expect(a.merge(a), a);
     });
   });
+
+  group('the heads of the chains', () {
+    final id = settingsItemId('u1');
+    ReportSettings read(Map<String, Object?> json) => ReportSettings.fromJson({'id': id, ...json});
+
+    test('are optional: an item that lists a chained space with no head stays as it was', () {
+      final old = read({
+        'chainedSpaces': ['a'],
+      });
+
+      expect(old.chainHeads, isEmpty);
+      expect(old.toJson().containsKey('chainHeads'), isFalse);
+    });
+
+    test('are written beside the list, read back, and keep the keys another client wrote', () {
+      final back = read({
+        'chainHeads': {
+          'a': {'epoch': 2, 'seq': 4, 'link': 'bbbb', 'later': 1},
+          'b': {'epoch': 1, 'seq': -1, 'link': 'cccc'},
+        },
+      });
+
+      expect(back.chainHeads.keys, ['a']);
+      expect(back.toJson()['chainHeads'], {
+        'a': {'epoch': 2, 'seq': 4, 'link': 'bbbb', 'later': 1},
+      });
+      final kept = back.withChainHead('c', const ChainHead(epoch: 1, seq: 0, link: 'dddd'));
+      expect(kept.chainedSpaces, ['c']);
+      expect(kept.chainHeads.keys, ['a', 'c']);
+    });
+
+    test('merge to the higher epoch, then the higher sequence number, for each space', () {
+      ReportSettings holding(ChainHead head) => ReportSettings.defaults(id).withChainHead('a', head);
+      for (final (lower, higher) in const [
+        (ChainHead(epoch: 1, seq: 3, link: 'b'), ChainHead(epoch: 1, seq: 4, link: 'b')),
+        (ChainHead(epoch: 1, seq: 9, link: 'b'), ChainHead(epoch: 2, seq: 4, link: 'b')),
+        (ChainHead(epoch: 1, seq: 4, link: 'c'), ChainHead(epoch: 1, seq: 4, link: 'b')),
+      ]) {
+        expect(holding(lower).merge(holding(higher)).chainHeads['a'], higher);
+        expect(holding(higher).merge(holding(lower)).chainHeads['a'], higher);
+      }
+    });
+  });
 }

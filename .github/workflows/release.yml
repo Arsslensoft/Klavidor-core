@@ -10,6 +10,9 @@ name: Release
 # pin. No commit is made, so that main can require pull requests: the version is the tag's. A push
 # of docs, chore, test, ci, style, refactor or build commits alone releases nothing. If a job
 # fails, re-run its failed jobs: a run started over takes a tag that is there already as it is.
+#
+# What is released is always the commit the run checked: the release is refused unless its tag is
+# on that commit and the commit is on main.
 
 on:
   push:
@@ -59,6 +62,11 @@ jobs:
         id: next
         run: node .github/scripts/next-version.mjs
 
+      # Nothing is released with a package reported as malware or with a known advisory
+      - name: Dependency guard
+        if: steps.next.outputs.release == 'true'
+        run: node .github/scripts/dependency-guard.mjs --release
+
   # The annotated tag on the commit that was checked. The tag is pushed alone: nothing is committed
   # to main. A commit that has its tag already (a run started over) is left as it is
   tag:
@@ -102,9 +110,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ needs.version.outputs.tag }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+
+      - name: The tag is on this commit, and the commit on main
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: .github/scripts/check-release-tag.sh "${TAG}"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

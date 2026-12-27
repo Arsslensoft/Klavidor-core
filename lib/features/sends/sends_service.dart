@@ -6,6 +6,10 @@
 /// its sealed key when it is asked for. The link key, the payload key and the meta key live only inside a call and
 /// are wiped before it returns. The server gets ciphertext, the proof of a password and nothing else.
 ///
+/// On a server that lists `send-2`, a password given to a Send makes it format 2: it protects the contents, reading
+/// or changing them asks for it, and the link ends in `/2`. A server without it can only guard the download, and no
+/// password is taken until the caller says the person accepted that (`acceptDownloadOnlyPassword`).
+///
 /// Pure Dart, no Flutter.
 library;
 
@@ -59,6 +63,17 @@ enum SendsInvalid {
 
   /// An open limit under 1, or under the opens already used.
   maxAccess,
+
+  /// The Send's password is needed, to read it or to change its name, text or password.
+  passwordNeeded,
+
+  /// The password of this file Send can't be set, changed or removed, as its file was sealed when it was made: delete
+  /// it and make a new one.
+  filePassword,
+
+  /// This server keeps a password out of the encryption: it only guards the download. Tell the person, and pass
+  /// `acceptDownloadOnlyPassword` once they accept it.
+  downloadOnlyPassword,
 }
 
 /// An input the service refused.
@@ -71,6 +86,30 @@ class SendsInvalidInput implements Exception {
   String toString() => 'Send input refused: ${reason.name}';
 }
 
+/// The answer to an edit that changes the Send's link was lost, and the Send can't be read to find out whether the change
+/// was made: the link may be another one now. Say so, and have the person open the Send and copy its link again.
+class SendsLinkUncertain implements Exception {
+  const SendsLinkUncertain(this.cause);
+
+  /// The failure that left it open.
+  final Object cause;
+
+  @override
+  String toString() => 'The link of this Send may have changed: $cause';
+}
+
+/// The answer to a change of password was lost, and nothing this device can read says whether it was made: the Send may
+/// have the new password, or the old one still. Say so; the link is the same either way.
+class SendsPasswordUncertain implements Exception {
+  const SendsPasswordUncertain(this.cause);
+
+  /// The failure that left it open.
+  final Object cause;
+
+  @override
+  String toString() => 'The password of this Send may have changed: $cause';
+}
+
 /// A file Send's bytes didn't go up after three tries, and the Send was deleted so none waits closed.
 class SendsUploadFailed implements Exception {
   const SendsUploadFailed(this.cause);
@@ -80,6 +119,16 @@ class SendsUploadFailed implements Exception {
 
   @override
   String toString() => 'The file did not go up: $cause';
+}
+
+/// What an edit did: the Send as it is now, and its link when the edit changed it.
+class SendChange {
+  const SendChange(this.send, {this.newLink});
+
+  final KmSend send;
+
+  /// Set when the format changed, so the link shared before no longer opens the Send: show this one to be copied.
+  final String? newLink;
 }
 
 /// What the New Send sheet gives: a text or a file, and the options.
@@ -94,6 +143,7 @@ class NewSend {
     this.maxAccess,
     this.password,
     this.hideEmail = false,
+    this.acceptDownloadOnlyPassword = false,
   }) : fileBytes = null,
        mime = null;
 
@@ -108,6 +158,7 @@ class NewSend {
     this.maxAccess,
     this.password,
     this.hideEmail = false,
+    this.acceptDownloadOnlyPassword = false,
   }) : fileBytes = bytes,
        text = null;
 
@@ -139,6 +190,9 @@ class NewSend {
   final String? password;
 
   final bool hideEmail;
+
+  /// The person accepted that the password only guards the download, on a server that can do no more.
+  final bool acceptDownloadOnlyPassword;
 
   bool get isFile => fileBytes != null;
 }
@@ -194,6 +248,8 @@ class SendEdit {
     this.disabled = false,
     this.newPassword,
     this.removePassword = false,
+    this.currentPassword,
+    this.acceptDownloadOnlyPassword = false,
   });
 
   /// The new name. A file Send keeps its own.
@@ -215,6 +271,12 @@ class SendEdit {
 
   /// Takes the password away. Not together with [newPassword].
   final bool removePassword;
+
+  /// The password a format 2 Send has now, needed to change its name, text or password.
+  final String? currentPassword;
+
+  /// The person accepted that [newPassword] only guards the download, on a server that can do no more.
+  final bool acceptDownloadOnlyPassword;
 }
 
 /// The owner's Sends.
@@ -280,16 +342,34 @@ class SendsService {
   ) async {
     final sendId = newSendId();
     final linkKey = newSendLinkKey();
-    final payloadKey = sendPayloadKey(linkKey);
+    Uint8List? payloadKey;
     final metaKey = sendMetaKey(itemWrapKey, sendId, keyVersion);
     Uint8List? proof;
+    Uint8List? passwordKey;
+    var format = sendFormatPlain;
     try {
+      final password = input.password;
+      if (password != null && password.isNotEmpty) {
+        if (await _takesSealedPasswords(connection)) {
+          format = sendFormatSealed;
+        } else if (!input.acceptDownloadOnlyPassword) {
+          throw const SendsInvalidInput(SendsInvalid.downloadOnlyPassword);
+        }
+        final made = await sendProof(password, linkKey, sendId, runner: proofRunner);
+        if (format == sendFormatSealed) {
+          passwordKey = made;
+          proof = sendProofV2(made);
+        } else {
+          proof = made;
+        }
+      }
+      payloadKey = passwordKey == null ? sendPayloadKey(linkKey) : sendPayloadKeyV2(linkKey, passwordKey);
       final kind = input.isFile ? sendKindFile : sendKindText;
       final payload = input.isFile
           ? SendPayload.file(name: input.name, mime: input.mime!, size: input.fileBytes!.length)
           : SendPayload.text(name: input.name, text: input.text!);
       final sealedPayload = await sealSendPart(
-        sealLabel: SendLabel.payload,
+        sealLabel: format == sendFormatSealed ? SendLabel.payloadV2 : SendLabel.payload,
         key: payloadKey,
         sendId: sendId,
         kind: kind,
@@ -305,11 +385,7 @@ class SendsService {
       );
       if (sealedMeta.length > sendMaxMetaLength) throw const SendsInvalidInput(SendsInvalid.notesTooLong);
       final sealedKey = await wrapLinkKey(itemWrapKey: itemWrapKey, sendId: sendId, keyVersion: keyVersion, linkKey: linkKey);
-      final password = input.password;
-      if (password != null && password.isNotEmpty) {
-        proof = await sendProof(password, linkKey, sendId, runner: proofRunner);
-      }
-      final file = input.isFile ? await sealSendFile(input.fileBytes!, linkKey) : null;
+      final file = input.isFile ? await sealSendFile(input.fileBytes!, linkKey, passwordKey: passwordKey) : null;
       final request = KmNewSend(
         id: uuidText(sendId),
         kind: kind,
@@ -322,6 +398,7 @@ class SendsService {
         expiresAt: input.expiresAt,
         deletionAt: now.add(Duration(days: input.deleteInDays)),
         password: proof,
+        format: format,
       );
       KmSend made;
       try {
@@ -343,12 +420,39 @@ class SendsService {
       if (file != null) {
         made = await _upload(connection, sends, made, file);
       }
-      return MadeSend(send: made, link: sendLink(connection.server, sendId, linkKey));
+      return MadeSend(
+        send: made,
+        link: sendLink(connection.server, sendId, linkKey, format: format),
+      );
     } finally {
       wipe(linkKey);
-      wipe(payloadKey);
+      if (payloadKey != null) wipe(payloadKey);
       wipe(metaKey);
       if (proof != null) wipe(proof);
+      if (passwordKey != null) wipe(passwordKey);
+    }
+  }
+
+  /// Whether a password given to a Send on this server protects its contents. When it doesn't, say so before the
+  /// person sets one: it only guards the download.
+  Future<bool> passwordProtectsContents() => _run((connection, sends, itemWrapKey, account) => _takesSealedPasswords(connection));
+
+  /// Whether the server keeps format 2 Sends.
+  Future<bool> _takesSealedPasswords(KmConnection connection) async =>
+      (await connection.api.config(connection.server)).features.contains('send-2');
+
+  /// The format of [send], whose link key is [linkKey], found from what only this account can check, so a server
+  /// can't shorten the link: 2 when its payload doesn't open under the link key alone.
+  Future<int> _formatOf(KmSend send, Uint8List linkKey) async {
+    if (send.format == sendFormatSealed) return sendFormatSealed;
+    final payloadKey = sendPayloadKey(linkKey);
+    try {
+      await openSendPart(sealLabel: SendLabel.payload, key: payloadKey, sendId: uuidBytes(send.id), kind: send.kind, sealed: send.payload);
+      return sendFormatPlain;
+    } on CorruptedException {
+      return sendFormatSealed;
+    } finally {
+      wipe(payloadKey);
     }
   }
 
@@ -369,7 +473,10 @@ class SendsService {
     final sendId = uuidBytes(found.id);
     final linkKey = await unwrapLinkKey(itemWrapKey: itemWrapKey, sendId: sendId, sealedKey: found.sealedKey);
     try {
-      return MadeSend(send: found, link: sendLink(connection.server, sendId, linkKey));
+      return MadeSend(
+        send: found,
+        link: sendLink(connection.server, sendId, linkKey, format: await _formatOf(found, linkKey)),
+      );
     } finally {
       wipe(linkKey);
     }
@@ -479,41 +586,71 @@ class SendsService {
     final sendId = uuidBytes(owned.send.id);
     final linkKey = await unwrapLinkKey(itemWrapKey: itemWrapKey, sendId: sendId, sealedKey: owned.send.sealedKey);
     try {
-      return sendLink(connection.server, sendId, linkKey);
+      return sendLink(connection.server, sendId, linkKey, format: await _formatOf(owned.send, linkKey));
     } finally {
       wipe(linkKey);
     }
   });
 
   /// The text of a text Send, opened from its DTO with the key from its sealed key. It makes no public request, so
-  /// it spends no open.
-  Future<SendPayload> view(OwnedSend owned) => _run((connection, sends, itemWrapKey, account) => _readPayload(itemWrapKey, owned.send));
+  /// it spends no open. A format 2 Send needs its [password]: without it, [SendsInvalidInput] `passwordNeeded`, and
+  /// with another, [SendsError] `wrongPassword`.
+  Future<SendPayload> view(OwnedSend owned, {String? password}) =>
+      _run((connection, sends, itemWrapKey, account) => _readPayload(itemWrapKey, owned.send, password));
 
-  Future<SendPayload> _readPayload(Uint8List itemWrapKey, KmSend send) async {
+  Future<SendPayload> _readPayload(Uint8List itemWrapKey, KmSend send, String? password) async {
     final sendId = uuidBytes(send.id);
     final linkKey = await unwrapLinkKey(itemWrapKey: itemWrapKey, sendId: sendId, sealedKey: send.sealedKey);
-    final payloadKey = sendPayloadKey(linkKey);
+    Uint8List? payloadKey;
+    try {
+      final format = await _formatOf(send, linkKey);
+      payloadKey = format == sendFormatSealed ? await _passwordPayloadKey(password, linkKey, sendId) : sendPayloadKey(linkKey);
+      return await _openPayload(send, format, payloadKey);
+    } finally {
+      wipe(linkKey);
+      if (payloadKey != null) wipe(payloadKey);
+    }
+  }
+
+  /// A format 2 Send's payload key, from the [password] it has.
+  Future<Uint8List> _passwordPayloadKey(String? password, Uint8List linkKey, Uint8List sendId) async {
+    if (password == null || password.isEmpty) throw const SendsInvalidInput(SendsInvalid.passwordNeeded);
+    final passwordKey = await sendProof(password, linkKey, sendId, runner: proofRunner);
+    try {
+      return sendPayloadKeyV2(linkKey, passwordKey);
+    } finally {
+      wipe(passwordKey);
+    }
+  }
+
+  /// The payload of [send] under [payloadKey]. A format 2 one that doesn't open is a wrong password.
+  Future<SendPayload> _openPayload(KmSend send, int format, Uint8List payloadKey) async {
     try {
       final plain = await openSendPart(
-        sealLabel: SendLabel.payload,
+        sealLabel: format == sendFormatSealed ? SendLabel.payloadV2 : SendLabel.payload,
         key: payloadKey,
-        sendId: sendId,
+        sendId: uuidBytes(send.id),
         kind: send.kind,
         sealed: send.payload,
       );
       return SendPayload.parse(plain, send.kind);
-    } finally {
-      wipe(linkKey);
-      wipe(payloadKey);
+    } on CorruptedException {
+      if (format != sendFormatSealed) rethrow;
+      throw const SendsError(SendsProblem.wrongPassword);
     }
   }
 
   // ─── Editing and deleting ──────────────────────────────────────────────
 
   /// Changes [owned]: its meta sealed again with a fresh nonce, a text Send's payload sealed again under the same
-  /// link key when its text or name changed, every option, and the password (set, changed or removed). The key, the
-  /// file and the open count never change, so the old link still opens the Send.
-  Future<KmSend> update(OwnedSend owned, SendEdit edit) async {
+  /// link key when its text, name or password changed, every option, and the password (set, changed or removed). The
+  /// key, the file and the open count never change.
+  ///
+  /// A password set or changed on a text Send makes it format 2 on a server that has it, and removing the password
+  /// of a format 2 Send makes it format 1. Either changes the link: [SendChange.newLink] is the one to share, and the
+  /// old one no longer opens the Send. A format 2 Send needs [SendEdit.currentPassword] to change its name, text or
+  /// password. A file Send can't take a password this way, as its file is sealed already.
+  Future<SendChange> update(OwnedSend owned, SendEdit edit) async {
     final send = owned.send;
     final now = clock();
     if (edit.name.trim().isEmpty) throw const SendsInvalidInput(SendsInvalid.noName);
@@ -527,14 +664,25 @@ class SendsService {
     if (limit != null && (limit < 1 || limit < send.accessCount)) throw const SendsInvalidInput(SendsInvalid.maxAccess);
     if (edit.text != null && edit.text!.isEmpty && !owned.isFile) throw const SendsInvalidInput(SendsInvalid.noText);
     final newPassword = edit.newPassword != null && edit.newPassword!.isNotEmpty ? edit.newPassword : null;
+    final removes = newPassword == null && edit.removePassword;
     return _run((connection, sends, itemWrapKey, account) async {
       final sendId = uuidBytes(send.id);
       final version = sealedKeyVersion(send.sealedKey);
       final linkKey = await unwrapLinkKey(itemWrapKey: itemWrapKey, sendId: sendId, sealedKey: send.sealedKey);
-      final payloadKey = sendPayloadKey(linkKey);
       final metaKey = sendMetaKey(itemWrapKey, sendId, version);
+      Uint8List? payloadKey;
+      Uint8List? nextKey;
       Uint8List? proof;
       try {
+        final format = await _formatOf(send, linkKey);
+        final seals = newPassword != null && await _takesSealedPasswords(connection);
+        if (owned.isFile && ((newPassword != null && (seals || format == sendFormatSealed)) || (removes && format == sendFormatSealed))) {
+          throw const SendsInvalidInput(SendsInvalid.filePassword);
+        }
+        if (newPassword != null && !seals && format == sendFormatPlain && !edit.acceptDownloadOnlyPassword) {
+          throw const SendsInvalidInput(SendsInvalid.downloadOnlyPassword);
+        }
+        final nextFormat = seals ? sendFormatSealed : (removes ? sendFormatPlain : format);
         // A file Send's name is its file's and can't change
         final name = owned.isFile ? (owned.meta?.name ?? edit.name) : edit.name;
         final sealedMeta = await sealSendPart(
@@ -545,25 +693,42 @@ class SendsService {
           plaintext: SendMeta(name: name, notes: edit.notes).encode(),
         );
         if (sealedMeta.length > sendMaxMetaLength) throw const SendsInvalidInput(SendsInvalid.notesTooLong);
+        // A format 2 Send's payload is only opened when something in it or its key is to change
+        final touches = format == sendFormatPlain || newPassword != null || removes || edit.text != null || name != owned.meta?.name;
         Uint8List? sealedPayload;
-        if (!owned.isFile) {
-          final current = SendPayload.parse(
-            await openSendPart(sealLabel: SendLabel.payload, key: payloadKey, sendId: sendId, kind: send.kind, sealed: send.payload),
-            send.kind,
-          );
+        if (!owned.isFile && touches) {
+          payloadKey = format == sendFormatSealed
+              ? await _passwordPayloadKey(edit.currentPassword, linkKey, sendId)
+              : sendPayloadKey(linkKey);
+          final current = await _openPayload(send, format, payloadKey);
           final text = edit.text ?? current.text!;
-          if (text != current.text || name != current.name) {
-            sealedPayload = await sealSendPart(
-              sealLabel: SendLabel.payload,
-              key: payloadKey,
-              sendId: sendId,
-              kind: send.kind,
-              plaintext: SendPayload.text(name: name, text: text).encode(),
-            );
-            if (sealedPayload.length > sendMaxPayloadLength) throw const SendsInvalidInput(SendsInvalid.textTooLong);
+          final rekeys = nextFormat != format || (newPassword != null && nextFormat == sendFormatSealed);
+          if (newPassword != null) {
+            final passwordKey = await sendProof(newPassword, linkKey, sendId, runner: proofRunner);
+            try {
+              if (nextFormat == sendFormatSealed) {
+                proof = sendProofV2(passwordKey);
+                nextKey = sendPayloadKeyV2(linkKey, passwordKey);
+              } else {
+                proof = Uint8List.fromList(passwordKey);
+              }
+            } finally {
+              wipe(passwordKey);
+            }
+          } else if (rekeys) {
+            nextKey = sendPayloadKey(linkKey);
           }
+          if (rekeys || text != current.text || name != current.name) {
+            sealedPayload = await _sealText(nextKey ?? payloadKey, send, nextFormat, name, text);
+          }
+        } else if (newPassword != null) {
+          // A file Send of format 1, on a server that can do no more
+          proof = await sendProof(newPassword, linkKey, sendId, runner: proofRunner);
         }
-        if (newPassword != null) proof = await sendProof(newPassword, linkKey, sendId, runner: proofRunner);
+        // A server that keeps the format is told it with every new payload, so that it can require it
+        final names =
+            sealedPayload != null &&
+            (format == sendFormatSealed || nextFormat == sendFormatSealed || await _takesSealedPasswords(connection));
         final request = KmSendUpdate(
           meta: sealedMeta,
           payload: sealedPayload,
@@ -573,17 +738,65 @@ class SendsService {
           expiresAt: edit.expiresAt,
           deletionAt: edit.deletionAt,
           password: proof,
-          removePassword: proof == null && edit.removePassword,
+          removePassword: removes,
+          format: names ? nextFormat : null,
           keyVersion: version,
         );
-        return await connection.call((token) => sends.update(connection.server, token, send.id, request));
+        String? linkAfter(int next) => next == format ? null : sendLink(connection.server, sendId, linkKey, format: next);
+        final KmSend updated;
+        try {
+          updated = await connection.call((token) => sends.update(connection.server, token, send.id, request));
+        } on KmError catch (e) {
+          // The server keeps the password of this Send as it is: the same answer as the one given before sending
+          if (e.slug == 'send-password-fixed') throw const SendsInvalidInput(SendsInvalid.filePassword);
+          final passwordChanges = newPassword != null || removes;
+          if (e.problem != KmProblem.network || (nextFormat == format && !passwordChanges)) rethrow;
+          // The change may have been made and its answer lost, which would leave the person with a link that no longer works,
+          // or with a password they don't know is the Send's
+          final KmSend now;
+          try {
+            now = await connection.call((token) => sends.get(connection.server, token, send.id));
+          } on Exception {
+            throw nextFormat != format ? SendsLinkUncertain(e) : SendsPasswordUncertain(e);
+          }
+          if (nextFormat != format) {
+            if (await _formatOf(now, linkKey) != nextFormat) rethrow;
+          } else if (format == sendFormatSealed && nextKey != null) {
+            // The payload opens under the new password's key when the change was made
+            try {
+              await _openPayload(now, format, nextKey);
+            } on SendsError {
+              throw e;
+            }
+          } else if (now.hasPassword == send.hasPassword) {
+            // A password in the place of another one, or a removal that left one: only the latter says it was not made
+            if (removes) rethrow;
+            throw SendsPasswordUncertain(e);
+          }
+          return SendChange(now, newLink: linkAfter(nextFormat));
+        }
+        return SendChange(updated, newLink: linkAfter(nextFormat));
       } finally {
         wipe(linkKey);
-        wipe(payloadKey);
         wipe(metaKey);
+        if (payloadKey != null) wipe(payloadKey);
+        if (nextKey != null) wipe(nextKey);
         if (proof != null) wipe(proof);
       }
     });
+  }
+
+  /// A text Send's payload of [format] under [payloadKey].
+  Future<Uint8List> _sealText(Uint8List payloadKey, KmSend send, int format, String name, String text) async {
+    final sealed = await sealSendPart(
+      sealLabel: format == sendFormatSealed ? SendLabel.payloadV2 : SendLabel.payload,
+      key: payloadKey,
+      sendId: uuidBytes(send.id),
+      kind: send.kind,
+      plaintext: SendPayload.text(name: name, text: text).encode(),
+    );
+    if (sealed.length > sendMaxPayloadLength) throw const SendsInvalidInput(SendsInvalid.textTooLong);
+    return sealed;
   }
 
   /// Deletes [owned] and its file. A Send that is gone already counts as deleted.

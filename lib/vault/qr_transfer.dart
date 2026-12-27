@@ -18,19 +18,22 @@ import '../models/payment_card.dart';
 import '../models/secure_note.dart';
 import '../models/trash.dart' show liveItems;
 import '../models/vault_key.dart';
+import 'vault_store.dart' show scryptN, scryptP, scryptR;
 
 // QR transfer (the app's `qr_transfer.dart`, with zlib from `package:archive` in place of `dart:io`): a vault moved between devices as one or more QR codes, as
 // `qrVault.ts` writes them.
 //
 //  1. Accounts are written with short field names and serialised as JSON.
 //  2. The JSON is compressed with raw deflate.
-//  3. PBKDF2-SHA256 (200,000 rounds) derives an AES-256-GCM key from the
-//     transfer password, which encrypts the compressed JSON.
+//  3. scrypt with the vault's settings derives an AES-256-GCM key from the
+//     transfer password, which encrypts the compressed JSON. The password is
+//     the host's to check: codes on a screen can be photographed and guessed at.
 //  4. salt (16) || iv (12) || ciphertext is split into chunks of at most
-//     1,000 bytes, one per QR code: `BMC1:<index>/<total>:<base64url>`. A vault
+//     1,000 bytes, one per QR code: `BMC2:<index>/<total>:<base64url>`. A vault
 //     that would need more than [maxQrChunks] of those takes larger chunks, up
 //     to 2,048 bytes. A reader takes a chunk of any size.
 //
+// `BMC1` chunks, whose key is PBKDF2-SHA256 (200,000 rounds), are still read and no longer written.
 // A plain transfer skips 2 and 3 and starts its chunks with `BMCP`.
 //
 // Versions. The JSON is `{ "a": accounts, "b": backup services }` (version 1, which is what every release until the
@@ -48,7 +51,10 @@ import '../models/vault_key.dart';
 // is in (it arrives in the vault's own items), and the links to items the transfer doesn't carry. A passkey travels only in
 // an encrypted transfer: its private key would otherwise be on screen, and on paper, in the clear (docs/qr-transfer.md).
 
-const qrMagic = 'BMC1';
+const qrMagic = 'BMC2';
+
+/// The mark of an encrypted transfer written before [qrMagic]'s, whose key is PBKDF2's. Still read.
+const qrMagicLegacy = 'BMC1';
 const qrMagicPlaintext = 'BMCP';
 
 /// What one code holds, few enough bytes for a phone's camera to read it from a screen.
@@ -60,7 +66,10 @@ const _pbkdf2Iterations = 200000;
 
 /// One scanned QR code of a transfer.
 class QrChunk {
-  const QrChunk({required this.index, required this.total, required this.payload});
+  const QrChunk({required this.index, required this.total, required this.payload, this.magic = qrMagic});
+
+  /// What the code starts with, which says how its transfer is read.
+  final String magic;
 
   /// 1-based.
   final int index;
@@ -182,20 +191,25 @@ QrChunk? _parseChunk(String data, String magic) {
   if (index == null || total == null) return null;
   if (total < 1 || total > maxQrChunks || index < 1 || index > total) return null;
   try {
-    return QrChunk(index: index, total: total, payload: unb64url(rest.substring(colon + 1)));
+    return QrChunk(index: index, total: total, payload: unb64url(rest.substring(colon + 1)), magic: magic);
   } on FormatException {
     return null;
   }
 }
 
-/// The chunk a scanned encrypted (`BMC1`) code holds, or null for anything else.
-QrChunk? parseQrChunk(String data) => _parseChunk(data, qrMagic);
+/// The chunk a scanned encrypted (`BMC2`, or the older `BMC1`) code holds, or null for anything else.
+QrChunk? parseQrChunk(String data) => _parseChunk(data, qrMagic) ?? _parseChunk(data, qrMagicLegacy);
 
 /// The chunk a scanned plain (`BMCP`) code holds, or null for anything else.
 QrChunk? parseQrChunkPlaintext(String data) => _parseChunk(data, qrMagicPlaintext);
 
-/// True for an encrypted `BMC1` chunk, false for anything else, such as a plain `BMCP` one.
-bool isEncryptedQrChunk(String data) => data.startsWith('$qrMagic:');
+/// True for an encrypted chunk, false for anything else, such as a plain `BMCP` one.
+bool isEncryptedQrChunk(String data) => data.startsWith('$qrMagic:') || data.startsWith('$qrMagicLegacy:');
+
+/// The key of an encrypted transfer whose codes start with [magic].
+Future<Uint8List> _transferKey(List<int> password, Uint8List salt, String magic) => magic == qrMagicLegacy
+    ? pbkdf2Sha256InBackground(password, salt, _pbkdf2Iterations, 32)
+    : scryptInBackground(password, salt, n: scryptN, r: scryptR, p: scryptP);
 
 /// An account as a transfer holds it. `qrVault.ts` wrote and read the six
 /// keys `i` to `p`, as every version since does, and no others. A Steam or
@@ -338,7 +352,7 @@ Future<List<String>> exportVaultQr(
   final passwordBytes = Uint8List.fromList(utf8.encode(password));
   Uint8List? key;
   try {
-    key = await pbkdf2Sha256InBackground(passwordBytes, salt, _pbkdf2Iterations, 32);
+    key = await _transferKey(passwordBytes, salt, qrMagic);
     final sealed = await aesGcmEncrypt(key, compressed);
     final blob = concatBytes([salt, sealed.nonce, sealed.ct]);
     // An encrypted blob is never empty, so this always makes at least one chunk
@@ -528,7 +542,12 @@ QrTransfer _expand(Object? payload, int now) {
 /// Reassembles and decrypts a transfer's QR code strings. Throws
 /// [QrTransferError] for missing codes or a wrong password.
 Future<QrTransfer> importVaultQr(List<String> chunks, String password, {DateTime? now}) async {
-  final blob = _reassemble([...chunks.map(parseQrChunk).nonNulls], qrMagic);
+  final parsed = [...chunks.map(parseQrChunk).nonNulls];
+  final magic = parsed.firstOrNull?.magic ?? qrMagic;
+  if (parsed.any((chunk) => chunk.magic != magic)) {
+    throw const QrTransferError('QR chunks have mismatched totals.');
+  }
+  final blob = _reassemble(parsed, magic);
   // 16-byte salt + 12-byte GCM IV + at least 16-byte GCM tag
   if (blob.length < 44) {
     throw const QrTransferError('Wrong password or corrupted QR data.');
@@ -541,7 +560,7 @@ Future<QrTransfer> importVaultQr(List<String> chunks, String password, {DateTime
   Uint8List? compressed;
   Uint8List? inflated;
   try {
-    key = await pbkdf2Sha256InBackground(passwordBytes, salt, _pbkdf2Iterations, 32);
+    key = await _transferKey(passwordBytes, salt, magic);
     try {
       compressed = await aesGcmDecrypt(key, iv, ciphertext);
     } on AesGcmAuthError {

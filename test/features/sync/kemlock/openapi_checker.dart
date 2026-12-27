@@ -194,6 +194,8 @@ class OpenApiChecker {
     'host',
     'pragma',
     'user-agent',
+    // On every route: the answers the client reads, which the server's document tells in its description only
+    'x-kemlock-answers',
   };
 
   /// The violations that [gaps] don't cover.

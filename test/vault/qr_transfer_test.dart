@@ -102,6 +102,21 @@ void main() {
     });
   });
 
+  test('reads both encrypted marks, and writes the newer one', () {
+    expect(parseQrChunk('BMC2:01/01:AAEC')?.magic, qrMagic);
+    expect(parseQrChunk('BMC1:01/01:AAEC')?.magic, qrMagicLegacy);
+    expect(isEncryptedQrChunk('BMC1:01/01:AAEC'), isTrue);
+    expect(isEncryptedQrChunk('BMC2:01/01:AAEC'), isTrue);
+    expect(isEncryptedQrChunk('BMCP:01/01:AAEC'), isFalse);
+  });
+
+  test('refuses codes of two different transfers formats', () async {
+    await expectLater(
+      importVaultQr(['BMC2:01/02:AAEC', 'BMC1:02/02:AAEC'], 'pw'),
+      throwsTransferError('QR chunks have mismatched totals.'),
+    );
+  });
+
   test('parseQrChunkPlaintext only accepts BMCP chunks', () {
     expect(parseQrChunkPlaintext('BMCP:01/01:AAEC')?.total, 1);
     expect(parseQrChunkPlaintext('BMC1:01/01:AAEC'), isNull);
@@ -114,7 +129,7 @@ void main() {
       final chunks = await exportVaultQr(small, _services, 'pw');
 
       expect(chunks, hasLength(1));
-      expect(chunks.single, matches(RegExp(r'^BMC1:01/01:[A-Za-z0-9_-]+$')));
+      expect(chunks.single, matches(RegExp(r'^BMC2:01/01:[A-Za-z0-9_-]+$')));
       expect(isEncryptedQrChunk(chunks.single), isTrue);
     });
 
@@ -150,8 +165,8 @@ void main() {
       await expectLater(importVaultQr(chunks, 'wrong'), throwsTransferError('Wrong password or corrupted QR data.'));
     });
 
-    test('rejects input with no BMC1 chunks', () async {
-      await expectLater(importVaultQr(['hello', 'BMCP:01/01:AA'], 'pw'), throwsTransferError('No valid BMC1 QR chunks provided.'));
+    test('rejects input with no encrypted chunks', () async {
+      await expectLater(importVaultQr(['hello', 'BMCP:01/01:AA'], 'pw'), throwsTransferError('No valid BMC2 QR chunks provided.'));
     });
 
     // openspec: add-post-quantum-pgp, task 8.6

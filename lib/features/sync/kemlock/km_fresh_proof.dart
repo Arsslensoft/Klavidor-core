@@ -19,6 +19,20 @@ library;
 
 import 'dart:async';
 
+/// What a change that takes a fresh proof wants from the person, on this server and for this account. Ask before
+/// showing a form for it.
+enum KmProofNeed {
+  /// The server takes no proof for this: send none.
+  none,
+
+  /// Collect one (the master password, a second step's code, a passkey or security key) and send it.
+  proof,
+
+  /// The account has nothing to prove (no password, second step, passkey or security key): send none. The server takes
+  /// the change only within ten minutes of a sign-in, and otherwise says to sign in again.
+  recentSignIn,
+}
+
 /// A fresh proof, to send as `proof`.
 sealed class KmFreshProof {
   const KmFreshProof();
@@ -52,6 +66,26 @@ final class KmCodeProof extends KmFreshProof {
   }
 }
 
+/// [credential] (`PublicKeyCredential.toJSON()`) as it may be sent: without the PRF output a browser puts in
+/// `clientExtensionResults.prf.results`, which opens the vault and is nothing to a server. Of the PRF only whether it
+/// is there (`prf.enabled`) is sent. Maps of any key type are read, as a platform channel gives them; extension results
+/// that are not maps are left out. Every credential a client posts goes through this.
+Map<String, Object?> kmCredentialWithoutPrfResults(Map<String, Object?> credential) {
+  if (!credential.containsKey('clientExtensionResults')) return credential;
+  final extensions = credential['clientExtensionResults'];
+  final prf = extensions is Map ? extensions['prf'] : null;
+  return {
+    for (final MapEntry(:key, :value) in credential.entries)
+      if (key != 'clientExtensionResults') key: value,
+    if (extensions is Map)
+      'clientExtensionResults': <String, Object?>{
+        for (final MapEntry(:key, :value) in extensions.entries)
+          if (key is String && key != 'prf') key: value,
+        if (prf is Map) 'prf': <String, Object?>{if (prf['enabled'] case final bool enabled) 'enabled': enabled},
+      },
+  };
+}
+
 /// A key's answer, as [KmFreshProof.webauthn].
 final class KmKeyProof extends KmFreshProof {
   const KmKeyProof(this.credential);
@@ -59,7 +93,7 @@ final class KmKeyProof extends KmFreshProof {
   final Map<String, Object?> credential;
 
   @override
-  Future<Object?> resolve() async => {'webauthn': credential};
+  Future<Object?> resolve() async => {'webauthn': kmCredentialWithoutPrfResults(credential)};
 }
 
 /// The password again, as [KmFreshProof.password].

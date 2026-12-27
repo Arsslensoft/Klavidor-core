@@ -16,9 +16,12 @@
 ///   `/kem/v1/config`, at most once a minute. Five minutes of unbroken answers
 ///   return to the home; one miss resets the clock.
 /// - **A new list** ([acceptServerList], from `GET /kem/v1/config?vault=user:<uuid>`) must name at least one known
-///   server. A new home, or a later epoch, also needs the signed promotion record, checked with the identity key
-///   already pinned for the new home, at an epoch above the stored one. A phone that never took a list and doesn't
-///   know the new home's key learns that server as a replica and keeps the home it has.
+///   server. A new home, or a later epoch, also needs the promotion record the new home signed, checked with the
+///   identity key already pinned for it, at an epoch above the stored one, naming the home this phone has as the one
+///   before it, at the stored epoch plus one, or with an unbroken chain of such records from there. A new home or a new
+///   address is taken only once the person agrees ([KmHomeChange]); a list read from a replica changes nothing but
+///   what a promotion does, and never adds a server. A phone that never took a list and doesn't know the new home's
+///   key learns that server as a replica and keeps the home it has.
 /// - **Home-only changes** (the master password, two-step login) are refused
 ///   on a replica with [KmHomeAway] ([KmFailover.requireHome]).
 ///
@@ -426,7 +429,8 @@ enum KmListIssue {
   /// It moves the home, or the epoch, and carries no promotion record.
   noPromotion,
 
-  /// The record isn't for this list, isn't signed by the new home's pinned identity key, or doesn't verify.
+  /// The record isn't for this list, isn't signed by the new home's pinned identity key, doesn't verify, or names
+  /// another home than this phone's as the one it follows.
   badPromotion,
 
   /// The list's epoch is below the stored one, or isn't above it when the home moves.
@@ -443,11 +447,49 @@ class KmListRefused implements Exception {
   String toString() => 'KmListRefused(${issue.name})';
 }
 
+/// What a list changes that a person agrees to before it is taken: the home, or addresses this phone doesn't know.
+class KmHomeChange {
+  KmHomeChange({required this.oldHome, required this.newHome, required List<Uri> added, required this.epoch, this.unbrokenChain = true})
+    : added = List.unmodifiable(added);
+
+  /// The home this phone uses now.
+  final Uri oldHome;
+
+  /// The home after the change: [oldHome] when only addresses are added.
+  final Uri newHome;
+
+  /// The addresses this phone doesn't know yet.
+  final List<Uri> added;
+
+  /// The epoch of the incoming list.
+  final int epoch;
+
+  /// False when the new home's record doesn't follow from the home this phone has: a move in between wasn't seen, so
+  /// this one can't be traced back. Say so when asking.
+  final bool unbrokenChain;
+
+  bool get movesHome => newHome != oldHome;
+
+  /// Names this very change, for a host to remember that it was declined.
+  String get key => [epoch, oldHome, newHome, ...added].join(' ');
+
+  @override
+  String toString() => 'KmHomeChange($oldHome -> $newHome, +${added.length}, epoch $epoch)';
+}
+
 /// The target with [incoming], one vault of `GET /kem/v1/config?vault=user:<uuid>`, as its server list, or a
 /// [KmListRefused]. The list must be for this account's vault and name at least one known server; a known server
 /// keeps the identity key and certificate pin it was first seen with. A new home, or an epoch above a stored one,
 /// needs the promotion record: signed by the new home with the identity key already pinned for it, for this vault
 /// and epoch, naming the list's own servers. An epoch below the stored one is old news.
+///
+/// When the home moves, the record must also name this phone's home as the one before it, at the stored epoch plus
+/// one, or follow from it through [KmVaultServers.earlierPromotions], each record signed by the home it made. A record
+/// that skips epochs this phone never saw is taken only as [KmHomeChange.unbrokenChain] false.
+///
+/// Nothing that moves the home or adds an address is taken unless [confirm] answers true: the list of [current] is
+/// returned as it was. With [fromHome] false the list is a replica's answer, which adds no server and changes nothing
+/// but what a promotion does.
 ///
 /// A phone that never took a list, signed in at a server that is no longer the home, has no key of the new home. When
 /// the record verifies under the key the list names, the list is taken with the new home as a replica, its key kept at
@@ -456,7 +498,32 @@ Future<KemlockTarget> acceptServerList(
   KemlockTarget current,
   KmVaultServers incoming, {
   KmVerifyPromotion verify = sig1VerifyPromotion,
+  bool fromHome = true,
+  Future<bool> Function(KmHomeChange change)? confirm,
 }) async {
+  final (next, unbrokenChain) = await _checkedList(current, incoming, verify, fromHome);
+  final oldHome = current.home.url;
+  final newHome = next.home.url;
+  final known = {for (final server in current.servers) server.url};
+  final added = [
+    for (final server in next.servers)
+      if (!known.contains(server.url)) Uri.parse(server.url),
+  ];
+  if (oldHome == newHome && added.isEmpty) {
+    return next;
+  }
+  final change = KmHomeChange(
+    oldHome: Uri.parse(oldHome),
+    newHome: Uri.parse(newHome),
+    added: added,
+    epoch: incoming.epoch,
+    unbrokenChain: unbrokenChain,
+  );
+  return confirm != null && await confirm(change) ? next : current;
+}
+
+/// The list [acceptServerList] would take, and whether a move of the home in it follows from the home of [current].
+Future<(KemlockTarget, bool)> _checkedList(KemlockTarget current, KmVaultServers incoming, KmVerifyPromotion verify, bool fromHome) async {
   if (incoming.vault != 'user:${current.accountId}') {
     throw const KmListRefused(KmListIssue.strangers);
   }
@@ -472,7 +539,9 @@ Future<KemlockTarget> acceptServerList(
     final server = entry.toServer();
     final old = known[server.url];
     if (old == null) {
-      merged.add(server);
+      if (fromHome) {
+        merged.add(_listed(server, server.identityKey, entry.serverId));
+      }
       continue;
     }
     if (old.identityKey != null && old.identityKey != server.identityKey) {
@@ -480,14 +549,18 @@ Future<KemlockTarget> acceptServerList(
     }
     // First sight is kept
     merged.add(
-      KemlockServer(url: old.url, role: server.role, pin: old.pin, identityKey: old.identityKey ?? server.identityKey, extra: old.extra),
+      _listed(
+        KemlockServer(url: old.url, role: server.role, pin: old.pin, extra: old.extra),
+        old.identityKey ?? server.identityKey,
+        _serverId(old) ?? entry.serverId,
+      ),
     );
   }
   final homeMoved = incoming.home.address != current.home.url;
   // A phone that never took a list trusts the first it reads, as it does a key at first sight
   final epochMoved = current.homeEpoch > 0 && incoming.epoch > current.homeEpoch;
   if (!homeMoved && !epochMoved) {
-    return current.copyWith(servers: merged, homeEpoch: incoming.epoch);
+    return (fromHome ? current.copyWith(servers: merged, homeEpoch: incoming.epoch) : current, true);
   }
   if (incoming.epoch <= current.homeEpoch) {
     throw const KmListRefused(KmListIssue.oldEpoch);
@@ -503,8 +576,9 @@ Future<KemlockTarget> acceptServerList(
     throw const KmListRefused(KmListIssue.badPromotion);
   }
   final replicas = [for (final entry in incoming.servers.skip(1)) entry.serverId];
+  final vault = concatBytes([u8(OwnerType.user.code), uuidBytes(current.accountId)]);
   final forThisList =
-      _sameBytes(record.vault, concatBytes([u8(OwnerType.user.code), uuidBytes(current.accountId)])) &&
+      _sameBytes(record.vault, vault) &&
       record.epoch == incoming.epoch &&
       record.newHome == incoming.home.serverId &&
       _sameTexts(record.replicas, replicas) &&
@@ -518,28 +592,99 @@ Future<KemlockTarget> acceptServerList(
   if (pinned == null && !firstSight) {
     throw const KmListRefused(KmListIssue.badPromotion);
   }
-  final bool ok;
-  try {
-    ok = await verify(pinned == null ? incoming.home.identityKey : b64urlDecode(pinned), record.body, record.signature);
-  } on Object {
-    throw const KmListRefused(KmListIssue.badPromotion);
-  }
-  if (!ok) {
+  if (!await _signedBy(verify, pinned == null ? incoming.home.identityKey : b64urlDecode(pinned), record)) {
     throw const KmListRefused(KmListIssue.badPromotion);
   }
   if (firstSight) {
-    return current.copyWith(
-      servers: [
-        for (final server in merged)
-          if (server.url == current.home.url) _withRole(server, KemlockServer.home),
-        for (final server in merged)
-          if (server.url != current.home.url) _withRole(server, KemlockServer.replica),
-      ],
-      homeEpoch: incoming.epoch,
+    // Only the home the phone signed in at can name a server it doesn't know
+    if (!fromHome) return (current, true);
+    return (
+      current.copyWith(
+        servers: [
+          for (final server in merged)
+            if (server.url == current.home.url) _withRole(server, KemlockServer.home),
+          for (final server in merged)
+            if (server.url != current.home.url) _withRole(server, KemlockServer.replica),
+        ],
+        homeEpoch: incoming.epoch,
+      ),
+      true,
     );
   }
-  return current.copyWith(servers: merged, homeEpoch: incoming.epoch);
+  var unbrokenChain = true;
+  if (homeMoved) {
+    final homeId = _serverId(current.home) ?? incoming.servers.where((entry) => entry.address == current.home.url).firstOrNull?.serverId;
+    // The pinned identity key of each server this phone knows, by its server id
+    final keys = <String, String>{
+      for (final server in current.servers)
+        if ((_serverId(server) ?? incoming.servers.where((entry) => entry.address == server.url).firstOrNull?.serverId, server.identityKey)
+            case (final String id, final String key))
+          id: key,
+    };
+    unbrokenChain = current.homeEpoch == 0
+        ? record.previousHome == homeId
+        : await _follows(homeId, current.homeEpoch, record, incoming.earlierPromotions, keys, vault, verify);
+    // A record that skips no epoch and still doesn't follow this phone's home is not a move from it
+    if (!unbrokenChain && current.homeEpoch > 0 && record.epoch == current.homeEpoch + 1) {
+      throw const KmListRefused(KmListIssue.badPromotion);
+    }
+  }
+  return (current.copyWith(servers: merged, homeEpoch: incoming.epoch), unbrokenChain);
 }
+
+/// Whether [record] follows the home [homeId] at [epoch]: it names it as the home before at the next epoch, or the
+/// records of [earlier] lead there, one epoch each, every one signed by the home it made under its pinned key.
+Future<bool> _follows(
+  String? homeId,
+  int epoch,
+  KmPromotion record,
+  List<Uint8List> earlier,
+  Map<String, String> keys,
+  Uint8List vault,
+  KmVerifyPromotion verify,
+) async {
+  if (homeId == null) return false;
+  final between = <int, KmPromotion>{};
+  for (final envelope in earlier) {
+    final KmPromotion past;
+    try {
+      past = KmPromotion.parse(envelope);
+    } on FormatException {
+      return false;
+    }
+    if (past.epoch > epoch && past.epoch < record.epoch) between[past.epoch] = past;
+  }
+  var home = homeId;
+  for (var next = epoch + 1; next < record.epoch; next++) {
+    final past = between[next];
+    final key = past == null ? null : keys[past.newHome];
+    if (past == null || key == null || past.previousHome != home || !_sameBytes(past.vault, vault)) return false;
+    if (!await _signedBy(verify, b64urlDecode(key), past)) return false;
+    home = past.newHome;
+  }
+  return record.previousHome == home;
+}
+
+Future<bool> _signedBy(KmVerifyPromotion verify, Uint8List identityKey, KmPromotion record) async {
+  try {
+    return await verify(identityKey, record.body, record.signature);
+  } on Object {
+    return false;
+  }
+}
+
+/// The key of a listed server's extra that keeps its server id, as first seen.
+const _serverIdKey = 'serverId';
+
+String? _serverId(KemlockServer server) => server.extra[_serverIdKey] is String ? server.extra[_serverIdKey]! as String : null;
+
+KemlockServer _listed(KemlockServer server, String? identityKey, String serverId) => KemlockServer(
+  url: server.url,
+  role: server.role,
+  pin: server.pin,
+  identityKey: identityKey,
+  extra: {...server.extra, _serverIdKey: serverId},
+);
 
 KemlockServer _withRole(KemlockServer server, String role) =>
     KemlockServer(url: server.url, role: role, pin: server.pin, identityKey: server.identityKey, extra: server.extra);

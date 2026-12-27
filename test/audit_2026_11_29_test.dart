@@ -361,7 +361,8 @@ void main() {
       final tot = total.toString().padLeft(2, '0');
       final chunks = [
         for (var i = 0; i < total; i++)
-          '$qrMagic:${(i + 1).toString().padLeft(2, '0')}/$tot:'
+          // The mark this PBKDF2 key belongs to, so that the decrypted data is what is refused
+          '$qrMagicLegacy:${(i + 1).toString().padLeft(2, '0')}/$tot:'
               '${b64url(blob.sublist(i * 2048, ((i + 1) * 2048).clamp(0, blob.length)))}',
       ];
       await expectLater(importVaultQr(chunks, 'pw'), throwsA(isA<QrTransferError>()));

@@ -69,8 +69,7 @@ class KmMoveCheck {
     final owner = server.crypto.owner;
     final moved = {for (final entryId in record.sent.keys) kmItemId(entryId, owner)};
     for (var attempt = 1; ; attempt++) {
-      final before = await server.read();
-      final signed = await _sign(before, moved);
+      final signed = await _signRead(moved);
       try {
         await server.connection.call((token) => _api.putManifest(server.server, token, owner.toWire(), signed.bytes, signed.signature));
       } on KmError catch (e) {
@@ -102,6 +101,17 @@ class KmMoveCheck {
       final passed = record.copyWith(checked: true, redo: const [], redoFiles: const []);
       await save(passed);
       return (record: passed, cache: _cacheOf(back, fetched, now));
+    }
+  }
+
+  /// [_sign] over what the server holds now. Another device's batch and manifest can both be stored between the read of
+  /// the items and the read of the manifest, and the newer manifest then lists what the pages lacked, so what looks like
+  /// an older copy is read once more before it counts.
+  Future<({Uint8List bytes, Uint8List signature})> _signRead(Set<String> moved) async {
+    try {
+      return await _sign(await server.read(), moved);
+    } on KmSyncError {
+      return _sign(await server.read(), moved);
     }
   }
 

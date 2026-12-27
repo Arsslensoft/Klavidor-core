@@ -288,13 +288,15 @@ void main() {
       String context = promotionContext,
       List<int>? vault,
       List<String> replicas = const [homeId],
+      String newHome = oneId,
+      String previousHome = homeId,
     }) async {
       final body = cborEncode({
         0: 1,
         1: Uint8List.fromList(vault ?? [1, ...uuidBytes(account)]),
         2: epoch,
-        3: uuidBytes(oneId),
-        4: uuidBytes(homeId),
+        3: uuidBytes(newHome),
+        4: uuidBytes(previousHome),
         5: 1790000000,
         6: [for (final id in replicas) uuidBytes(id)],
       });
@@ -316,6 +318,8 @@ void main() {
       fail('the list was taken');
     }
 
+    Future<bool> agree(KmHomeChange change) async => true;
+
     // The home moves to `one`, which keeps `home` as its last replica: what a promotion makes
     List<KmServerEntry> moved() => [oneEntry(KemlockServer.home), homeEntry(KemlockServer.replica)];
 
@@ -323,6 +327,7 @@ void main() {
       final next = await acceptServerList(
         target(),
         list([homeEntry(), oneEntry(), entry(twoId, _two.url, KemlockServer.replica, Uint8List(1984)..[0] = 9)]),
+        confirm: agree,
       );
       expect(next.servers.map((s) => s.url), [_home.url, _one.url, _two.url]);
       expect(next.home.pin, 'AA:BB');
@@ -377,7 +382,7 @@ void main() {
     });
 
     test('a move to a new home with the record its new home signed, at a higher epoch, is taken', () async {
-      final next = await acceptServerList(target(), list(moved(), epoch: 4, promotion: good));
+      final next = await acceptServerList(target(), list(moved(), epoch: 4, promotion: good), confirm: agree);
       expect(next.home.url, _one.url);
       expect(next.servers.map((s) => s.role), [KemlockServer.home, KemlockServer.replica]);
       expect(next.homeEpoch, 4);
@@ -391,7 +396,11 @@ void main() {
         'identityKey': b64urlEncode(onePair.publicKey),
         'identityKeyVerified': false,
       });
-      final next = await acceptServerList(target().copyWith(servers: [target().home, stored]), list(moved(), epoch: 4, promotion: good));
+      final next = await acceptServerList(
+        target().copyWith(servers: [target().home, stored]),
+        list(moved(), epoch: 4, promotion: good),
+        confirm: agree,
+      );
       expect(next.home.url, _one.url);
       expect(next.home.toJson()['identityKeyVerified'], isFalse);
     });
@@ -412,7 +421,7 @@ void main() {
     );
 
     test('a phone that never took a list learns a moved home as a replica, and keeps the home it signed in at', () async {
-      final next = await acceptServerList(signedInAgain(), list(moved(), epoch: 4, promotion: good));
+      final next = await acceptServerList(signedInAgain(), list(moved(), epoch: 4, promotion: good), confirm: agree);
       expect(next.servers.map((s) => (s.url, s.role)), [(_home.url, KemlockServer.home), (_one.url, KemlockServer.replica)]);
       expect(next.home.url, _home.url);
       expect(next.home.pin, 'AA:BB');
@@ -475,6 +484,114 @@ void main() {
         await refused(acceptServerList(keyless, list(moved(), epoch: 4, promotion: good), verify: (key, body, signature) async => true)),
         KmListIssue.badPromotion,
       );
+    });
+
+    test('a new home or address is taken only once the person agrees, and says what changes', () async {
+      expect(await acceptServerList(target(), list(moved(), epoch: 4, promotion: good)), target());
+      KmHomeChange? asked;
+      final declined = await acceptServerList(
+        target(),
+        list(moved(), epoch: 4, promotion: good),
+        confirm: (change) async {
+          asked = change;
+          return false;
+        },
+      );
+      expect(declined, target());
+      expect(
+        (asked!.oldHome, asked!.newHome, asked!.movesHome, asked!.unbrokenChain),
+        (Uri.parse(_home.url), Uri.parse(_one.url), true, true),
+      );
+      expect(asked!.added, isEmpty);
+
+      final more = list([homeEntry(), oneEntry(), entry(twoId, _two.url, KemlockServer.replica, Uint8List(1984))]);
+      expect(await acceptServerList(target(), more), target());
+      await acceptServerList(
+        target(),
+        more,
+        confirm: (change) async {
+          asked = change;
+          return false;
+        },
+      );
+      expect(asked!.movesHome, isFalse);
+      expect(asked!.added, [Uri.parse(_two.url)]);
+    });
+
+    test('a replica\'s answer adds no server, and changes nothing without a promotion', () async {
+      final more = list([homeEntry(), oneEntry(), entry(twoId, _two.url, KemlockServer.replica, Uint8List(1984))]);
+      expect(await acceptServerList(target(), more, fromHome: false, confirm: agree), target());
+      // A promotion the new home signed still moves the home when a replica hands it over
+      final promoted = await acceptServerList(target(), list(moved(), epoch: 4, promotion: good), fromHome: false, confirm: agree);
+      expect(promoted.home.url, _one.url);
+    });
+
+    test('a record that skips no epoch and names another home before it is refused', () async {
+      final three = target().copyWith(
+        servers: [
+          ...target().servers,
+          KemlockServer(url: _two.url, role: KemlockServer.replica),
+        ],
+      );
+      final other = await record(signer: onePair.privateKey, replicas: [homeId, twoId], previousHome: twoId);
+      final incoming = list(
+        [oneEntry(KemlockServer.home), homeEntry(KemlockServer.replica), entry(twoId, _two.url, KemlockServer.replica, Uint8List(1984))],
+        epoch: 4,
+        promotion: other,
+      );
+      expect(await refused(acceptServerList(three, incoming, confirm: agree)), KmListIssue.badPromotion);
+    });
+
+    test('a move that skips an epoch this phone never saw is only taken as one that cannot be traced', () async {
+      final late = await record(signer: onePair.privateKey, epoch: 5);
+      KmHomeChange? asked;
+      final next = await acceptServerList(
+        target(),
+        list(moved(), epoch: 5, promotion: late),
+        confirm: (change) async {
+          asked = change;
+          return true;
+        },
+      );
+      expect(asked!.unbrokenChain, isFalse);
+      expect(next.home.url, _one.url);
+      expect(await acceptServerList(target(), list(moved(), epoch: 5, promotion: late)), target());
+    });
+
+    test('an unbroken chain of records from this phone\'s home traces a move it missed', () async {
+      final twoPair = await Sig1.generate(Uint8List.fromList(List.generate(64, (i) => i + 201)));
+      final three = target().copyWith(
+        servers: [
+          ...target().servers,
+          KemlockServer(url: _two.url, role: KemlockServer.replica, identityKey: b64urlEncode(twoPair.publicKey)),
+        ],
+      );
+      // home -> two at epoch 4, two -> one at epoch 5
+      final first = await record(signer: twoPair.privateKey, newHome: twoId, replicas: [oneId, homeId]);
+      final second = await record(signer: onePair.privateKey, epoch: 5, previousHome: twoId, replicas: [homeId, twoId]);
+      final incoming = KmVaultServers(
+        vault: 'user:$account',
+        epoch: 5,
+        servers: [
+          oneEntry(KemlockServer.home),
+          homeEntry(KemlockServer.replica),
+          entry(twoId, _two.url, KemlockServer.replica, twoPair.publicKey),
+        ],
+        promotion: second,
+        earlierPromotions: [first],
+      );
+      KmHomeChange? asked;
+      final next = await acceptServerList(
+        three,
+        incoming,
+        confirm: (change) async {
+          asked = change;
+          return true;
+        },
+      );
+      expect(asked!.unbrokenChain, isTrue);
+      expect(next.home.url, _one.url);
+      expect(next.homeEpoch, 5);
     });
 
     test('the record is read from the envelope: version 1, 17-byte vault, ids of 16 bytes, no extra members', () async {

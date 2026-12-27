@@ -17,7 +17,16 @@
 //   sealedKey = u32be(key version) || AES-256-GCM(item-wrap key, nonce, K,
 //               aad = "kemlock/v1/send-key" || send id || u32be(key version))     64 bytes
 //
-//   proof = Argon2id(NFC password, proof salt, m = 19456 KiB, t = 2, p = 1, L = 32)
+//   P = Argon2id(NFC password, proof salt, m = 19456 KiB, t = 2, p = 1, L = 32)
+//
+// A Send with a password has one of two formats. In format 1 the proof the
+// server is given is P, and the payload key is the one above. In format 2,
+// which every new Send with a password uses, the password protects the
+// contents too, and the link ends in `/2`:
+//
+//   proof       = HKDF(P, salt = absent, info = "kemlock/v2/send-proof", L = 32)
+//   payload key = HKDF(K || P, salt = absent, info = "kemlock/v2/send-payload", L = 32)
+//   aad         = "kemlock/v2/send-payload" || send id || lp(kind)
 //
 // A file Send's bytes are one `KMA1` file under the payload key. The meta
 // key comes from the owner's item-wrap key and never from `K`, so a link
@@ -43,6 +52,12 @@ const sendKindText = 'text';
 
 /// The kind of a Send that holds a file.
 const sendKindFile = 'file';
+
+/// The format of a Send with no password, or with one that protects the download alone.
+const sendFormatPlain = 1;
+
+/// The format of a Send whose password protects its contents too.
+const sendFormatSealed = 2;
 
 /// The length of the link key `K`.
 const sendLinkKeyLength = 32;
@@ -72,6 +87,10 @@ abstract final class SendLabel {
   static const meta = 'kemlock/v1/send-meta';
   static const proof = 'kemlock/v1/send-proof';
   static const key = 'kemlock/v1/send-key';
+
+  /// Format 2's payload, and its proof.
+  static const payloadV2 = 'kemlock/v2/send-payload';
+  static const proofV2 = 'kemlock/v2/send-proof';
 }
 
 /// The settings of the password proof, fixed by `crypto.md` so a recipient
@@ -202,9 +221,29 @@ Future<Uint8List> unwrapLinkKey({required Uint8List itemWrapKey, required List<i
   return key;
 }
 
-/// The password proof: Argon2id of [password] in NFC form with the proof
-/// salt of this Send, under [sendProofSettings]. [runner] runs Argon2id,
-/// [isolateArgon2id] by default. The caller wipes the proof once it is sent.
+/// The proof the server is given for a format 2 Send, from [passwordKey],
+/// which [sendProof] makes.
+Uint8List sendProofV2(List<int> passwordKey) {
+  requireLength(passwordKey, sendProofLength, 'a password key');
+  return hkdfSha256(passwordKey, salt: const [], info: label(SendLabel.proofV2), length: sendProofLength);
+}
+
+/// The payload key of a format 2 Send, from the link key and [passwordKey].
+Uint8List sendPayloadKeyV2(List<int> linkKey, List<int> passwordKey) {
+  requireLength(linkKey, sendLinkKeyLength, 'the link key');
+  requireLength(passwordKey, sendProofLength, 'a password key');
+  final both = concatBytes([linkKey, passwordKey]);
+  try {
+    return hkdfSha256(both, salt: const [], info: label(SendLabel.payloadV2), length: 32);
+  } finally {
+    wipe(both);
+  }
+}
+
+/// Argon2id of [password] in NFC form with the proof salt of this Send, under
+/// [sendProofSettings]: in format 1 the proof itself, in format 2 the key
+/// [sendProofV2] and [sendPayloadKeyV2] start from. [runner] runs Argon2id,
+/// [isolateArgon2id] by default. The caller wipes it once it is used.
 Future<Uint8List> sendProof(String password, List<int> linkKey, List<int> sendId, {Argon2idRunner runner = isolateArgon2id}) async {
   final salt = sendProofSalt(linkKey, sendId);
   try {
@@ -217,10 +256,11 @@ Future<Uint8List> sendProof(String password, List<int> linkKey, List<int> sendId
 /// The `password` field of a request: the [proof] in base64url.
 String sendProofText(List<int> proof) => b64urlEncode(requireLength(proof, sendProofLength, 'a password proof'));
 
-/// The plaintext of a file Send as a `KMA1` file under [linkKey]'s payload
-/// key, sealed in a background isolate. The payload key is wiped after.
-Future<Uint8List> sealSendFile(Uint8List plain, List<int> linkKey) async {
-  final key = sendPayloadKey(linkKey);
+/// The plaintext of a file Send as a `KMA1` file under its payload key, sealed
+/// in a background isolate: [linkKey]'s, or with a [passwordKey] format 2's.
+/// The payload key is wiped after.
+Future<Uint8List> sealSendFile(Uint8List plain, List<int> linkKey, {List<int>? passwordKey}) async {
+  final key = passwordKey == null ? sendPayloadKey(linkKey) : sendPayloadKeyV2(linkKey, passwordKey);
   try {
     return await kma1Encrypt(plain, key);
   } finally {
@@ -232,10 +272,10 @@ Future<Uint8List> sealSendFile(Uint8List plain, List<int> linkKey) async {
 /// names [size] bytes of plaintext. A file whose length isn't
 /// `kma1Length(size)` is refused before anything is decrypted, as is one that
 /// doesn't open ([AttachmentDamagedError]); a plaintext of another length
-/// than [size] is refused too.
-Future<Uint8List> openSendFile(Uint8List file, List<int> linkKey, int size) async {
+/// than [size] is refused too. A format 2 file opens with its [passwordKey].
+Future<Uint8List> openSendFile(Uint8List file, List<int> linkKey, int size, {List<int>? passwordKey}) async {
   if (!sendFileLengthMatches(size, file.length)) throw const MalformedException('the file is not the length its payload names');
-  final key = sendPayloadKey(linkKey);
+  final key = passwordKey == null ? sendPayloadKey(linkKey) : sendPayloadKeyV2(linkKey, passwordKey);
   try {
     final plain = await kma1Decrypt(file, key);
     if (plain.length != size) {

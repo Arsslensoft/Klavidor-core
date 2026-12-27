@@ -10,6 +10,7 @@ import 'package:kemlock_core/crypto/keys/der.dart';
 import 'package:kemlock_core/crypto/p256.dart';
 
 import 'fake_sends.dart';
+import 'km_answers.dart';
 import 'openapi_checker.dart';
 
 /// One item as the fake server holds it.
@@ -300,9 +301,9 @@ class FakeKemlockServer {
     if (answer != null) {
       final response = await answer(request);
       OpenApiChecker.active?.requestOnly(request);
-      return response;
+      return kmAnsweredAsAsked(request, response);
     }
-    final response = await handle(request);
+    final response = kmAnsweredAsAsked(request, await handle(request));
     OpenApiChecker.active?.exchange(request, response);
     return response;
   });

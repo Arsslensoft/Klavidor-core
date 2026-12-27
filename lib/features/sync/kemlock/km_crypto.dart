@@ -8,6 +8,7 @@
 /// Pure Dart, no Flutter.
 library;
 
+import 'dart:convert';
 import 'dart:typed_data';
 
 import '../../../crypto/account/dedup.dart' as dedup;
@@ -20,6 +21,26 @@ import '../../../crypto/account/sig2.dart';
 import 'km_api.dart' show KmWireItem;
 import 'km_dedup.dart' show KmDedupKeys;
 import 'km_item_signer.dart';
+
+/// The block item plaintexts are padded to, so that a ciphertext's length says little of what it holds.
+const kmPaddingBlock = 256;
+
+/// The longest item JSON a server takes under its usual limit: 1 MiB of ciphertext, less the nonce and the tag. Padding
+/// never takes JSON that fits past it.
+const kmMaxItemJson = 1024 * 1024 - 28;
+
+/// The plaintext of an item holding [json]: its UTF-8, padded ([kmPadded]).
+Uint8List kmPaddedJson(Object? json) => kmPadded(utf8.encode(jsonEncode(json)));
+
+/// [bytes], an item's JSON, followed by spaces up to the next multiple of [kmPaddingBlock] bytes, which every JSON
+/// reader passes over.
+Uint8List kmPadded(Uint8List bytes) {
+  var length = (bytes.length + kmPaddingBlock - 1) ~/ kmPaddingBlock * kmPaddingBlock;
+  if (bytes.length <= kmMaxItemJson && length > kmMaxItemJson) length = kmMaxItemJson;
+  return Uint8List(length)
+    ..fillRange(bytes.length, length, 0x20)
+    ..setAll(0, bytes);
+}
 
 /// A sealed item as it goes on the wire: the ciphertext and the wrapped item key.
 typedef KmSealedItem = ({Uint8List ciphertext, Uint8List itemKey});

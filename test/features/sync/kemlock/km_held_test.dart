@@ -6,10 +6,13 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:http/http.dart' as http;
 import 'package:kemlock_core/crypto/account/encoding.dart';
 import 'package:kemlock_core/crypto/account/kem1.dart';
 import 'package:kemlock_core/crypto/account/manifest.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
+import 'package:kemlock_core/features/sync/kemlock/km_cache.dart';
+import 'package:kemlock_core/features/sync/kemlock/km_signed_writes.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_sync.dart';
 import 'package:kemlock_core/features/sync/sync_merge.dart';
 import 'package:test/test.dart';
@@ -73,6 +76,18 @@ Future<({Uint8List ciphertext, Uint8List itemKey, Map<String, Object?> signature
 
 Manifest _published(FakeKemlockServer server) => Manifest.parse(b64urlDecode(server.manifest!['manifest']!));
 
+/// A phone after the account's key was replaced: its writes and checks are of the next key version, so that what was
+/// signed before is of the former one.
+class _ReplacedKmCrypto extends SigningKmCrypto {
+  _ReplacedKmCrypto(super.account);
+
+  @override
+  int get keyVersion => account.keyVersion + 1;
+
+  @override
+  _ReplacedKmCrypto alike() => _ReplacedKmCrypto(account);
+}
+
 void main() {
   setUpAll(() async => _account = await KmTestAccount.create('00000000-0000-4000-8000-000000000001'));
 
@@ -118,9 +133,16 @@ void main() {
     w.server.write(id: _c, kind: 'otp', revision: 1, ciphertext: write.ciphertext, itemKey: write.itemKey);
     await w.phone.run();
     final held = KmScopeSync.heldIn(w.phone.cache).single;
-    expect((held.id, held.canKeep, held.deleted), (_c, true, false));
+    expect((held.id, held.canKeep, held.deleted, held.why), (_c, false, false, KmHeldWhy.noSignature));
+    // Nothing accepted before it: only what was read is written
+    await expectLater(
+      w.phone.scope.releaseHeld(_c, keep: true, now: w.clock.tick()),
+      throwsA(isA<KmHeldError>().having((e) => e.problem, 'problem', KmHeldProblem.unread)),
+    );
+    final content = KmScopeSync.heldContentIn(w.phone.cache, _c)!;
+    expect((content.entry['id'], content.accepted), (_c, null));
 
-    await w.phone.scope.releaseHeld(_c, keep: true, now: w.clock.tick());
+    await w.phone.scope.releaseHeld(_c, keep: true, now: w.clock.tick(), seen: content.seen);
     await w.phone.run();
 
     expect(w.server.items[_c]!.revision, 2);
@@ -208,9 +230,10 @@ void main() {
 
     expect(w.phone.ids, [_a, _c]);
     final held = KmScopeSync.heldIn(w.phone.cache).single;
-    expect((held.id, held.name, held.canKeep), (_b, _b, true));
+    expect((held.id, held.name, held.canKeep, held.why), (_b, _b, false, KmHeldWhy.olderRevision));
 
-    await w.phone.scope.releaseHeld(_b, keep: true, now: w.clock.tick());
+    final seen = KmScopeSync.heldContentIn(w.phone.cache, _b)!.seen;
+    await w.phone.scope.releaseHeld(_b, keep: true, now: w.clock.tick(), seen: seen);
     await w.phone.run();
     await other.run();
 
@@ -233,7 +256,8 @@ void main() {
       return w.server.handle(request);
     };
 
-    await w.phone.scope.releaseHeld(_c, keep: true, now: w.clock.tick());
+    final seen = KmScopeSync.heldContentIn(w.phone.cache, _c)!.seen;
+    await w.phone.scope.releaseHeld(_c, keep: true, now: w.clock.tick(), seen: seen);
 
     expect(_published(w.server).entryFor(uuidBytes(_c))!.revision, 2);
     expect(KmScopeSync.heldIn(w.phone.cache), isEmpty);
@@ -253,5 +277,134 @@ void main() {
     await w.phone.run();
 
     expect(w.phone.ids, [_a, _c]);
+  });
+
+  /// Answers the signed-writes route of [server]: [required] says what it holds, and a PUT sets it.
+  List<String> signedWrites(FakeKemlockServer server, {bool required = false}) {
+    final asked = <String>[];
+    var on = required;
+    server.respond = (request) async {
+      if (!request.url.path.endsWith('/signed-writes')) return server.handle(request);
+      asked.add(request.method);
+      if (request.method == 'PUT') on = true;
+      return http.Response(jsonEncode({'required': on}), 200, headers: {'content-type': 'application/json'});
+    };
+    return asked;
+  }
+
+  test('turning signed writes on first signs what is accepted unsigned', () async {
+    final w = _world([_a, _b]);
+    await w.phone.run();
+    w.server.items[_b]!.signature = {};
+    final asked = signedWrites(w.server);
+
+    await w.phone.scope.requireSignedWrites(now: w.clock.tick());
+
+    expect((w.server.items[_a]!.revision, w.server.items[_b]!.revision), (1, 2));
+    expect(w.server.items[_b]!.signature, isNotEmpty);
+    expect(asked.last, 'PUT');
+  });
+
+  test('and is refused, naming them, while a held item is unsigned', () async {
+    final w = _world([_a]);
+    await w.phone.run();
+    final write = await _write(w.phone.crypto as SigningKmCrypto, _c, signed: false);
+    w.server.write(id: _c, kind: 'otp', revision: 1, ciphertext: write.ciphertext, itemKey: write.itemKey);
+    final asked = signedWrites(w.server);
+
+    await expectLater(
+      w.phone.scope.requireSignedWrites(now: w.clock.tick()),
+      throwsA(isA<KmUnsignedLeft>().having((e) => [for (final item in e.items) (item.id, item.name)], 'items', [(_c, _c)])),
+    );
+
+    expect(asked, isNot(contains('PUT')));
+  });
+
+  test('a signed-only vault takes nothing new on the list alone', () async {
+    final w = _world([_a, _b]);
+    await w.phone.run();
+    w.server.items[_b]!.signature = {};
+    signedWrites(w.server, required: true);
+
+    final fresh = w.phone.another();
+    await fresh.run();
+    await fresh.run();
+
+    expect(fresh.ids, [_a]);
+    final held = KmScopeSync.heldIn(fresh.cache).single;
+    expect((held.id, held.why), (_b, KmHeldWhy.noSignature));
+    // The device that had accepted it keeps it
+    await w.phone.run();
+    expect(w.phone.ids, [_a, _b]);
+  });
+
+  test('after a key replacement a deletion signed before it is taken as the list names it', () async {
+    final w = _world([_a, _b]);
+    await w.phone.run();
+    signedWrites(w.server, required: true);
+    final tablet = w.phone.another();
+    await tablet.run();
+    w.phone.lists = Lists(accounts: [acct(_a)]);
+    await w.phone.run();
+    expect(w.server.items[_b]!.deleted, isTrue);
+
+    final fresh = KmPhone(w.server, clock: w.clock, crypto: _ReplacedKmCrypto(_account));
+    await fresh.run();
+    // A device that was off, and still holds the item
+    final woken = KmPhone(w.server, clock: w.clock, crypto: _ReplacedKmCrypto(_account), lists: tablet.lists)
+      ..stored = tablet.stored
+      ..state = tablet.state;
+    await woken.run();
+
+    expect([for (final held in KmScopeSync.heldIn(fresh.cache)) held.id], isNot(contains(_b)));
+    expect(KmScopeSync.heldIn(woken.cache), isEmpty);
+    expect(woken.ids, [_a]);
+  });
+
+  test('a deletion of what a device never had is held out of sight', () async {
+    final w = _world([_a]);
+    await w.phone.run();
+    w.server.write(id: _c, kind: 'otp', revision: 2);
+
+    final run = await w.phone.run();
+
+    expect(run.skipped, 0);
+    expect(KmScopeSync.heldIn(w.phone.cache), isEmpty);
+  });
+
+  test('many held items are kept in one run and one list, and only as they were shown', () async {
+    final w = _world([_a]);
+    await w.phone.run();
+    for (final id in [_b, _c]) {
+      final write = await _write(w.phone.crypto as SigningKmCrypto, id, signed: false);
+      w.server.write(id: id, kind: 'otp', revision: 1, ciphertext: write.ciphertext, itemKey: write.itemKey);
+    }
+    await w.phone.run();
+    expect(KmScopeSync.unsignedUnexpectedIn(w.phone.cache), isTrue, reason: 'this vault had a list');
+    final shown = {for (final held in KmScopeSync.heldIn(w.phone.cache)) held.id: KmScopeSync.heldContentIn(w.phone.cache, held.id)!.seen};
+    final counter = _published(w.server).counter;
+
+    final left = await w.phone.scope.releaseAllHeld({...shown, _a: null}, now: w.clock.tick());
+
+    expect(left, [_a]);
+    expect(_published(w.server).counter, counter + 1);
+    await w.phone.run();
+    expect(w.phone.ids, [_a, _b, _c]);
+    expect(KmScopeSync.heldIn(w.phone.cache), isEmpty);
+    expect(KmScopeSync.unsignedUnexpectedIn(w.phone.cache), isFalse);
+  });
+
+  test('a signed-only vault merges no unsigned version held beside an item', () async {
+    final w = _world([_a]);
+    await w.phone.run();
+    signedWrites(w.server, required: true);
+    final other = await _write(w.phone.crypto as SigningKmCrypto, _a, signed: false);
+    w.server.addSibling(id: _a, kind: 'otp', revision: 1, ciphertext: other.ciphertext, itemKey: other.itemKey);
+
+    // A new phone, which is sent the item and what is held beside it
+    await w.phone.another().run();
+
+    expect(w.server.items[_a]!.revision, 1);
+    expect(w.server.siblings[_a], hasLength(1));
   });
 }

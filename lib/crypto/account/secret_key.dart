@@ -322,6 +322,19 @@ final class KmSecretKeyV2 {
     }
   }
 
+  /// The last group of [format], which the person types to show they kept the key.
+  String get lastGroup {
+    final text = format();
+    return text.substring(text.lastIndexOf('-') + 1);
+  }
+
+  /// Whether [typed] is [lastGroup], however it was typed: case, spaces and dashes don't matter, and I, L and O are
+  /// read as [KmSecretKeyV2.parse] reads them.
+  bool matchesLastGroup(String typed) {
+    final cleaned = typed.toUpperCase().replaceAll(RegExp(r'[\s-]'), '').replaceAll(RegExp('[IL]'), '1').replaceAll('O', '0');
+    return cleaned == lastGroup;
+  }
+
   void wipeKey() => wipe(_bytes);
 
   @override

@@ -7,13 +7,16 @@
 ///   "leakCheck":       { "value": false, "changedAt": 0 },
 ///   "listRefresh":     { "value": false, "changedAt": 0 },
 ///   "oldPasswordDays": { "value": 365,   "changedAt": 0 },
-///   "chainedSpaces":   ["<space id>"]
+///   "chainedSpaces":   ["<space id>"],
+///   "chainHeads":      { "<space id>": { "epoch": 1, "seq": 12, "link": "<base64url of 32 bytes>" } }
 /// }
 /// ```
 ///
 /// Each field merges on its own: the later `changedAt` wins, and on a tie the value that sends less over the network does.
 /// Fields this version doesn't know are kept. Nothing is written until the person changes a setting, so an account with no
 /// item has the defaults. `chainedSpaces`, the spaces a client saw a chain for, only grows: two copies' lists merge as one.
+/// `chainHeads` keeps beside it the head of each chain ([ChainHead]), so that a new device of the account refuses a chain
+/// that is shorter or differs there; a space listed with no head stays as valid as before.
 library;
 
 import 'dart:convert';
@@ -50,6 +53,50 @@ class SettingValue<T extends Object> {
   String toString() => 'SettingValue($value, $changedAt)';
 }
 
+/// The head of a space's chain as a device of the account saved it with its anchor: the epoch, sequence number and link of
+/// its last record (docs/crypto.md, "The head a new device expects").
+class ChainHead {
+  const ChainHead({required this.epoch, required this.seq, required this.link, this.extra = const {}});
+
+  /// [json] as [toJson] wrote it, or null for anything else.
+  static ChainHead? tryRead(Object? json) {
+    if (json is! Map<String, Object?>) return null;
+    final epoch = asInt(json['epoch']);
+    final seq = asInt(json['seq']);
+    final link = json['link'];
+    if (epoch == null || seq == null || seq < 0 || link is! String || link.isEmpty) return null;
+    return ChainHead(epoch: epoch, seq: seq, link: link, extra: extraKeys(json, const {'epoch', 'seq', 'link'}));
+  }
+
+  final int epoch;
+  final int seq;
+
+  /// The link of the record at [seq], base64url without padding.
+  final String link;
+
+  /// Keys another client wrote that this one doesn't know, kept as they were.
+  final Map<String, Object?> extra;
+
+  Map<String, Object?> toJson() => {'epoch': epoch, 'seq': seq, 'link': link, ...extra};
+
+  /// The one of two copies' heads of a space that both keep: of the higher epoch, then of the higher `seq`. Two that differ
+  /// at one `seq` are two chains, and every device keeps the same one.
+  static ChainHead newer(ChainHead a, ChainHead b) {
+    if (a.epoch != b.epoch) return a.epoch > b.epoch ? a : b;
+    if (a.seq != b.seq) return a.seq > b.seq ? a : b;
+    return a.link.compareTo(b.link) <= 0 ? a : b;
+  }
+
+  @override
+  bool operator ==(Object other) => other is ChainHead && jsonEquals(toJson(), other.toJson());
+
+  @override
+  int get hashCode => Object.hash(epoch, seq, link);
+
+  @override
+  String toString() => 'ChainHead($seq, epoch $epoch)';
+}
+
 /// The account's report settings. See the library's comment.
 class ReportSettings implements VaultEntry<ReportSettings> {
   const ReportSettings({
@@ -58,6 +105,7 @@ class ReportSettings implements VaultEntry<ReportSettings> {
     this.listRefresh = const SettingValue(false, 0),
     this.oldPasswordDays = const SettingValue(defaultOldPasswordDays, 0),
     this.chainedSpaces = const [],
+    this.chainHeads = const {},
     this.extra = const {},
   });
 
@@ -70,10 +118,11 @@ class ReportSettings implements VaultEntry<ReportSettings> {
     listRefresh: _flag(json['listRefresh']),
     oldPasswordDays: _days(json['oldPasswordDays']),
     chainedSpaces: _spaces(json['chainedSpaces']),
+    chainHeads: _heads(json['chainHeads']),
     extra: extraKeys(json, _keys),
   );
 
-  static const _keys = {'id', 'leakCheck', 'listRefresh', 'oldPasswordDays', 'chainedSpaces'};
+  static const _keys = {'id', 'leakCheck', 'listRefresh', 'oldPasswordDays', 'chainedSpaces', 'chainHeads'};
 
   /// Whether Pwned Passwords is asked about the vault's passwords. Each device still needs its own confirmation before the first
   /// request (see `LeakCheckConfirmation`).
@@ -87,6 +136,9 @@ class ReportSettings implements VaultEntry<ReportSettings> {
 
   /// The ids of the spaces that have had a chain, sorted: a space listed here and served with no chain is refused.
   final List<String> chainedSpaces;
+
+  /// The head of each chain, by the space's id.
+  final Map<String, ChainHead> chainHeads;
 
   @override
   final String id;
@@ -127,6 +179,10 @@ class ReportSettings implements VaultEntry<ReportSettings> {
     'listRefresh': listRefresh.toJson(),
     'oldPasswordDays': oldPasswordDays.toJson(),
     if (chainedSpaces.isNotEmpty) 'chainedSpaces': chainedSpaces,
+    if (chainHeads.isNotEmpty)
+      'chainHeads': {
+        for (final space in _sorted({...chainHeads.keys})) space: chainHeads[space]!.toJson(),
+      },
     ...extra,
   };
 
@@ -143,6 +199,19 @@ class ReportSettings implements VaultEntry<ReportSettings> {
         ? this.oldPasswordDays
         : SettingValue(oldPasswordDays < 0 ? 0 : oldPasswordDays, now, extra: this.oldPasswordDays.extra),
     chainedSpaces: chainedSpaces,
+    chainHeads: chainHeads,
+    extra: extra,
+  );
+
+  /// These settings with [head] as the head of [space], in place of what was kept, and the space listed as chained. The
+  /// sync engine says when a head is to be kept: after a shorter chain was accepted by hand it is lower than before.
+  ReportSettings withChainHead(String space, ChainHead head) => ReportSettings(
+    id: id,
+    leakCheck: leakCheck,
+    listRefresh: listRefresh,
+    oldPasswordDays: oldPasswordDays,
+    chainedSpaces: _sorted({...chainedSpaces, space}),
+    chainHeads: {...chainHeads, space: head},
     extra: extra,
   );
 
@@ -158,6 +227,11 @@ class ReportSettings implements VaultEntry<ReportSettings> {
       listRefresh: _pick(listRefresh, other.listRefresh, (a, b) => !a && b),
       oldPasswordDays: _pick(oldPasswordDays, other.oldPasswordDays, (a, b) => a < b),
       chainedSpaces: _sorted({...chainedSpaces, ...other.chainedSpaces}),
+      chainHeads: {
+        ...chainHeads,
+        for (final MapEntry(:key, :value) in other.chainHeads.entries)
+          key: chainHeads[key] == null ? value : ChainHead.newer(chainHeads[key]!, value),
+      },
       extra: {...earlier.extra, ...later.extra},
     );
   }
@@ -190,6 +264,13 @@ List<String> _spaces(Object? json) =>
     json is List<Object?> ? _sorted({...json.whereType<String>().where((id) => id.isNotEmpty)}) : const [];
 
 List<String> _sorted(Set<String> ids) => ids.toList()..sort();
+
+Map<String, ChainHead> _heads(Object? json) => json is Map<String, Object?>
+    ? {
+        for (final MapEntry(:key, :value) in json.entries)
+          if (key.isNotEmpty) key: ?ChainHead.tryRead(value),
+      }
+    : const {};
 
 SettingValue<bool> _flag(Object? json) {
   if (json is Map<String, Object?> && json['value'] is bool) {

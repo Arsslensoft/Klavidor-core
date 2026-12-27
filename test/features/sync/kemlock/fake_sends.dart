@@ -49,6 +49,9 @@ class FakeSend {
   /// The password proof the Send was made or changed with, or null.
   Uint8List? proof;
 
+  /// How the password is used: 1, or 2 when it protects the contents too.
+  int format = 1;
+
   bool get ready => fileSize == null || fileBytes != null;
 
   String get accessId => b64urlEncode(uuidBytes(id));
@@ -77,6 +80,9 @@ class FakeSends {
 
   /// The largest file a Send may hold, in bytes (`max_file_size`).
   int maxFileSize = 100 * 1024 * 1024;
+
+  /// Whether the server keeps format 2 Sends: one that doesn't refuses the field and answers none.
+  bool get _formats => server.features.contains('send-2');
 
   /// The next uploads that fail with a 500, as many as this.
   int failUploads = 0;
@@ -173,11 +179,12 @@ class FakeSends {
       return server.problem(404, 'not-found');
     }
     if (send.proof != null) {
+      final named = <String, Object?>{if (_formats) 'format': send.format};
       if (proof == null) {
-        return server.problem(401, 'send-password-required', headers: {'www-authenticate': 'KemlockSend'});
+        return server.problem(401, 'send-password-required', extra: named, headers: {'www-authenticate': 'KemlockSend'});
       }
       if (!_same(proof, send.proof!)) {
-        return server.problem(401, 'send-wrong-password', headers: {'www-authenticate': 'KemlockSend'});
+        return server.problem(401, 'send-wrong-password', extra: named, headers: {'www-authenticate': 'KemlockSend'});
       }
     }
     if (proof != null) _tries.remove(access);
@@ -195,6 +202,7 @@ class FakeSends {
         'id': send.accessId,
         'kind': send.kind,
         'payload': b64urlEncode(send.payload),
+        if (_formats) 'format': send.format,
         'fileSize': send.fileSize,
         'expiresAt': send.expiresAt,
         'deletionAt': send.deletionAt,
@@ -237,6 +245,7 @@ class FakeSends {
     'payload': b64urlEncode(send.payload),
     'file': send.fileSize == null ? null : {'size': send.fileSize, 'ready': send.ready},
     'hasPassword': send.proof != null,
+    if (_formats) 'format': send.format,
     'maxAccess': send.maxAccess,
     'accessCount': send.accessCount,
     'hideEmail': send.hideEmail,
@@ -293,7 +302,7 @@ class FakeSends {
       'deletionAt',
       'password',
     };
-    if (body.keys.any((key) => !known.contains(key))) {
+    if (body.keys.any((key) => !known.contains(key) && !(key == 'format' && _formats))) {
       return server.problem(400, 'invalid-request', extra: {'detail': 'unknown field'});
     }
     final id = body['id'];
@@ -318,6 +327,10 @@ class FakeSends {
     if (password != null && proof == null) {
       return server.problem(400, 'invalid-request', extra: {'detail': 'password is a 32-byte proof'});
     }
+    final format = body['format'] ?? 1;
+    if (format is! int || (format != 1 && format != 2) || (format == 2 && proof == null)) {
+      return server.problem(400, 'invalid-request', extra: {'detail': 'a format 2 Send has a password'});
+    }
     final file = body['file'];
     int? fileSize;
     if (kind == 'file') {
@@ -335,21 +348,24 @@ class FakeSends {
     final show = policyShowEmail;
     if (show != null && body['hideEmail'] == true) return server.problem(403, 'send-policy', extra: {'detail': show});
     if (sends.containsKey(id)) return server.problem(409, 'already-exists');
-    final send = FakeSend(
-      id: id,
-      kind: kind! as String,
-      meta: meta,
-      sealedKey: sealedKey,
-      payload: payload,
-      fileSize: fileSize,
-      maxAccess: body['maxAccess'] as int?,
-      hideEmail: body['hideEmail'] == true,
-      disabled: body['disabled'] == true,
-      expiresAt: body['expiresAt'] as int?,
-      deletionAt: body['deletionAt']! as int,
-      createdAt: now,
-      proof: proof,
-    )..revisedAt = now;
+    final send =
+        FakeSend(
+            id: id,
+            kind: kind! as String,
+            meta: meta,
+            sealedKey: sealedKey,
+            payload: payload,
+            fileSize: fileSize,
+            maxAccess: body['maxAccess'] as int?,
+            hideEmail: body['hideEmail'] == true,
+            disabled: body['disabled'] == true,
+            expiresAt: body['expiresAt'] as int?,
+            deletionAt: body['deletionAt']! as int,
+            createdAt: now,
+            proof: proof,
+          )
+          ..format = format
+          ..revisedAt = now;
     sends[id] = send;
     return server.answer(_dto(send, uploadUrl: fileSize == null ? null : '${FakeKemlockServer.url}/kem/v1/sends/$id/file'), status: 201);
   }
@@ -369,7 +385,7 @@ class FakeSends {
       'removePassword',
       'keyVersion',
     };
-    if (body.keys.any((key) => !known.contains(key))) {
+    if (body.keys.any((key) => !known.contains(key) && !(key == 'format' && _formats))) {
       return server.problem(400, 'invalid-request', extra: {'detail': 'unknown field'});
     }
     if (body['removePassword'] == true && body['password'] != null) {
@@ -398,7 +414,17 @@ class FakeSends {
     if (payload != null && send.fileSize != null) {
       return server.problem(400, 'invalid-request', extra: {'detail': "a file Send's content can't change"});
     }
+    final changesPassword = proof != null || body['removePassword'] == true;
+    final format = body['format'];
+    if (send.format == 2 && changesPassword) {
+      if (send.fileSize != null) return server.problem(400, 'send-password-fixed');
+      if (payload == null || format != (proof == null ? 1 : 2)) return server.problem(400, 'invalid-request');
+    }
+    if (format == 2 && send.format != 2 && (send.fileSize != null || proof == null || payload == null)) {
+      return server.problem(400, send.fileSize != null ? 'send-password-fixed' : 'invalid-request');
+    }
     send
+      ..format = (format as int?) ?? send.format
       ..meta = meta
       ..maxAccess = body['maxAccess'] as int?
       ..hideEmail = body['hideEmail'] == true

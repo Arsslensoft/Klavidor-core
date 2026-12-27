@@ -53,7 +53,7 @@ import '../../../crypto/account/encoding.dart';
 import '../../../crypto/account/kem1.dart';
 import '../../../crypto/account/manifest.dart';
 import '../../../crypto/account/manifest_compare.dart';
-import '../../../models/json.dart' show asInt, jsonEquals;
+import '../../../models/json.dart' show asInt, asOptionalString, asString, jsonEquals;
 import '../../spaces/space_head_store.dart' show SpaceAnchors;
 import '../removal_guard.dart';
 import '../sync.dart';
@@ -69,7 +69,9 @@ import 'km_models.dart';
 import 'km_move_copy.dart' show kmMergeEntry;
 import 'km_move_server.dart';
 import 'km_push.dart';
+import 'km_signed_writes.dart';
 import 'km_taken.dart';
+import 'km_unreadable.dart';
 
 /// Why a Klavidor Server sync stopped before changing anything. The names are the ends of the
 /// `sync.problem.*` message ids where a sheet says them.
@@ -81,6 +83,14 @@ enum KmSyncIssue {
   /// The run would remove many entries; the user decides.
   removals,
 }
+
+/// [KmSyncError.detail] when the served list itself can't be read.
+const kmManifestUnverified = 'the manifest does not verify';
+const kmManifestMalformed = 'the manifest is malformed';
+
+/// What a read without a write found of a vault ([KmScopeSync.read]): the versions written apart, the newest list this
+/// phone accepts, and the one the server serves, when it serves one.
+typedef KmReading = ({List<KmSiblingSet> siblings, Manifest listed, Manifest? served});
 
 /// A sync that stopped before changing anything, and why.
 class KmSyncError implements Exception {
@@ -105,9 +115,21 @@ class KmSyncError implements Exception {
 const _attempts = 3;
 
 /// An item of the own vault held out of the merge: neither a signed manifest nor a write signature of this account
-/// vouches for it. [deleted] says it is a deletion. [name] is the name of the held copy, or of the one accepted
-/// before it. [canKeep] when there is a copy to write again.
-typedef KmHeldItem = ({String id, String kind, int revision, bool deleted, String? name, bool canKeep});
+/// vouches for it, for the reason [why]. [deleted] says it is a deletion. [name] is the name of the held copy, or of the
+/// one accepted before it. [canKeep] when this device has a copy it accepted before, which a keep writes again.
+typedef KmHeldItem = ({String id, String kind, int revision, bool deleted, String? name, bool canKeep, KmHeldWhy why});
+
+/// What a held item of the own vault holds, for a person to judge: the held copy ([entry]), the one this device had
+/// accepted before it ([accepted]), and [seen], which [KmScopeSync.releaseHeld] takes so that what is kept is what was
+/// read.
+typedef KmHeldContent = ({String id, String kind, Map<String, Object?> entry, Map<String, Object?>? accepted, KmHeldWhy why, String seen});
+
+/// Changes made on [address] under keys the account had since replaced: the server could not keep them. [items] names
+/// the latest ones, each with what this device holds of it, to be saved again: [entryId] is the vault's own entry.
+/// [latest] says when the last of them was noted, which tells a new notice from one the person has seen.
+typedef KmNotKept = ({String serverId, String? address, int count, String? latest, List<KmNotKeptItem> items});
+
+typedef KmNotKeptItem = ({String id, String? entryId, String? name});
 
 /// Why a held item wasn't kept or deleted.
 enum KmHeldProblem {
@@ -116,6 +138,10 @@ enum KmHeldProblem {
 
   /// There is no copy of it this phone can write, so it can only be deleted.
   cantKeep,
+
+  /// What is held was not read ([KmScopeSync.heldContentIn]), or changed since it was, and there is no copy accepted
+  /// before it to write instead.
+  unread,
 }
 
 /// A keep or a delete of a held item that wasn't made.
@@ -128,17 +154,41 @@ class KmHeldError implements Exception {
   String toString() => 'KmHeldError(${problem.name})';
 }
 
-/// The copy of the held [item] a keep writes again: its own when this phone opened it, else the one accepted before
-/// it; null when there is neither.
-({String kind, Map<String, Object?> json})? _keepable(KmCachedItem item) {
-  if (item.entry case final entry? when !item.deleted) {
-    return (kind: item.kind, json: entry);
-  }
+/// The copy of the held [item] this phone had accepted before it, or null when it has none it can write.
+({String kind, Map<String, Object?> json})? _acceptedCopy(KmCachedItem item) {
   if (item.extra[kmAcceptedKey] case final Map<String, Object?> accepted) {
     final before = KmCachedItem.fromJson(accepted);
-    if (before.entry case final entry?) return (kind: before.kind, json: entry);
+    if (before.entry case final entry? when !before.deleted) return (kind: before.kind, json: entry);
   }
   return null;
+}
+
+/// Whether the held [item] is the deletion of something this device never had, or had deleted already: there is nothing
+/// to judge or to keep, so it is shown nowhere.
+bool _deletionOfNothing(KmCachedItem item) {
+  if (!item.deleted) return false;
+  return switch (item.extra[kmAcceptedKey]) {
+    final Map<String, Object?> accepted => KmCachedItem.fromJson(accepted).deleted,
+    _ => true,
+  };
+}
+
+/// The entry the held copy [item] itself holds, or null for a deletion or what this phone can't open.
+Map<String, Object?>? _heldEntry(KmCachedItem item) => item.deleted || item.kind == KmKind.spaceAnchors ? null : item.entry;
+
+/// [next], an older copy taking the place of [before] after a key replacement, keeping what [before] held for the person
+/// to save again ([KmLostVersion]) when it says something else.
+KmCachedItem kmKeepingLost(KmCachedItem next, KmCachedItem before) {
+  if (before.deleted || before.entry == null || jsonEquals(before.entry, next.entry)) return next;
+  final kept = KmCachedItem(
+    revision: before.revision,
+    kind: before.kind,
+    keyVersion: before.keyVersion,
+    hash: before.hash,
+    entry: before.entry,
+    entryId: before.entryId,
+  );
+  return next.withExtra({...next.extra, kmLostKey: kept.toJson()});
 }
 
 /// The key of the ciphertext hashes this phone had of a cached item: copies it applied or wrote, and siblings it merged into
@@ -159,6 +209,10 @@ List<String> _newest(Iterable<String> had) => had.skip(max(0, had.length - _hadL
 /// [next] with the hashes this phone had of the item it replaces: those [before] listed, and its own when it was applied.
 KmCachedItem kmCarryingHad(KmCachedItem next, KmCachedItem? before) {
   if (before == null) return next;
+  // A newer version kept for the person stays with the item until they forget it
+  if (before.extra[kmLostKey] case final kept? when !next.extra.containsKey(kmLostKey)) {
+    next = next.withExtra({...next.extra, kmLostKey: kept});
+  }
   final had = <String>{..._had(before), if (before.applied) before.hash}..remove(next.hash);
   return had.isEmpty ? next : next.withExtra({...next.extra, _hadKey: _newest(had)});
 }
@@ -244,13 +298,16 @@ class _NoFiles implements KmFileStore {
 
 /// A write a run sends: [json] null makes a tombstone.
 class _Write {
-  _Write({required this.id, required this.kind, required this.revision, this.expected, this.json});
+  _Write({required this.id, required this.kind, required this.revision, this.expected, this.json, this.plain});
 
   final String id;
   final String kind;
   final int revision;
   final int? expected;
   final Map<String, Object?>? json;
+
+  /// The bytes of an item this version can't read as an entry, sealed again as they are.
+  final Uint8List? plain;
 }
 
 /// The anchors of the account's server spaces as the vault holds them, for a run to carry to the server and back
@@ -427,50 +484,310 @@ class KmScopeSync {
     await saveCache(work);
   }
 
+  /// The changes made on other servers that could not be kept, which the person has not dismissed
+  /// ([forgetNotKeptIn]). An answer that lists none says nothing of them: each server notes only what it saw.
+  static List<KmNotKept> notKeptIn(KmCache cache) {
+    final seen = cache.extra[kmNotKeptSeenKey];
+    return [
+      for (final (:server, :latest) in _notKeptServed(cache.extra[kmNotKeptKey]))
+        if (!_seenNotKept(seen is Map<String, Object?> ? seen[server.serverId] : null, latest, server.count))
+          (
+            serverId: server.serverId,
+            address: server.address,
+            count: server.count,
+            latest: latest,
+            items: [for (final id in server.items) _notKeptItem(id, cache.items[id])],
+          ),
+    ];
+  }
+
+  /// Dismisses the notices [shown], as the person saw them: one with a later change is shown again.
+  static void forgetNotKeptIn(KmCache cache, Iterable<KmNotKept> shown) {
+    final seen = cache.extra[kmNotKeptSeenKey];
+    cache.extra[kmNotKeptSeenKey] = <String, Object?>{
+      if (seen is Map<String, Object?>) ...seen,
+      for (final notice in shown) notice.serverId: {'latest': ?notice.latest, 'count': notice.count},
+    };
+  }
+
+  static List<({KmNotKeptServer server, String? latest})> _notKeptServed(Object? json) => [
+    if (json is List<Object?>)
+      for (final entry in json)
+        for (final server in kmNotKeptServers([entry]))
+          (server: server, latest: asOptionalString((entry! as Map<String, Object?>)['latest'])),
+  ];
+
+  /// Whether [seen], what the person dismissed of a server's notice, covers one noted last at [latest] of [count] items.
+  /// The count alone says nothing once a time is known: it goes down as old notes are dropped.
+  static bool _seenNotKept(Object? seen, String? latest, int count) {
+    if (seen is! Map<String, Object?>) return false;
+    final then = DateTime.tryParse(asString(seen['latest']));
+    final now = DateTime.tryParse(latest ?? '');
+    if (then != null && now != null) return !now.isAfter(then);
+    return count <= (asInt(seen['count']) ?? 0);
+  }
+
+  /// [kept], the notices a cache holds, with those [served] in their place: one per server.
+  static List<Object?> _withNotKept(Object? kept, List<Object?> served) {
+    final listed = {for (final server in kmNotKeptServers(served)) server.serverId};
+    return [
+      if (kept is List<Object?>)
+        for (final entry in kept)
+          if (kmNotKeptServers([entry]).any((server) => !listed.contains(server.serverId))) entry,
+      for (final entry in served)
+        if (kmNotKeptServers([entry]).isNotEmpty) entry,
+    ];
+  }
+
+  static KmNotKeptItem _notKeptItem(String id, KmCachedItem? item) {
+    String? name;
+    for (final member in const ['name', 'title', 'issuer', 'label', 'rpName', 'rpId']) {
+      if (item?.entry?[member] case final String text when text.isNotEmpty) {
+        name = text;
+        break;
+      }
+    }
+    return (id: id, entryId: item?.entryId, name: name);
+  }
+
   /// The items [cache] holds out of the merge, for the person to keep or delete. The anchors item is not one: a run
   /// writes it again itself.
   static List<KmHeldItem> heldIn(KmCache cache) {
     final held = <KmHeldItem>[];
     for (final MapEntry(:key, :value) in cache.items.entries) {
-      if (value.heldSince == null || value.kind == KmKind.spaceAnchors || value.foreign) continue;
-      final keep = _keepable(value);
+      if (value.heldSince == null || value.kind == KmKind.spaceAnchors || value.foreign || _deletionOfNothing(value)) continue;
+      final accepted = _acceptedCopy(value);
+      final entry = _heldEntry(value);
       // Nothing the person could judge or keep: it is never applied, and counts among the skipped
-      if (keep == null && value.opaque) continue;
-      String? name;
-      for (final member in const ['name', 'title', 'issuer', 'label', 'rpName', 'rpId']) {
-        if (keep?.json[member] case final String text when text.isNotEmpty) {
-          name = text;
-          break;
-        }
-      }
-      held.add((id: key, kind: value.kind, revision: value.revision, deleted: value.deleted, name: name, canKeep: keep != null));
+      if (accepted == null && entry == null && value.opaque) continue;
+      held.add((
+        id: key,
+        kind: value.kind,
+        revision: value.revision,
+        deleted: value.deleted,
+        name: kmEntryName(entry) ?? kmEntryName(accepted?.json),
+        canKeep: accepted != null,
+        why: KmHeldWhy.of(value.extra[kmHeldWhyKey]),
+      ));
     }
     return held..sort((a, b) => a.id.compareTo(b.id));
   }
 
+  /// Whether an item [cache] holds carries no signature although the vault is signed (a list, a signed write or an earlier
+  /// list was there): the question about the held items then also says that unsigned ones are not expected here.
+  static bool unsignedUnexpectedIn(KmCache cache) => cache.items.values.any(
+    (item) => item.heldSince != null && !item.foreign && !_deletionOfNothing(item) && item.extra[kmHeldUnexpectedKey] == true,
+  );
+
+  /// What the held item [id] of [cache] holds, or null when it is not held, is a deletion or doesn't open as an entry.
+  /// Nothing has checked it: show it as such.
+  static KmHeldContent? heldContentIn(KmCache cache, String id) {
+    final item = cache.items[id];
+    if (item == null || item.heldSince == null || item.foreign) return null;
+    final entry = _heldEntry(item);
+    if (entry == null) return null;
+    return (
+      id: id,
+      kind: item.kind,
+      entry: entry,
+      accepted: _acceptedCopy(item)?.json,
+      why: KmHeldWhy.of(item.extra[kmHeldWhyKey]),
+      seen: item.hash,
+    );
+  }
+
+  /// The newer versions [cache] keeps of items an older one took the place of after a key replacement, while the item
+  /// still holds something older: a device that could write has usually saved the newer text again by itself.
+  static List<KmLostVersion> lostIn(KmCache cache) {
+    final lost = <KmLostVersion>[];
+    for (final MapEntry(:key, :value) in cache.items.entries) {
+      if (value.extra[kmLostKey] case final Map<String, Object?> kept) {
+        final before = KmCachedItem.fromJson(kept);
+        final current = asInt(value.entry?['updatedAt']) ?? 0;
+        if (before.entry case final entry? when !before.deleted && (value.deleted || current < (asInt(entry['updatedAt']) ?? 0))) {
+          lost.add((id: key, kind: before.kind, revision: before.revision, name: kmEntryName(entry), entry: entry));
+        }
+      }
+    }
+    return lost..sort((a, b) => a.id.compareTo(b.id));
+  }
+
+  /// Forgets the newer version kept of [id], once the person saved it again or did not want it.
+  static void forgetLostIn(KmCache cache, String id) {
+    final item = cache.items[id];
+    if (item != null && item.extra.containsKey(kmLostKey)) {
+      cache.items[id] = item.withExtra({...item.extra}..remove(kmLostKey));
+    }
+  }
+
   /// Releases the held item [id] with a signed write over the server's revision, listed in the manifest: with [keep],
-  /// its own copy when this phone opens it, else the one accepted before it; without, a tombstone. It reads what
-  /// changed first, as [pushEntry] does, and throws what it throws, or a [KmHeldError].
-  Future<void> releaseHeld(String id, {required bool keep, required int now, int? lastSyncAt}) async {
+  /// the held copy when [seen] is its [KmHeldContent.seen], which says a person read it, else the copy accepted before
+  /// it; without, a tombstone. It reads what changed first, as [pushEntry] does, and throws what it throws, or a
+  /// [KmHeldError].
+  Future<void> releaseHeld(String id, {required bool keep, required int now, int? lastSyncAt, String? seen}) =>
+      _releaseHeld(now: now, lastSyncAt: lastSyncAt, (work) {
+        final item = work.items[id];
+        if (item == null || item.heldSince == null) throw const KmHeldError(KmHeldProblem.notHeld);
+        if (!keep) return [_released(work, id, item, null, now)];
+        final held = _heldEntry(item);
+        if (held != null && seen == item.hash) return [_released(work, id, item, (kind: item.kind, json: held), now)];
+        final accepted = _acceptedCopy(item) ?? (throw KmHeldError(held == null ? KmHeldProblem.cantKeep : KmHeldProblem.unread));
+        return [_released(work, id, item, accepted, now)];
+      });
+
+  /// Keeps many held items at once, with one read, one run of writes and one list: each id of [shown] with the
+  /// [KmHeldContent.seen] of the copy the person was shown, or null for one that had none to show, whose copy accepted
+  /// before is written again. Returns the ids not kept: no longer held, changed since it was shown, or with nothing to
+  /// write. Throws what [pushEntry] throws.
+  Future<List<String>> releaseAllHeld(Map<String, String?> shown, {required int now, int? lastSyncAt}) async {
+    final left = <String>[];
+    await _releaseHeld(now: now, lastSyncAt: lastSyncAt, (work) {
+      left.clear();
+      final writes = <_Write>[];
+      for (final MapEntry(key: id, value: seen) in shown.entries) {
+        final item = work.items[id];
+        if (item == null || item.heldSince == null || item.foreign) {
+          left.add(id);
+          continue;
+        }
+        final held = _heldEntry(item);
+        final copy = switch (seen) {
+          null => held == null ? _acceptedCopy(item) : null,
+          _ => held != null && seen == item.hash ? (kind: item.kind, json: held) : null,
+        };
+        if (copy == null) {
+          left.add(id);
+        } else {
+          writes.add(_released(work, id, item, copy, now));
+        }
+      }
+      return writes;
+    });
+    return left;
+  }
+
+  /// The write that releases the held [item]: [copy] at the next revision, or a tombstone when that is null.
+  _Write _released(KmCache work, String id, KmCachedItem item, ({String kind, Map<String, Object?> json})? copy, int now) {
+    // Kept after a deletion: stamped, so that the devices that saw it deleted take it
+    final json = copy != null && work.deleted.revisionOf(uuidBytes(id)) != null ? kmKeptSince(copy.json, now) : copy?.json;
+    return _Write(id: id, kind: copy?.kind ?? item.kind, revision: item.revision + 1, expected: item.revision, json: json);
+  }
+
+  /// Reads what changed, sends the writes [of] makes of what was read, lists them and stores the cache.
+  Future<void> _releaseHeld(List<_Write> Function(KmCache work) of, {required int now, int? lastSyncAt}) async {
     final dedup = this.dedup;
     _matching = dedup == null ? null : await KmMatching.open(connection, server, dedup, crypto.owner.toWire());
     try {
       final stored = await loadCache();
       final work = stored.copy();
-      await _readAndCheck(work, stored, min(now, lastSyncAt ?? now), now);
-      final item = work.items[id];
-      if (item == null || item.heldSince == null) throw const KmHeldError(KmHeldProblem.notHeld);
-      final copy = keep ? _keepable(item) ?? (throw const KmHeldError(KmHeldProblem.cantKeep)) : null;
-      // Kept after a deletion: stamped, so that the devices that saw it deleted take it
-      final json = copy != null && work.deleted.revisionOf(uuidBytes(id)) != null ? kmKeptSince(copy.json, now) : copy?.json;
-      final write = _Write(id: id, kind: copy?.kind ?? item.kind, revision: item.revision + 1, expected: item.revision, json: json);
-      await _send(work, [write], now);
-      await _signAfterWrite(work, stored, min(now, lastSyncAt ?? now), now);
+      final seenAt = min(now, lastSyncAt ?? now);
+      await _readAndCheck(work, stored, seenAt, now);
+      final writes = of(work);
+      if (writes.isEmpty) return;
+      await _send(work, writes, now);
+      await _signAfterWrite(work, stored, seenAt, now);
       await _store(work, now);
     } finally {
       _matching?.dispose();
       _matching = null;
     }
+  }
+
+  /// Has the server take only signed writes of this vault from now on. Every item this device accepted that no signature
+  /// of the account's key vouches for is first written again, signed. While some can't be, it throws a [KmUnsignedLeft]
+  /// that names them and the server is not asked.
+  Future<void> requireSignedWrites({required int now, int? lastSyncAt}) async {
+    final crypto = this.crypto;
+    if (crypto is! KmWriteSigning) throw StateError('a vault whose writes are not signed cannot require signed ones');
+    final dedup = this.dedup;
+    _matching = dedup == null ? null : await KmMatching.open(connection, server, dedup, crypto.owner.toWire());
+    try {
+      final stored = await loadCache();
+      final work = stored.copy()..cursor = null;
+      final seenAt = min(now, lastSyncAt ?? now);
+      final pulled = <String, KmWireItem>{};
+      await _readAndCheck(work, stored, seenAt, now, into: pulled);
+      final verdicts = await _checkWrites(pulled.values.toList());
+      final writes = <_Write>[];
+      final left = <KmUnsignedItem>[];
+      for (final wire in pulled.values) {
+        final item = work.items[wire.id];
+        if (verdicts[wire.id] == KmWriteVerdict.signed || item == null || item.foreign) continue;
+        if (item.heldSince != null) {
+          // A deletion of what this device never had hides nothing
+          if (!_deletionOfNothing(item)) {
+            left.add((id: wire.id, kind: item.kind, name: kmEntryName(_heldEntry(item)), collection: null));
+          }
+          continue;
+        }
+        Uint8List? plain;
+        if (!item.deleted && item.entry == null) {
+          try {
+            plain = await crypto.openItem(wire.toKem1());
+          } catch (e) {
+            if (e is! CorruptedException && e is! MalformedException && e is! FormatException) rethrow;
+            left.add((id: wire.id, kind: item.kind, name: null, collection: null));
+            continue;
+          }
+        }
+        writes.add(
+          _Write(
+            id: wire.id,
+            kind: item.kind,
+            revision: item.revision + 1,
+            expected: item.revision,
+            json: item.deleted ? null : item.entry,
+            plain: plain,
+          ),
+        );
+      }
+      await _send(work, writes, now);
+      await _signAfterWrite(work, stored, seenAt, now);
+      await _store(work, now);
+      if (left.isNotEmpty) throw KmUnsignedLeft(left..sort((a, b) => a.id.compareTo(b.id)));
+      await kmRequireSignedWrites(connection, server, crypto.owner.toWire());
+      work.extra[kmSignedOnlyKey] = true;
+      await saveCache(work);
+    } finally {
+      _matching?.dispose();
+      _matching = null;
+    }
+  }
+
+  /// Deletes the item [id] that doesn't open with the account's key, with a signed tombstone over [revision], listed in
+  /// the manifest. It reads the whole vault first and writes nothing unless the server still serves that revision live
+  /// and it still doesn't open ([KmUnreadableError]). Throws what [pushEntry] throws otherwise.
+  Future<void> deleteUnreadable(String id, {required int revision, required int now, String? hash, int? lastSyncAt}) async {
+    final stored = await loadCache();
+    final work = stored.copy()..cursor = null;
+    final served = <String, KmWireItem>{};
+    await _readAndCheck(work, stored, min(now, lastSyncAt ?? now), now, into: served);
+    final item = served[id];
+    if (item == null || item.deleted || item.revision != revision) throw const KmUnreadableError(KmUnreadableProblem.changed);
+    // Only what the person was shown, as the signed list has it
+    final sum = kmServedHash(item);
+    final listed = _judged.listed.entryFor(uuidBytes(id));
+    if ((hash != null && hash != sum) ||
+        work.items[id]?.heldSince != null ||
+        listed == null ||
+        listed.deleted ||
+        listed.revision != revision ||
+        b64urlEncode(listed.ciphertextHash) != sum) {
+      throw const KmUnreadableError(KmUnreadableProblem.changed);
+    }
+    // A key kept for an older version may still open it. No device holds one for a later version than the account's
+    if (item.keyVersion < crypto.keyVersion) throw const KmUnreadableError(KmUnreadableProblem.noKey);
+    if (kmHoldsContent(work.items[id], item) || kmHoldsContent(stored.items[id], item) || !await kmItemUnreadable(crypto, item)) {
+      throw const KmUnreadableError(KmUnreadableProblem.readable);
+    }
+    try {
+      await _send(work, [_Write(id: id, kind: item.kind, revision: revision + 1, expected: revision)], now);
+    } on KmError catch (e) {
+      if (e.problem == KmProblem.stale) throw const KmUnreadableError(KmUnreadableProblem.changed);
+      rethrow;
+    }
+    await _signAfterWrite(work, stored, min(now, lastSyncAt ?? now), now);
+    await _store(work, now);
   }
 
   Future<KmSyncResult> _run(Lists local, ScopeState state, {required int now, RemovalChoice? choice}) async {
@@ -645,7 +962,10 @@ class KmScopeSync {
       ),
       // Not a shared space's items, which the server lists here too: the space's own run reads them
       skipped: work.items.values
-          .where((item) => !item.foreign && item.kind != KmKind.spaceAnchors && (item.opaque || item.heldSince != null))
+          .where(
+            (item) =>
+                !item.foreign && item.kind != KmKind.spaceAnchors && (item.opaque || (item.heldSince != null && !_deletionOfNothing(item))),
+          )
           .length,
     );
   }
@@ -715,12 +1035,29 @@ class KmScopeSync {
 
   // ─── Step 2: the delta ─────────────────────────────────────────────────
 
+  /// The lists the last [_checkManifest] judged by.
+  late ({Manifest listed, Manifest? served}) _judged;
+
+  /// Reads what changed since [work]'s cursor and judges it against the signed list, as a run does before it writes, and
+  /// writes nothing. [into] gets each item of the vault as served; [stored] is the cache as last stored. What a run would
+  /// hold back is held in [work] ([KmCachedItem.heldSince]). Throws what a run throws here.
+  Future<KmReading> read(KmCache work, KmCache stored, {required int now, required Map<String, KmWireItem> into}) async {
+    final (:siblings, healed: _) = await _readAndCheck(work, stored, now, now, into: into);
+    return (siblings: siblings, listed: _judged.listed, served: _judged.served);
+  }
+
   /// [_pull] and [_checkManifest]. Another device's batch and manifest can both be stored between the two, and the
   /// newer manifest then lists what the pages lacked, so what looks like an older copy is read and judged once more.
-  Future<({List<KmSiblingSet> siblings, bool healed})> _readAndCheck(KmCache work, KmCache stored, int seenAt, int now) async {
+  Future<({List<KmSiblingSet> siblings, bool healed})> _readAndCheck(
+    KmCache work,
+    KmCache stored,
+    int seenAt,
+    int now, {
+    Map<String, KmWireItem>? into,
+  }) async {
     // A tombstone the server keeps no longer says nothing of what it serves under that id now
     work.dropDeletions(now);
-    final pulled = <String, KmWireItem>{};
+    final pulled = into ?? <String, KmWireItem>{};
     var siblings = await _pull(work, seenAt, now, pulled);
     try {
       return (siblings: siblings, healed: await _checkManifest(work, stored, now, pulled));
@@ -788,6 +1125,7 @@ class KmScopeSync {
       work.cursor = page.cursor;
       siblings = page.siblings;
       if (!page.more) {
+        if (page.notKept.isNotEmpty) work.extra[kmNotKeptKey] = _withNotKept(work.extra[kmNotKeptKey], page.notKept);
         if (whole) _forget(work, pulled, seenAt, now);
         return siblings;
       }
@@ -838,8 +1176,10 @@ class KmScopeSync {
       return;
     }
     if (existing != null) {
-      // An older revision than this phone holds: the server rolled the item back
+      // An older revision than this phone holds: the server rolled the item back. One under a newer key may be what a key
+      // replacement sealed again, which the manifest decides ([_takeReplaced])
       if (wire.revision < existing.revision) {
+        if (_olderUnderNewKey(wire, existing)) return;
         throw KmSyncError(KmSyncIssue.older, detail: 'item ${wire.id} at ${wire.revision}, held at ${existing.revision}');
       }
       // The same item again, as this run's own writes come back in the next delta
@@ -868,6 +1208,29 @@ class KmScopeSync {
       return;
     }
     work.items[wire.id] = kmCarryingHad(await _open(wire, sum, existing), existing);
+  }
+
+  /// Whether [wire] is an older live copy of [held] sealed under the account's current key, which [held] is not.
+  bool _olderUnderNewKey(KmWireItem wire, KmCachedItem held) =>
+      !wire.deleted &&
+      !held.deleted &&
+      wire.revision < held.revision &&
+      wire.keyVersion == crypto.keyVersion &&
+      held.keyVersion < wire.keyVersion;
+
+  /// Takes each older copy put aside after a key replacement, when [listed], which is verified, names exactly it: the
+  /// newer version this phone had is kept for the person. One it doesn't name is older data.
+  Future<void> _takeReplaced(KmCache work, Manifest listed, Map<String, KmWireItem> pulled) async {
+    for (final wire in pulled.values) {
+      final held = work.items[wire.id];
+      if (held == null || held.foreign || held.forgotten || !_olderUnderNewKey(wire, held)) continue;
+      final sum = b64urlEncode(hash.sha256.convert(wire.ciphertext!).bytes);
+      final entry = listed.entryFor(uuidBytes(wire.id));
+      if (entry == null || entry.deleted || entry.revision != wire.revision || b64urlEncode(entry.ciphertextHash) != sum) {
+        throw KmSyncError(KmSyncIssue.older, detail: 'item ${wire.id} at ${wire.revision}, held at ${held.revision}');
+      }
+      work.items[wire.id] = kmCarryingHad(kmKeepingLost(await _open(wire, sum, held), held), held);
+    }
   }
 
   /// The item as the cache holds it: its entry opened, or marked opaque when this version doesn't read it
@@ -941,11 +1304,14 @@ class KmScopeSync {
       if (head == null || !head.applied) {
         continue;
       }
+      final unsigned = await _unsignedVersions(work, set.versions, now);
       final merged = await kmMergeSiblingSet(
         head: head,
         held: stored.items[set.itemId],
         versions: set.versions,
-        open: (version, sum) => _open(version, sum, null),
+        open: (version, sum) async => unsigned.contains(version)
+            ? KmCachedItem(revision: version.revision, kind: version.kind, keyVersion: version.keyVersion, hash: sum, opaque: true)
+            : _open(version, sum, null),
         now: now,
       );
       if (merged == null) {
@@ -956,6 +1322,26 @@ class KmScopeSync {
       if (merged.write) write.add(set.itemId);
     }
     return (write: write, resolve: resolve);
+  }
+
+  /// Those of [versions] a vault that takes signed writes only may not merge: every holder of the vault key can seal one,
+  /// so only one the account's current key signed counts. None in another vault.
+  Future<Set<KmWireItem>> _unsignedVersions(KmCache work, List<KmWireItem> versions, int now) async {
+    final crypto = this.crypto;
+    if (crypto is! KmWriteSigning) return const {};
+    final live = [
+      for (final version in versions)
+        if (!version.deleted) version,
+    ];
+    if (live.isEmpty) return const {};
+    final verdicts = await crypto.checkWrites(live);
+    final unsigned = Set<KmWireItem>.identity()
+      ..addAll([
+        for (final (index, version) in live.indexed)
+          if (verdicts[index] != KmWriteVerdict.signed) version,
+      ]);
+    if (unsigned.isEmpty || !await kmSignedOnly(work, connection, server, crypto.owner.toWire(), now)) return const {};
+    return unsigned;
   }
 
   /// Tells the server that each item of [sets] that this run wrote now replaces the versions beside it. One it can't resolve
@@ -991,9 +1377,9 @@ class KmScopeSync {
       try {
         candidate = await crypto.verifyManifest(fetched.manifest, fetched.signature);
       } on CorruptedException {
-        throw const KmSyncError(KmSyncIssue.older, detail: 'the manifest does not verify');
+        throw const KmSyncError(KmSyncIssue.older, detail: kmManifestUnverified);
       } on MalformedException {
-        throw const KmSyncError(KmSyncIssue.older, detail: 'the manifest is malformed');
+        throw const KmSyncError(KmSyncIssue.older, detail: kmManifestMalformed);
       }
     } else if (record != null) {
       throw const KmSyncError(KmSyncIssue.older, detail: 'the server no longer has the manifest it had');
@@ -1013,6 +1399,8 @@ class KmScopeSync {
           current = mergeSameCounter(record!.manifest, candidate);
       }
     }
+    await _takeReplaced(work, current, pulled);
+    _judged = (listed: current, served: candidate);
     final answer = [
       for (final MapEntry(:key, :value) in work.items.entries)
         if (!value.outsideManifest)
@@ -1039,6 +1427,10 @@ class KmScopeSync {
       for (final finding in findings)
         if (finding.verdict case ItemVerdict.unlisted || ItemVerdict.sibling) ?pulled[uuidText(finding.itemId)],
     ]);
+    final unsigned = await _unsignedNew(work, stored, findings, pulled, now);
+    // Whether anything says this vault is signed, so that an item without a signature is not expected in it
+    final unexpected =
+        candidate != null || record != null || work.extra[kmSignedOnlyKey] == true || pulled.values.any((item) => item.isSigned);
     for (final finding in findings) {
       final id = uuidText(finding.itemId);
       final item = work.items[id];
@@ -1051,20 +1443,65 @@ class KmScopeSync {
           break;
         case ItemVerdict.unlisted:
           final accepted = before != null && before.heldSince == null && before.revision == item.revision && before.hash == item.hash;
+          // What the list this phone held showed of the item, which a copy nothing was accepted of has to be above
+          final shown = before == null ? record?.manifest.entryFor(finding.itemId)?.revision ?? 0 : 0;
           // A signature says who wrote a revision, not that it is the latest: an old copy of a deleted item stays out
-          if (!old.contains(id) && (work.isOwn(id, item, current) || accepted || verdicts[id] == KmWriteVerdict.signed)) {
+          final older = old.contains(id) || shown >= item.revision;
+          if (!old.contains(id) && (work.isOwn(id, item, current) || accepted || (verdicts[id] == KmWriteVerdict.signed && !older))) {
             work.items[id] = item.listed();
             healed = true;
           } else {
-            work.items[id] = _holding(item, before, now);
+            work.items[id] = _holding(item, before, now, verdict: verdicts[id], older: older, unexpected: unexpected);
           }
         case ItemVerdict.sibling:
-          work.items[id] = verdicts[id] == KmWriteVerdict.invalid ? _holding(item, before, now) : item.listed();
+          work.items[id] = verdicts[id] == KmWriteVerdict.invalid || unsigned.containsKey(id)
+              ? _holding(item, before, now, verdict: verdicts[id] ?? unsigned[id], unexpected: unexpected)
+              : item.listed();
         case ItemVerdict.expected:
-          work.items[id] = item.listed();
+          work.items[id] = unsigned.containsKey(id)
+              ? _holding(item, before, now, verdict: unsigned[id], unexpected: unexpected)
+              : item.listed();
       }
     }
     return healed;
+  }
+
+  /// The ids the manifest lists that are new to this device and carry no signature of the account's key, once the vault
+  /// takes signed writes only: the list alone takes them no longer. Each with what its signature said, or null for one not
+  /// read again. A deletion signed under an older key version is not one: nothing signs it again after a key replacement,
+  /// and the current key signed the list that names it. The server is asked only when there is such an item.
+  Future<Map<String, KmWriteVerdict?>> _unsignedNew(
+    KmCache work,
+    KmCache stored,
+    List<ItemFinding> findings,
+    Map<String, KmWireItem> pulled,
+    int now,
+  ) async {
+    if (crypto is! KmWriteSigning) return const {};
+    final found = <String, KmWriteVerdict?>{};
+    final check = <KmWireItem>[];
+    for (final finding in findings) {
+      if (finding.verdict != ItemVerdict.expected && finding.verdict != ItemVerdict.sibling) continue;
+      final id = uuidText(finding.itemId);
+      final item = work.items[id];
+      if (item == null || item.foreign) continue;
+      final before = stored.items[id];
+      final same = before != null && !before.foreign && before.revision == item.revision && before.hash == item.hash;
+      // Accepted before as it is, or this device's own write
+      if (same && before.heldSince == null) continue;
+      if ((work.sent[id] ?? const <KmSent>[]).contains((revision: item.revision, hash: item.hash))) continue;
+      if (pulled[id] case final wire? when wire.revision == item.revision) {
+        final formerKey = wire.deleted && wire.isSigned && wire.writerKeyVersion! < crypto.keyVersion;
+        if (!formerKey) check.add(wire);
+      } else if (same && before.extra[kmHeldUnsignedKey] == true) {
+        found[id] = null;
+      }
+    }
+    for (final MapEntry(:key, :value) in (await _checkWrites(check)).entries) {
+      if (value != KmWriteVerdict.signed) found[key] = value;
+    }
+    if (found.isEmpty || !await kmSignedOnly(work, connection, server, crypto.owner.toWire(), now)) return const {};
+    return found;
   }
 
   /// [finding], but for a live item at or below a deletion older than the server keeps tombstones: the server and the
@@ -1097,15 +1534,38 @@ class KmScopeSync {
   }
 
   /// [item] held, beside the copy this phone had accepted before it ([before], the cache as last stored), which a
-  /// keep can write again.
-  KmCachedItem _holding(KmCachedItem item, KmCachedItem? before, int now) {
+  /// keep can write again. [verdict] is what its signature said when it was read now, and [older] says it is behind what
+  /// this phone saw: the reason kept with it, which stays as it was for an item not read again. [unexpected] says the vault
+  /// is signed, so that one with no signature says so ([unsignedUnexpectedIn]).
+  KmCachedItem _holding(
+    KmCachedItem item,
+    KmCachedItem? before,
+    int now, {
+    KmWriteVerdict? verdict,
+    bool older = false,
+    bool unexpected = false,
+  }) {
     final Object? accepted = switch (before) {
       null => null,
       final held when held.heldSince != null => held.extra[kmAcceptedKey],
       final kept => {...kept.toJson()}..remove(kmAcceptedKey),
     };
+    final why = older
+        ? KmHeldWhy.olderRevision
+        : switch (verdict) {
+            KmWriteVerdict.unsigned => KmHeldWhy.noSignature,
+            KmWriteVerdict.invalid || KmWriteVerdict.unknown => KmHeldWhy.badSignature,
+            KmWriteVerdict.signed => KmHeldWhy.notListed,
+            null => null,
+          };
     final next = item.held(now);
-    return accepted == null ? next : next.withExtra({...next.extra, kmAcceptedKey: accepted});
+    return next.withExtra({
+      ...next.extra,
+      kmAcceptedKey: ?accepted,
+      if (why != null) kmHeldWhyKey: why.name,
+      if (verdict != null) kmHeldUnsignedKey: verdict != KmWriteVerdict.signed,
+      if (unexpected && (why?.name ?? next.extra[kmHeldWhyKey]) == KmHeldWhy.noSignature.name) kmHeldUnexpectedKey: true,
+    });
   }
 
   /// Stores what is about to be sent ([KmCache.sent]) beside what the last run stored, and only that: a run cut short after
@@ -1314,7 +1774,16 @@ class KmScopeSync {
           throw const KmError(KmProblem.server, message: 'batch answer does not match sealed write');
         }
         final cached = work.items[sent.id];
-        work.items[sent.id] = sent.deleted
+        work.items[sent.id] = write.plain != null
+            ? KmCachedItem(
+                revision: sent.revision,
+                kind: sent.kind,
+                keyVersion: sent.keyVersion,
+                hash: b64urlEncode(hash.sha256.convert(sent.ciphertext!).bytes),
+                entryId: cached?.entryId,
+                opaque: true,
+              )
+            : sent.deleted
             ? KmCachedItem(
                 revision: sent.revision,
                 kind: sent.kind,
@@ -1372,18 +1841,14 @@ class KmScopeSync {
   Future<KmWrite> _seal(_Write write) async {
     final owner = crypto.owner;
     final json = write.json;
-    if (json == null) {
+    final plain = write.plain ?? (json == null ? null : kmPaddedJson(json));
+    if (plain == null) {
       return (
         expected: write.expected,
         item: Kem1Item.tombstone(id: write.id, owner: owner, kind: write.kind, revision: write.revision, keyVersion: crypto.keyVersion),
       );
     }
-    final sealed = await crypto.sealItem(
-      itemId: write.id,
-      revision: write.revision,
-      kind: write.kind,
-      plaintext: Uint8List.fromList(utf8.encode(jsonEncode(json))),
-    );
+    final sealed = await crypto.sealItem(itemId: write.id, revision: write.revision, kind: write.kind, plaintext: plain);
     return (
       expected: write.expected,
       item: Kem1Item(
@@ -1397,4 +1862,11 @@ class KmScopeSync {
       ),
     );
   }
+}
+
+/// Whether a sync holds [item] (as the server serves it) back, as [work] judged it: nothing vouches for it, or it was
+/// not judged at this revision. [work] is the cache a whole read was applied to ([KmScopeSync]'s own).
+bool kmSyncWouldHold(KmCache work, KmWireItem item) {
+  final judged = work.items[item.id];
+  return judged == null || judged.heldSince != null || judged.foreign || judged.revision != item.revision;
 }

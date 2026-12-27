@@ -15,6 +15,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:kemlock_core/core/ids.dart';
+import 'package:kemlock_core/crypto/account/secret_key.dart';
 import 'package:kemlock_core/crypto/attachment_core.dart';
 import 'package:kemlock_core/crypto/bytes.dart';
 import 'package:kemlock_core/features/accounts/otp.dart';
@@ -57,6 +58,9 @@ Uri? get serverUrl {
 String get email => env('KEMLOCK_EMAIL');
 String get password => env('KEMLOCK_PASSWORD');
 
+/// The account's Secret Key (`KL2-...`), or null for an account that has none.
+KmSecretKeyV2? get accountSecretKey => env('KEMLOCK_SECRET_KEY').isEmpty ? null : KmSecretKeyV2.parse(env('KEMLOCK_SECRET_KEY'));
+
 /// Why the tests are skipped, or null when they run.
 String? get skipLive => serverUrl == null || email.isEmpty || password.isEmpty
     ? 'Set KEMLOCK_URL, KEMLOCK_EMAIL and KEMLOCK_PASSWORD to run against a real Klavidor Server'
@@ -76,6 +80,7 @@ Future<({String code, int step})> _freshCode(String secret, int after) async {
 /// Makes another account on the server with an invitation: the web vault has no page that takes one.
 Future<Map<String, Object?>> registerAccount(Map<String, Object?> input) async {
   final client = http.Client();
+  final secretKey = KmSecretKeyV2.generate();
   try {
     final made = await registerKmAccount(
       api: KmApi(client),
@@ -83,9 +88,12 @@ Future<Map<String, Object?>> registerAccount(Map<String, Object?> input) async {
       email: input['email']! as String,
       name: input['name']! as String,
       password: input['password']! as String,
+      secretKey: secretKey,
+      // The test's own passwords: the apps score them with their estimator
+      strength: (password, userInputs) => kmMasterPasswordMinScore,
       inviteToken: input['invite']! as String,
     );
-    return {'userId': made.userId, 'confirmationRequired': made.confirmationRequired};
+    return {'userId': made.userId, 'confirmationRequired': made.confirmationRequired, 'secretKey': secretKey.format()};
   } finally {
     client.close();
   }
@@ -128,6 +136,7 @@ class Phone {
         device: KmDeviceInfo(name: 'Klavidor cross-client test', kind: 'kemlock-android', id: newUuid()),
         opaque: OpaqueKmOpaque(),
         deviceKey: const {'protection': 'software'},
+        secretKeyV2: accountSecretKey,
       );
       await signIn.ways(email);
       var step = await signIn.password(email, password);
@@ -292,7 +301,13 @@ class Phone {
         );
         if (!(await anchors()).hasCompared(id)) {
           final contact = await sync.chainForContact();
-          await sync.rememberAnchor(contact.anchor!);
+          final creator = contact.records.first.entry.by;
+          if (creator == account.accountId) {
+            await sync.rememberAnchor(contact, without: KmUncompared.nobodyToCompare);
+          } else {
+            final bundle = contact.state.member(creator)!.bundle!;
+            await sync.rememberAnchor(contact, bundle: bundle, fingerprint: bundle.fingerprintDigits);
+          }
         }
 
         Future<int> run() async {
@@ -311,6 +326,7 @@ class Phone {
               <String, Object?>{'id': item.id, 'kind': item.kind, 'name': item.name},
           ],
           cache: KmCache.fromJson(await values.load(cacheKey)),
+          spaceId: id,
         );
 
         var skipped = await run();
@@ -408,11 +424,18 @@ class Phone {
 
   // ─── The report ────────────────────────────────────────────────────────
 
-  Future<Map<String, Object?>> _report(SyncDoc doc, {required int skipped, required List<Object?> held, required KmCache cache}) async {
+  Future<Map<String, Object?>> _report(
+    SyncDoc doc, {
+    required int skipped,
+    required List<Object?> held,
+    required KmCache cache,
+    String? spaceId,
+  }) async {
     final opened = <String, Object?>{};
     for (final note in doc.notes) {
       for (final file in note.files) {
-        final sealed = await files.readSealed(file.id);
+        // A space's files are kept under names of their own on a device
+        final sealed = await kmReadScopedFile(files, file, scope: spaceId);
         opened[file.name] = {
           'onServer': kmServerFileId(file) != null,
           'bytes': sealed == null ? null : b64(await kma1Decrypt(sealed, unb64(file.key))),

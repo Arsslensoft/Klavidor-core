@@ -13,6 +13,7 @@ import 'dart:typed_data';
 import '../../../crypto/account/argon2id.dart';
 import '../../../crypto/account/encoding.dart';
 import '../../../models/json.dart';
+import 'km_account_changes.dart' show KmAccountError, KmAccountIssue;
 import 'km_api.dart';
 import 'km_fresh_proof.dart';
 import 'km_session.dart';
@@ -242,7 +243,14 @@ class KmSignInAnswer {
 /// What the server holds of an account's keys, for opening it after sign-in: `GET /kem/v1/account/keys`. It has no
 /// PRF wraps: a passkey sign-in answers with the one for its own credential ([KmPasskeyGrant.prf]).
 class KmAccountMaterial {
-  const KmAccountMaterial({required this.keyVersion, this.wrappedRootKey, this.publicBundle, this.bundleSignature, this.sealedPrivateKeys});
+  const KmAccountMaterial({
+    required this.keyVersion,
+    this.wrappedRootKey,
+    this.publicBundle,
+    this.bundleSignature,
+    this.sealedPrivateKeys,
+    this.sealedSecretKey,
+  });
 
   factory KmAccountMaterial.fromJson(Map<String, Object?> json) {
     Uint8List? bytes(String name) {
@@ -260,12 +268,21 @@ class KmAccountMaterial {
       }
     }
 
+    // A copy that can't even be read is one that doesn't open, which the person is told: it never stops a sign-in
+    Uint8List? sealedSecretKey;
+    try {
+      sealedSecretKey = bytes('sealedSecretKey');
+    } on FormatException {
+      sealedSecretKey = Uint8List(0);
+    }
+
     return KmAccountMaterial(
       keyVersion: asInt(json['keyVersion']) ?? 1,
       wrappedRootKey: bytes('wrappedRootKey'),
       publicBundle: bytes('publicBundle'),
       bundleSignature: bytes('bundleSignature'),
       sealedPrivateKeys: bytes('sealedPrivateKeys'),
+      sealedSecretKey: sealedSecretKey,
     );
   }
 
@@ -276,6 +293,9 @@ class KmAccountMaterial {
   final Uint8List? publicBundle;
   final Uint8List? bundleSignature;
   final Uint8List? sealedPrivateKeys;
+
+  /// The account's Secret Key sealed under the root key (`sealSecretKey`), when the server keeps a copy.
+  final Uint8List? sealedSecretKey;
 
   /// Whether the account has a key bundle at all. An SSO account has none before its first device makes its keys,
   /// and the server leaves those fields empty.
@@ -350,10 +370,14 @@ class KmPasskeyOptions {
 /// A passkey's copy of the root key, wrapped under its PRF output (`crypto.md` "The passkey PRF wrap"), for the
 /// account's key version.
 class KmPrfWrap {
-  const KmPrfWrap({required this.wrapped, required this.keyVersion});
+  const KmPrfWrap({required this.wrapped, required this.keyVersion, this.wrapVersion = 1});
 
   final Uint8List wrapped;
   final int keyVersion;
+
+  /// 1: opened by the PRF output alone. 2: by the PRF output and the account's Secret Key. A server that names none
+  /// keeps version 1.
+  final int wrapVersion;
 }
 
 /// What `POST /auth/passkey/verify` answers: tokens, which passkey signed in, and its PRF copy of the root key
@@ -373,11 +397,12 @@ class KmPasskeyGrant {
     if (prf != null) {
       final wrapped = prf is Map<String, Object?> ? prf['wrappedKey'] : null;
       final version = prf is Map<String, Object?> ? prf['keyVersion'] : null;
-      if (wrapped is! String || version is! int) {
+      final format = prf is Map<String, Object?> ? prf['wrapVersion'] ?? json['wrapVersion'] ?? 1 : null;
+      if (wrapped is! String || version is! int || format is! int) {
         throw const FormatException('a PRF copy');
       }
       try {
-        wrap = KmPrfWrap(wrapped: b64urlDecode(wrapped), keyVersion: version);
+        wrap = KmPrfWrap(wrapped: b64urlDecode(wrapped), keyVersion: version, wrapVersion: format);
       } on MalformedException catch (e) {
         throw FormatException(e.message);
       }
@@ -399,7 +424,7 @@ class KmPasskeyGrant {
 
 /// One of the account's passkeys, from `GET /kem/v1/account/passkeys`.
 class KmAccountPasskey {
-  const KmAccountPasskey({required this.id, required this.name, required this.prf, this.prfKeyVersion});
+  const KmAccountPasskey({required this.id, required this.name, required this.prf, this.prfKeyVersion, this.wrapVersion});
 
   factory KmAccountPasskey.fromJson(Object? json) {
     if (json is! Map<String, Object?>) {
@@ -410,7 +435,13 @@ class KmAccountPasskey {
     if (id is! String || !isUuidText(id) || prf is! bool) {
       throw const FormatException('a passkey');
     }
-    return KmAccountPasskey(id: id, name: asString(json['name']), prf: prf, prfKeyVersion: asInt(json['prfKeyVersion']));
+    return KmAccountPasskey(
+      id: id,
+      name: asString(json['name']),
+      prf: prf,
+      prfKeyVersion: asInt(json['prfKeyVersion']),
+      wrapVersion: asInt(json['wrapVersion']),
+    );
   }
 
   final String id;
@@ -421,6 +452,9 @@ class KmAccountPasskey {
 
   /// The key version of that copy.
   final int? prfKeyVersion;
+
+  /// The version of that copy ([KmPrfWrap.wrapVersion]), when the server says it.
+  final int? wrapVersion;
 }
 
 /// A request for approval as the new device sees its answer.
@@ -516,6 +550,7 @@ class KmDevice {
     this.lastSeen,
     this.current = false,
     this.trusted = false,
+    this.approvedBy,
   });
 
   factory KmDevice.fromJson(Map<String, Object?> json) {
@@ -529,6 +564,7 @@ class KmDevice {
       lastSeen: DateTime.tryParse(asString(json['lastSeenAt'])),
       current: json['current'] == true,
       trusted: json['trusted'] == true,
+      approvedBy: asOptionalString(json['approvedBy']),
     );
   }
 
@@ -545,6 +581,9 @@ class KmDevice {
 
   /// Whether the server holds a trusted-device copy for it.
   final bool trusted;
+
+  /// The id of the device that approved this one's sign-in, when one did: an unknown pair is signed out together.
+  final String? approvedBy;
 }
 
 /// The sign-in and device routes.
@@ -692,7 +731,12 @@ class KmAuthApi {
 
   /// The security key's answer, `PublicKeyCredential.toJSON()` as the server wants it (`POST /auth/two-factor/webauthn`).
   Future<KmGrant> securityKeyStep(Uri server, String challenge, Map<String, Object?> credential) async {
-    final json = (await api.call('POST', server, '/auth/two-factor/webauthn', body: {'challenge': challenge, 'credential': credential}))!;
+    final json = (await api.call(
+      'POST',
+      server,
+      '/auth/two-factor/webauthn',
+      body: {'challenge': challenge, 'credential': kmCredentialWithoutPrfResults(credential)},
+    ))!;
     return _grant(json);
   }
 
@@ -714,6 +758,19 @@ class KmAuthApi {
     } on MalformedException catch (e) {
       throw KmError(KmProblem.server, message: e.message);
     }
+  }
+
+  /// `PUT /kem/v1/account/secret-key`: the sealed copy of the account's Secret Key, made for [keyVersion]. The server
+  /// wants a fresh [proof] (as it goes on the wire) when the copy replaces one. Only for a server that lists
+  /// `secret-key`.
+  Future<void> setSecretKeyCopy(Uri server, String token, Uint8List sealed, int keyVersion, {Object? proof}) async {
+    await api.call(
+      'PUT',
+      server,
+      '/account/secret-key',
+      token: token,
+      body: {'sealedSecretKey': b64urlEncode(sealed), 'keyVersion': keyVersion, 'proof': ?proof},
+    );
   }
 
   /// `POST /kem/v1/account/keys/enrol`: the first keys of an account that has none, made by this device, with this
@@ -757,7 +814,7 @@ class KmAuthApi {
       'POST',
       server,
       '/auth/passkey/verify',
-      body: {'challenge': challenge, 'credential': credential, 'device': device.toJson()},
+      body: {'challenge': challenge, 'credential': kmCredentialWithoutPrfResults(credential), 'device': device.toJson()},
     ))!;
     try {
       return KmPasskeyGrant.fromJson(json, _now);
@@ -784,16 +841,34 @@ class KmAuthApi {
   /// current one (409 `key-version-stale` otherwise). A fresh [proof] is required whenever the passkey already has a PRF copy (replacing
   /// it could lock the owner out of unlocking with it) or the account has a master password or a second step on (the master password
   /// while no second step is on, else that step or a mailed code), else the server answers 400. Only an account with neither a master
-  /// password nor a second step on may store a first copy without a [proof].
-  Future<void> setPasskeyPrf(Uri server, String token, String passkeyId, Uint8List wrapped, int keyVersion, {KmFreshProof? proof}) async {
+  /// password nor a second step on may store a first copy without a [proof]. A version 1 copy is replaced without one
+  /// by a session that same passkey made in the last ten minutes. [wrapVersion] is 2 for the copies made now, sent only
+  /// to a server that lists `prf-wrap-2`.
+  Future<void> setPasskeyPrf(
+    Uri server,
+    String token,
+    String passkeyId,
+    Uint8List wrapped,
+    int keyVersion, {
+    KmFreshProof? proof,
+    int? wrapVersion,
+  }) async {
     final safePasskeyId = kmPathSegment(passkeyId, label: 'passkeyId');
-    await api.call(
-      'PUT',
-      server,
-      '/account/passkeys/$safePasskeyId/prf',
-      token: token,
-      body: {'wrappedKey': b64urlEncode(wrapped), 'keyVersion': keyVersion, 'proof': ?await kmProofWire(proof)},
-    );
+    final body = {
+      'wrappedKey': b64urlEncode(wrapped),
+      'keyVersion': keyVersion,
+      'wrapVersion': ?wrapVersion,
+      'proof': ?await kmProofWire(proof),
+    };
+    try {
+      await api.call('PUT', server, '/account/passkeys/$safePasskeyId/prf', token: token, body: body);
+    } on KmError catch (e) {
+      // Said as an account change's problem: a screen asks for a proof, or to sign in again
+      if (e.slug == 'proof-required') throw const KmAccountError(KmAccountIssue.proofNeeded);
+      if (e.slug == 'proof-refused') throw const KmAccountError(KmAccountIssue.proofRefused);
+      if (e.slug == 'sign-in-again') throw const KmAccountError(KmAccountIssue.signInAgain);
+      rethrow;
+    }
   }
 
   // ─── SSO ───────────────────────────────────────────────────────────────
@@ -863,8 +938,16 @@ class KmAuthApi {
     return challenge;
   }
 
-  Future<KmGrant> deviceVerify(Uri server, String challenge) async =>
-      _grant((await api.call('POST', server, '/auth/device/verify', body: {'challenge': challenge}))!);
+  /// The tokens of an approved device, or the second step the account owes before it gets any.
+  Future<KmSignInAnswer> deviceVerify(Uri server, String challenge) async {
+    final json = (await api.call('POST', server, '/auth/device/verify', body: {'challenge': challenge}))!;
+    if (json['status'] == null) return KmSignInAnswer(grant: _grant(json));
+    try {
+      return KmSignInAnswer.fromJson(json, _now);
+    } on FormatException catch (e) {
+      throw KmError(KmProblem.server, message: e.message);
+    }
+  }
 
   // ─── A replica signs this device in with its key (`/auth/device-key`, for a vault copied from its home) ──
 
@@ -895,15 +978,20 @@ class KmAuthApi {
     }
   }
 
-  /// Approves with the root key sealed to the request's key, or denies when [sealedKey] is null.
-  Future<void> answerApproval(Uri server, String token, String id, {Uint8List? sealedKey}) async {
+  /// Approves with the root key sealed to the request's key, or denies when [sealedKey] is null. An approval takes a
+  /// fresh [proof] on a server that lists `approval-proof`, as [kmProofWire] writes it.
+  Future<void> answerApproval(Uri server, String token, String id, {Uint8List? sealedKey, Object? proof}) async {
     final safeId = kmPathSegment(id, label: 'approvalId');
     await api.call(
       'POST',
       server,
       '/devices/approvals/$safeId',
       token: token,
-      body: {'decision': sealedKey == null ? 'deny' : 'approve', 'sealedKey': ?(sealedKey == null ? null : b64urlEncode(sealedKey))},
+      body: {
+        'decision': sealedKey == null ? 'deny' : 'approve',
+        'sealedKey': ?(sealedKey == null ? null : b64urlEncode(sealedKey)),
+        'proof': ?proof,
+      },
     );
   }
 

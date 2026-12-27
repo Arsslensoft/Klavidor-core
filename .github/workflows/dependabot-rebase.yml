@@ -14,6 +14,9 @@ name: Dependabot rebase
 on:
   push:
     branches: [main]
+  # After the daily run of dependabot-auto-merge.yml, which turns auto-merge on for what it held
+  schedule:
+    - cron: "47 5 * * *"
 
 permissions: {}
 

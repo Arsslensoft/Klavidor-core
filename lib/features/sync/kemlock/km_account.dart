@@ -21,6 +21,7 @@ import '../../../crypto/bytes.dart' show constantTimeEquals;
 import '../../../models/json.dart';
 import 'km_auth_api.dart' show KmAccountMaterial;
 import 'km_crypto.dart';
+import 'km_marks.dart';
 
 /// The account's keys can't be read: they don't match what the server holds, or the server's bundle
 /// isn't signed by the account's own key. The sign-in stops, and nothing is stored.
@@ -154,13 +155,15 @@ class KmAccount {
 
 /// Opens the account from its [rootKey] and what the server holds, checking that the keys are the
 /// account's own: the private keys open under the user key and give the public keys of the bundle, and the
-/// bundle is signed by the `sig1` key it names, for this account and key version. The caller wipes
+/// bundle is signed by the `sig1` key it names, for this account and key version. With [marks], keys older than the
+/// ones this device has seen are refused ([KmKeysWentBack]), and newer ones are remembered. The caller wipes
 /// [rootKey]; the returned account holds its own copy.
 Future<KmAccount> openKmAccount({
   required String accountId,
   required Uint8List rootKey,
   required KmAccountMaterial material,
   bool opaqueEnrolled = false,
+  KmMarks? marks,
 }) async {
   final bundleBytes = material.publicBundle;
   final signature = material.bundleSignature;
@@ -174,6 +177,7 @@ Future<KmAccount> openKmAccount({
     if (uuidText(bundle.accountId) != accountId) throw const KmAccountUnreadable('the keys belong to another account');
     if (bundle.keyVersion != material.keyVersion) throw const KmAccountUnreadable('the key version differs');
     if (!await verifyBundle(bundle, signature)) throw const KmAccountUnreadable('the key bundle isn’t signed by the account’s own key');
+    await kmCheckKeyMark(marks, accountId, bundle);
     final privateKeys = await openDualPrivateKeys(
       privateKeysKey: keys.privateKeysKey,
       accountId: uuidBytes(accountId),
@@ -187,6 +191,7 @@ Future<KmAccount> openKmAccount({
       wipe(privateKeys.sigPrivateKey);
       throw const KmAccountUnreadable('the private keys don’t match the bundle');
     }
+    await kmRaiseKeyMark(marks, accountId, bundle);
     return KmAccount(
       accountId: accountId,
       keyVersion: bundle.keyVersion,

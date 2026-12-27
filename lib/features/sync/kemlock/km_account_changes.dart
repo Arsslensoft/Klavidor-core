@@ -5,7 +5,8 @@
 /// changes nothing.
 ///
 /// The root key stays: it is wrapped again under the new master key (and the account's Secret Key, for an account
-/// that has one) and a new OPAQUE record is registered. Nothing derived from a password is kept: every key made here
+/// that has one) and a new OPAQUE record is registered. Which derivation a proof uses is this device's decision, from
+/// the Secret Key it holds; what prelogin says about one is not read. Nothing derived from a password is kept: every key made here
 /// is wiped before a call returns.
 ///
 /// Both protocols are handled, whichever the account uses (`authProtocolVersion`, from the profile). An `opaque1` account
@@ -26,6 +27,7 @@ import '../../../crypto/account/first_password.dart';
 import '../../../crypto/account/kx1.dart';
 import '../../../crypto/account/password_wrap.dart';
 import '../../../crypto/account/secret_key.dart';
+import '../../../crypto/account/secret_key_copy.dart';
 import '../../../crypto/account/sig1.dart';
 import '../../../crypto/account/sig2.dart';
 import '../../../crypto/bytes.dart';
@@ -36,9 +38,11 @@ import 'km_account.dart';
 import 'km_api.dart';
 import 'km_auth_api.dart';
 import 'km_fresh_proof.dart';
+import 'km_password_rule.dart';
 import 'km_secret_key_store.dart';
 import 'km_session.dart';
 import 'km_signin.dart' show KmOpaque, KmOpaque2, Opaque2KmOpaque2, checkArgon2Bounds;
+import 'km_two_step_api.dart' show KmTwoStepApi;
 
 /// Why an account change stopped. The names are the ends of the `kemlock.acct.problem.*` message ids.
 enum KmAccountIssue {
@@ -48,6 +52,15 @@ enum KmAccountIssue {
   /// The account has a Secret Key and this phone holds none: enter it first.
   secretKeyRequired,
 
+  /// The new password is too short or too easy to guess ([kmNewPasswordAllowed]). Nothing was sent.
+  weakPassword,
+
+  /// The account has a Secret Key already, another one than the key given.
+  otherSecretKey,
+
+  /// The server's copy of the Secret Key doesn't open with the account's root key.
+  secretKeyUnreadable,
+
   /// The account's protocol is one this version doesn't know, or the server lacks a route.
   unsupported,
 
@@ -56,11 +69,22 @@ enum KmAccountIssue {
   /// password was sent.
   downgrade,
 
+  /// The account is on `opaque2`, and this device holds no identity key for the server from before: the server's own
+  /// word isn't taken. Nothing derived from the password was sent.
+  serverKeyUnknown,
+
+  /// The server didn't take the fresh proof: a wrong, expired or used one. Not a wrong password.
+  proofRefused,
+
   /// A step the server needs a fresh proof for was given none.
   proofNeeded,
 
-  /// The password change was sent and no answer came: it may have been made, and with it the old password and this
-  /// device's session ended. The new password is to be tried first.
+  /// The account has nothing to prove and the sign-in is more than ten minutes old: sign in again, then retry. Asking
+  /// for a code would not help.
+  signInAgain,
+
+  /// The change was sent and nothing says it was refused ([kmNothingWritten]): it may have been made, and with it the old
+  /// password and this device's session ended. The new password is to be tried first, and a new Secret Key is kept.
   unconfirmed,
 }
 
@@ -96,6 +120,7 @@ class KmProfile {
     this.opaqueEpoch = 1,
     this.authProtocolVersion = 1,
     this.allowWebVault = true,
+    this.allowDeviceRequests,
   });
 
   factory KmProfile.fromJson(Map<String, Object?> json) {
@@ -116,6 +141,7 @@ class KmProfile {
       opaqueEpoch: asInt(json['opaqueEpoch']) ?? 1,
       authProtocolVersion: asInt(json['authProtocolVersion']) ?? 1,
       allowWebVault: json['allowWebVault'] != false,
+      allowDeviceRequests: json['allowDeviceRequests'] is bool ? json['allowDeviceRequests']! as bool : null,
     );
   }
 
@@ -152,6 +178,9 @@ class KmProfile {
   final int authProtocolVersion;
   final bool allowWebVault;
 
+  /// Whether a new device may ask this account's devices to approve it. Null on a server without the setting.
+  final bool? allowDeviceRequests;
+
   /// Whether the account holds a Secret Key this phone must have to prove the password.
   bool get hasSecretKey => secretKeyVersion >= 1;
 }
@@ -170,6 +199,13 @@ class KmHeldSecretKey {
 
   final KmSecretKey? v1;
   final KmSecretKeyV2? v2;
+
+  /// The `secretKeyVersion` a proof with these keys uses: 2 or 1 by the key held, 0 with none.
+  int get version => v2 != null
+      ? 2
+      : v1 != null
+      ? 1
+      : 0;
 
   /// Wipes the key bytes this holds. Call it when the work that needed the keys is done (in a `finally`): the keys are loaded
   /// from the vault for one change and must not stay in memory after it.
@@ -217,9 +253,9 @@ class KmAccountChanges {
   /// The `opaque2` messages, for accounts with `authProtocolVersion` 2.
   final KmOpaque2 opaque2;
 
-  /// The 2,624-byte `sig2` identity key of the server this phone pinned at sign-in, when it keeps one. Without it the key
-  /// the server's config advertises is trusted, as a sign-in with no pin does; with it, a server that advertises another
-  /// key is refused as a [KmAccountIssue.downgrade].
+  /// The 2,624-byte `sig2` identity key of the server as this phone already holds it. An `opaque2` account's password is
+  /// only proved or changed with it: without it that is [KmAccountIssue.serverKeyUnknown], and a server that advertises
+  /// another key is refused as a [KmAccountIssue.downgrade].
   final Uint8List? pinnedOpaque2ServerKey;
 
   /// Reads that pin for a server when [pinnedOpaque2ServerKey] is not given, for a caller that keeps it in an async store (the
@@ -236,11 +272,42 @@ class KmAccountChanges {
   KmApi get _api => connection.api;
   Uri get _server => connection.server;
 
-  Future<Map<String, Object?>> _call(String method, String route, {Object? body}) async => (await connection.call<Map<String, Object?>?>(
-    (token) => _api.call(method, _server, route, token: token, body: body),
-    // A proof of the password is a one-time login state: a 401 for it is a wrong password, never a token to renew and ask again
-    replay: !kmCarriesLoginState(body),
-  ))!;
+  Future<Map<String, Object?>> _call(String method, String route, {Object? body, bool once = false}) async =>
+      (await connection.call<Map<String, Object?>?>(
+        (token) => _api.call(method, _server, route, token: token, body: body),
+        // A proof of the password is a one-time login state: a 401 for it is a wrong password, never a token to renew and
+        // ask again. [once] is for a write whose 401 doesn't say that it wasn't made
+        replay: !once && !kmCarriesLoginState(body),
+      ))!;
+
+  /// Ends a write of the account's password or Secret Key that failed with [error]: returns where the write is seen to
+  /// have been made all the same, else throws what [_writeError] says. "The account moved on" (409) may be the answer to
+  /// the request's own first sending, so the keys are read before anything is taken to be void: [made] says whether they
+  /// are what was sent.
+  Future<void> _settleWrite(Object error, bool Function(KmAccountMaterial keys) made) async {
+    if (error is KmError && error.status == 409) {
+      final KmAccountMaterial keys;
+      try {
+        keys = KmAccountMaterial.fromJson(await _call('GET', '/account/keys'));
+      } on Object catch (e) {
+        throw KmAccountError(KmAccountIssue.unconfirmed, detail: 'the keys could not be read: $e');
+      }
+      if (made(keys)) return;
+    }
+    throw _writeError(error);
+  }
+
+  /// Whether [held], as the server answers it, is what was [sent].
+  static bool _holds(Uint8List? held, Uint8List sent) => held != null && constantTimeEquals(held, sent);
+
+  /// What a write of the account's password or Secret Key that failed with [error] throws: [KmAccountIssue.unconfirmed]
+  /// unless the server refused it, and then the refusal as a screen names it.
+  Object _writeError(Object error) {
+    if (error is! KmError || !kmNothingWritten(error)) {
+      return KmAccountError(KmAccountIssue.unconfirmed, detail: 'the change may have been made: $error');
+    }
+    return _proofError(error) ?? _wrongPassword(error) ?? error;
+  }
 
   /// The profile.
   Future<KmProfile> profile() async {
@@ -282,11 +349,19 @@ class KmAccountChanges {
 
   /// The last two messages of a fresh OPAQUE login for [profile]'s account, as `{loginState, finalization}` ([KmPasswordProof.body]),
   /// with the Secret Key version they were made with.
-  Future<KmPasswordProof> proveCurrent(KmProfile profile, String password, {KmHeldSecretKey secretKey = const KmHeldSecretKey()}) async {
+  ///
+  /// [withKeys] is lent the keys the proof made, the password key, the Secret Key it used and the export key, for a wrap of
+  /// a new root key under the same password (a rotation). They are wiped once it returns.
+  Future<KmPasswordProof> proveCurrent(
+    KmProfile profile,
+    String password, {
+    KmHeldSecretKey secretKey = const KmHeldSecretKey(),
+    Future<void> Function(Uint8List passwordKey, Uint8List? secretKey, Uint8List exportKey, int secretKeyVersion)? withKeys,
+  }) async {
     final protocol = await _checkedProtocol(profile);
-    final minSecretKey = await _minSecretKeyVersion(profile);
     // An account the profile or a pin says has a Secret Key needs it held here before anything is asked of the server
-    secretKey.bytesFor(minSecretKey);
+    final version = secretKey.version;
+    if (version < await _minSecretKeyVersion(profile)) throw const KmAccountError(KmAccountIssue.secretKeyRequired);
     final auth = KmAuthApi(_api, clock: clock);
     final prelogin = await auth.prelogin(_server, profile.email);
     // Said before Argon2id runs: a server that answers with another protocol than the account's is not the one it was made on
@@ -296,32 +371,30 @@ class KmAccountChanges {
         detail: 'prelogin says authProtocolVersion ${prelogin.authProtocolVersion}, the profile $protocol',
       );
     }
-    // A lower Secret Key version than the profile or a pin says would make the proof without the key: nothing derived from the
-    // password goes to a server that asks for that
-    if (prelogin.secretKeyVersion < minSecretKey) {
-      throw KmAccountError(
-        KmAccountIssue.downgrade,
-        detail: 'prelogin says secretKeyVersion ${prelogin.secretKeyVersion}, expected at least $minSecretKey',
-      );
-    }
     final serverKey = protocol == 2 ? await _verifiedServerKey(prelogin) : null;
     final settings = prelogin.settings;
     final salt = prelogin.salt;
     if (settings == null || salt == null) throw const KmAccountError(KmAccountIssue.wrongPassword);
     checkArgon2Bounds(settings, salt);
-    final sk = secretKey.bytesFor(prelogin.secretKeyVersion);
+    final sk = secretKey.bytesFor(version);
     final masterKey = await deriveMasterKey(password, salt, settings: settings, runner: argon2);
     Uint8List? authSecret;
     try {
-      authSecret = switch (prelogin.secretKeyVersion) {
+      authSecret = switch (version) {
         1 => derive2skdAuthSecret(passwordKey: masterKey, secretKey: sk!, salt: salt),
         2 => derive2skdAuthSecretV3(passwordKey: masterKey, secretKey: sk!, salt: salt),
         _ => masterKey,
       };
       if (serverKey != null) {
-        final body = await _proveOpaque2(auth, profile, authSecret, serverKey);
-        await _remember(profile, prelogin.secretKeyVersion, protocol);
-        return (body: body, secretKeyVersion: prelogin.secretKeyVersion);
+        final body = await _proveOpaque2(
+          auth,
+          profile,
+          authSecret,
+          serverKey,
+          withExportKey: withKeys == null ? null : (exportKey) => withKeys(masterKey, sk, exportKey, version),
+        );
+        await _remember(profile, version, protocol);
+        return (body: body, secretKeyVersion: version);
       }
       final started = opaque.start(authSecret);
       try {
@@ -333,12 +406,13 @@ class KmAccountChanges {
           if (e.failure == OpaqueFailure.authentication) throw const KmAccountError(KmAccountIssue.wrongPassword);
           throw KmAccountError(KmAccountIssue.unsupported, detail: e.message);
         }
-        wipe(finished.exportKey);
-        await _remember(profile, prelogin.secretKeyVersion, protocol);
-        return (
-          body: {'loginState': first.loginState, 'finalization': b64urlEncode(finished.finalization)},
-          secretKeyVersion: prelogin.secretKeyVersion,
-        );
+        try {
+          await withKeys?.call(masterKey, sk, finished.exportKey, version);
+        } finally {
+          wipe(finished.exportKey);
+        }
+        await _remember(profile, version, protocol);
+        return (body: {'loginState': first.loginState, 'finalization': b64urlEncode(finished.finalization)}, secretKeyVersion: version);
       } finally {
         final state = started.state;
         if (state is OpaqueLoginState) state.dispose();
@@ -364,12 +438,17 @@ class KmAccountChanges {
     return protocol;
   }
 
-  Uint8List? _advertised;
-  var _configRead = false;
+  KmConfig? _configRead;
 
-  /// The `kx1` key and epoch [prelogin] names, once its `sig2` signature verifies under the server's identity key: the one
-  /// this phone pinned, else the one the config advertises. A missing or malformed key, a key the server changed, or a
-  /// signature that does not verify is a [KmAccountIssue.downgrade] error, before any password-derived value leaves.
+  Future<KmConfig> _config() async => _configRead ??= await _api.config(_server);
+
+  /// Whether the server lists [feature]: what a field a server must know to take is sent on.
+  Future<bool> _lists(String feature) async => (await _config()).features.contains(feature);
+
+  /// The `kx1` key and epoch [prelogin] names, once its `sig2` signature verifies under the server's identity key as this
+  /// phone pinned it, never the one the server offers now. A missing or malformed key, a key the server changed, or a
+  /// signature that does not verify is a [KmAccountIssue.downgrade] error, and no pinned key is
+  /// [KmAccountIssue.serverKeyUnknown], before any password-derived value leaves.
   Future<({int epoch, Uint8List kx1Public})> _verifiedServerKey(KmPrelogin prelogin) async {
     KmAccountError refuse(String why) => KmAccountError(KmAccountIssue.downgrade, detail: why);
     final key = prelogin.serverKx1Public;
@@ -377,17 +456,13 @@ class KmAccountChanges {
     if (key == null || signature == null || key.length != Kx1.publicKeyLength || signature.length != Sig2.signatureLength) {
       throw refuse('missing or malformed opaque2 server key in prelogin');
     }
-    if (!_configRead) {
-      _advertised = (await _api.config(_server)).opaque2IdentityKey;
-      _configRead = true;
+    // The key is the one this device already holds; the one the server names now is only compared with it
+    final identity = pinnedOpaque2ServerKey ?? await loadPinnedOpaque2ServerKey?.call(_server);
+    if (identity == null || identity.length != Sig2.publicKeyLength) {
+      throw const KmAccountError(KmAccountIssue.serverKeyUnknown);
     }
-    final advertised = _advertised;
-    final pinned = pinnedOpaque2ServerKey ?? await loadPinnedOpaque2ServerKey?.call(_server);
-    if (pinned != null && advertised != null && !constantTimeEquals(pinned, advertised)) {
-      throw refuse('opaque2 server identity key changed');
-    }
-    final identity = pinned ?? advertised;
-    if (identity == null || identity.length != Sig2.publicKeyLength) throw refuse('missing opaque2 server sig2 identity key');
+    final advertised = (await _config()).opaque2IdentityKey;
+    if (advertised != null && !constantTimeEquals(identity, advertised)) throw refuse('opaque2 server identity key changed');
     final ok = await verifyOpaque2ServerKey(
       epoch: prelogin.opaqueEpoch,
       serverKx1Public: key,
@@ -405,8 +480,9 @@ class KmAccountChanges {
     KmAuthApi auth,
     KmProfile profile,
     Uint8List authSecret,
-    ({int epoch, Uint8List kx1Public}) serverKey,
-  ) async {
+    ({int epoch, Uint8List kx1Public}) serverKey, {
+    Future<void> Function(Uint8List exportKey)? withExportKey,
+  }) async {
     final started = await opaque2.start(
       authSecret,
       credentialId: opaque2CredentialId(profile.email),
@@ -422,7 +498,11 @@ class KmAccountChanges {
         if (e.failure == OpaqueFailure.authentication) throw const KmAccountError(KmAccountIssue.wrongPassword);
         throw KmAccountError(KmAccountIssue.unsupported, detail: e.message);
       }
-      wipe(finished.exportKey);
+      try {
+        await withExportKey?.call(finished.exportKey);
+      } finally {
+        wipe(finished.exportKey);
+      }
       return {'loginState': first.loginState, 'finalization': b64urlEncode(finished.finalization)};
     } finally {
       _disposeState(started.state);
@@ -457,7 +537,9 @@ class KmAccountChanges {
   /// The record that replaces the account's password record: a master key from [password] and a fresh salt, OPAQUE
   /// registered again (under [email] when the address is changing), the registration's ticket, and the open root key
   /// wrapped under the new keys. Returns `{ticket, upload, kdf, wrappedRootKey}`, with `authProtocolVersion` 2 for an
-  /// `opaque2` account (the server keeps the protocol the account has, and says so when it is sent).
+  /// `opaque2` account (the server keeps the protocol the account has, and says so when it is sent). The Secret Key is
+  /// the account's own ([secretKey]), or [newSecretKey] to add one or replace it. With a `KL2-` key and a server that
+  /// lists `secret-key`, `sealedSecretKey` is the copy of it under the root key.
   Future<Map<String, Object?>> newCredential(
     KmProfile profile,
     KmAccount account,
@@ -465,6 +547,7 @@ class KmAccountChanges {
     String? email,
     KmHeldSecretKey secretKey = const KmHeldSecretKey(),
     int provedSecretKeyVersion = 0,
+    KmSecretKeyV2? newSecretKey,
   }) => _credential(
     '/account/credentials/start',
     profile,
@@ -473,6 +556,7 @@ class KmAccountChanges {
     email: email,
     secretKey: secretKey,
     provedSecretKeyVersion: provedSecretKeyVersion,
+    newSecretKey: newSecretKey,
   );
 
   /// [newCredential], with its registration started at [route].
@@ -484,22 +568,27 @@ class KmAccountChanges {
     String? email,
     required KmHeldSecretKey secretKey,
     int provedSecretKeyVersion = 0,
+    KmSecretKeyV2? newSecretKey,
   }) async {
     final protocol = await _checkedProtocol(profile);
     const settings = Argon2idSettings();
     // The new record keeps the Secret Key the password was just proved with, and no lower one than the phone pinned: a profile
     // that says less than either is a server taking the Secret Key off the account
     final pinned = await pins?.minSecretKeyVersion(_server, profile.email) ?? 0;
-    final version = [provedSecretKeyVersion, pinned, profile.secretKeyVersion].reduce((a, b) => a > b ? a : b);
-    if (profile.secretKeyVersion < version) {
+    final kept = [provedSecretKeyVersion, pinned, profile.secretKeyVersion].reduce((a, b) => a > b ? a : b);
+    // A new `KL2-` key takes nothing off the account, whatever the profile says
+    if (newSecretKey == null && profile.secretKeyVersion < kept) {
       throw KmAccountError(
         KmAccountIssue.downgrade,
         detail:
             'the profile says secretKeyVersion ${profile.secretKeyVersion}, the proof used $provedSecretKeyVersion and this phone saw $pinned',
       );
     }
+    final version = newSecretKey != null ? 2 : kept;
     final salt = randomBytes(Argon2idSettings.saltLength);
-    final sk = secretKey.bytesFor(version);
+    final sk = newSecretKey?.bytes ?? secretKey.bytesFor(version);
+    // The key the server keeps a sealed copy of, when it takes one
+    final copied = version == 2 && await _lists('secret-key') ? newSecretKey ?? secretKey.v2 : null;
     // Asked before Argon2id: a server whose key doesn't verify gets nothing derived from the password
     final serverKey = protocol == 2 ? await _activeServerKey() : null;
     final passwordKey = await deriveMasterKey(password, salt, settings: settings, runner: argon2);
@@ -576,6 +665,9 @@ class KmAccountChanges {
           rootKey: account.rootKey,
         ),
       };
+      final sealedSecretKey = copied == null
+          ? null
+          : await sealSecretKey(rootKey: account.rootKey, accountId: accountId, keyVersion: account.keyVersion, secretKey: copied);
       return {
         'ticket': ticket,
         'upload': b64urlEncode(second.upload),
@@ -587,6 +679,7 @@ class KmAccountChanges {
         },
         'wrappedRootKey': b64urlEncode(wrapped),
         if (version >= 1) 'secretKeyVersion': version,
+        if (sealedSecretKey != null) 'sealedSecretKey': b64urlEncode(sealedSecretKey),
         if (protocol == 2) 'authProtocolVersion': 2,
       };
     } finally {
@@ -601,20 +694,41 @@ class KmAccountChanges {
 
   /// Changes the master password. With [signOutOthers] every other device's session ends, and the answer carries this
   /// device's new tokens, which are kept before this returns (the old ones stopped working with the others). [proof] is
-  /// a fresh code of the second step, needed when the account has one on.
+  /// a fresh code of the second step, needed when the account has one on. A [next] other than [current] has to pass
+  /// [kmNewPasswordAllowed] with [strength].
+  ///
+  /// With [newSecretKey] an account with no `KL2-` key gets that one; with [next] the same as [current], that is all
+  /// that changes. An account that has one keeps it: another key comes only with a new vault key (a rotation), and here
+  /// it is [KmAccountIssue.otherSecretKey]. Keep the new key only once this returned. After
+  /// [KmAccountIssue.unconfirmed], the profile says whether it was taken (`secretKeyVersion` 2).
   Future<void> changePassword({
     required KmProfile profile,
     required KmAccount account,
     required String current,
     required String next,
+    required KmPasswordStrength strength,
     bool signOutOthers = true,
     String? proof,
     KmHeldSecretKey secretKey = const KmHeldSecretKey(),
+    KmSecretKeyV2? newSecretKey,
   }) async {
+    if (next != current) _checkNewPassword(profile, next, strength);
     _needsProof(profile, proof);
+    const hasOne = KmAccountError(KmAccountIssue.otherSecretKey, detail: 'the account has a Secret Key already');
+    // Said before anything is asked, by the profile and this phone's pin; the proof says it too, below
+    if (newSecretKey != null && await _minSecretKeyVersion(profile) >= 2) throw hasOne;
     final reauth = await proveCurrent(profile, current, secretKey: secretKey);
-    final credential = await newCredential(profile, account, next, secretKey: secretKey, provedSecretKeyVersion: reauth.secretKeyVersion);
+    if (newSecretKey != null && reauth.secretKeyVersion >= 2) throw hasOne;
+    final credential = await newCredential(
+      profile,
+      account,
+      next,
+      secretKey: secretKey,
+      provedSecretKeyVersion: reauth.secretKeyVersion,
+      newSecretKey: newSecretKey,
+    );
     final body = {...reauth.body, ...credential, 'signOutOthers': signOutOthers, 'proof': ?_proofOf(proof)};
+    await connection.renewIfDue();
     try {
       await connection.callReplacing<Map<String, Object?>?>(
         (token) => _api.call('PUT', _server, '/account/password', token: token, body: body),
@@ -623,11 +737,8 @@ class KmAccountChanges {
           _ => null,
         },
       );
-    } on KmError catch (e) {
-      if (e.problem == KmProblem.network && !e.handshakeFailed) {
-        throw const KmAccountError(KmAccountIssue.unconfirmed, detail: 'no answer to the password change');
-      }
-      throw _wrongPassword(e) ?? e;
+    } on Object catch (e) {
+      await _settleWrite(e, (keys) => _holds(keys.wrappedRootKey, b64urlDecode(credential['wrappedRootKey']! as String)));
     }
   }
 
@@ -637,16 +748,41 @@ class KmAccountChanges {
   /// signing key over this request, which the server takes only from a device that may sign in by its key. The two are
   /// never sent together. `KmTwoStepApi.proofWebauthnOptions` answers whether there is a passkey or security key to ask.
   /// An account with a second step on and neither is refused here as [KmAccountIssue.proofNeeded]: it adds a passkey with
-  /// that step first. [KmAccountIssue.unconfirmed] means no answer came and the password may have been set.
+  /// that step first. [KmAccountIssue.unconfirmed] means the password may have been set.
+  ///
+  /// The account gets a Secret Key with its password: [secretKey] is a new one the person was shown the sheet of, or
+  /// the one the account has already: the one [accountSecretKey] answers, else [heldSecretKey], the one this device
+  /// keeps (null when it keeps none). Another is [KmAccountIssue.otherSecretKey].
   Future<void> setFirstPassword({
     required KmProfile profile,
     required KmAccount account,
     required String password,
+    required KmPasswordStrength strength,
+    required KmSecretKeyV2 secretKey,
+    required KmSecretKeyV2? heldSecretKey,
     KmFreshProof? passkey,
-    KmHeldSecretKey secretKey = const KmHeldSecretKey(),
   }) async {
+    _checkNewPassword(profile, password, strength);
     if (profile.twoStep && passkey == null) throw const KmAccountError(KmAccountIssue.proofNeeded);
-    final credential = await _credential('/account/password/first/start', profile, account, password, secretKey: secretKey);
+    KmSecretKeyV2? existing;
+    try {
+      existing = await accountSecretKey(account);
+    } on KmAccountError catch (e) {
+      // A copy that doesn't open is replaced by this request's
+      if (e.issue != KmAccountIssue.secretKeyUnreadable) rethrow;
+    }
+    final has = existing ?? heldSecretKey;
+    final same = has == null || has == secretKey;
+    existing?.wipeKey();
+    if (!same) throw const KmAccountError(KmAccountIssue.otherSecretKey);
+    final credential = await _credential(
+      '/account/password/first/start',
+      profile,
+      account,
+      password,
+      secretKey: const KmHeldSecretKey(),
+      newSecretKey: secretKey,
+    );
     final Map<String, Object?> proved;
     if (passkey == null) {
       proved = {'keyProof': await _keyProof(account, credential)};
@@ -656,13 +792,107 @@ class KmAccountChanges {
       if (answer == null) throw const KmAccountError(KmAccountIssue.proofNeeded);
       proved = {'proof': answer};
     }
+    await connection.renewIfDue();
     try {
-      await _call('POST', '/account/password/first', body: {...credential, ...proved});
+      await _call('POST', '/account/password/first', body: {...credential, ...proved}, once: true);
+    } on Object catch (e) {
+      await _settleWrite(e, (keys) => _holds(keys.wrappedRootKey, b64urlDecode(credential['wrappedRootKey']! as String)));
+    }
+  }
+
+  // ─── The Secret Key's sealed copy ──────────────────────────────────────
+
+  /// The account's Secret Key from the server's sealed copy, or null when the server keeps none. A copy that doesn't
+  /// open with the account's root key is [KmAccountIssue.secretKeyUnreadable]. The caller wipes the key.
+  Future<KmSecretKeyV2?> accountSecretKey(KmAccount account) async {
+    final KmAccountMaterial material;
+    try {
+      material = KmAccountMaterial.fromJson(await _call('GET', '/account/keys'));
+    } on FormatException catch (e) {
+      throw KmError(KmProblem.server, message: e.message);
+    }
+    final sealed = material.sealedSecretKey;
+    if (sealed == null) return null;
+    try {
+      return await openSecretKey(
+        rootKey: account.rootKey,
+        accountId: uuidBytes(account.accountId),
+        keyVersion: account.keyVersion,
+        sealed: sealed,
+      );
+    } on CorruptedException {
+      throw const KmAccountError(KmAccountIssue.secretKeyUnreadable);
+    } on MalformedException catch (e) {
+      throw KmAccountError(KmAccountIssue.secretKeyUnreadable, detail: e.message);
+    }
+  }
+
+  /// What a change that takes a fresh proof wants from the account [profile] is of: [KmProofNeed.proof], or
+  /// [KmProofNeed.recentSignIn] for an account with nothing to prove.
+  Future<KmProofNeed> proofNeed(KmProfile profile) =>
+      KmTwoStepApi(connection).proofNeed(hasPassword: profile.hasPassword, twoStep: profile.twoStep);
+
+  /// Turns sign-in requests from new devices on or off. Turning on takes a fresh [proof] ([proofNeed]); turning off
+  /// takes none. [KmAccountIssue.unsupported] on a server without the setting.
+  Future<void> setAllowDeviceRequests(bool allow, {KmFreshProof? proof}) async {
+    if (!await _lists('approval-proof')) {
+      throw const KmAccountError(KmAccountIssue.unsupported, detail: 'the server has no such setting');
+    }
+    final wire = allow ? await kmProofWire(proof) : null;
+    try {
+      await connection.call(
+        (token) => _api.call('PATCH', _server, '/account/profile', token: token, body: {'allowDeviceRequests': allow, 'proof': ?wire}),
+        replay: !kmCarriesLoginState({'proof': ?wire}),
+      );
     } on KmError catch (e) {
-      if (e.problem == KmProblem.network && !e.handshakeFailed) {
-        throw const KmAccountError(KmAccountIssue.unconfirmed, detail: 'no answer to the first password');
-      }
-      rethrow;
+      throw _proofError(e) ?? e;
+    }
+  }
+
+  KmAccountError? _proofError(KmError e) => switch (e.slug) {
+    'proof-required' => const KmAccountError(KmAccountIssue.proofNeeded),
+    'proof-refused' => const KmAccountError(KmAccountIssue.proofRefused),
+    'sign-in-again' => const KmAccountError(KmAccountIssue.signInAgain),
+    _ => null,
+  };
+
+  /// Gives the server the sealed copy of [secretKey] (`PUT /account/secret-key`): how an account with no password gets a
+  /// Secret Key, and how one with a password gets a missing copy. A copy of another key is never replaced here
+  /// ([KmAccountIssue.otherSecretKey]); the same key is left as it is. A copy that doesn't open is replaced, with a
+  /// [proof], on an account with no password. On one with a password the server takes that proof only with a change of
+  /// password: [changePassword] to the same password repairs the copy. [KmAccountIssue.unsupported] on a server that
+  /// keeps no copies.
+  Future<void> saveSecretKeyCopy(KmAccount account, KmSecretKeyV2 secretKey, {KmFreshProof? proof}) async {
+    if (!await _lists('secret-key')) {
+      throw const KmAccountError(KmAccountIssue.unsupported, detail: 'the server keeps no Secret Key copy');
+    }
+    KmSecretKeyV2? existing;
+    try {
+      existing = await accountSecretKey(account);
+    } on KmAccountError catch (e) {
+      if (e.issue != KmAccountIssue.secretKeyUnreadable) rethrow;
+    }
+    if (existing != null) {
+      final same = existing == secretKey;
+      existing.wipeKey();
+      if (!same) throw const KmAccountError(KmAccountIssue.otherSecretKey);
+      return;
+    }
+    final sealed = await sealSecretKey(
+      rootKey: account.rootKey,
+      accountId: uuidBytes(account.accountId),
+      keyVersion: account.keyVersion,
+      secretKey: secretKey,
+    );
+    final wire = await kmProofWire(proof);
+    await connection.renewIfDue();
+    try {
+      await connection.call(
+        (token) => KmAuthApi(_api, clock: clock).setSecretKeyCopy(_server, token, sealed, account.keyVersion, proof: wire),
+        replay: false,
+      );
+    } on Object catch (e) {
+      await _settleWrite(e, (keys) => _holds(keys.sealedSecretKey, sealed));
     }
   }
 
@@ -716,12 +946,17 @@ class KmAccountChanges {
       secretKey: secretKey,
       provedSecretKeyVersion: reauth.secretKeyVersion,
     );
+    await connection.renewIfDue();
     final Map<String, Object?> answer;
     try {
       answer = await _call('POST', '/account/email', body: {...reauth.body, ...credential, 'email': email, 'proof': ?_proofOf(proof)});
     } on KmError catch (e) {
-      throw _wrongPassword(e) ?? e;
+      // Unless the server refused it, the change may be waiting all the same. The link of an earlier one may still be
+      // opened then, so its address stays held
+      if (!kmNothingWritten(e)) await _holdAddress(profile, email, reauth.secretKeyVersion, replaces: false);
+      throw _proofError(e) ?? _wrongPassword(e) ?? e;
     }
+    await _holdAddress(profile, email, reauth.secretKeyVersion);
     return KmEmailChange(
       pendingEmail: asString(answer['pendingEmail'], email),
       expiresAt: DateTime.tryParse(asString(answer['expiresAt'])),
@@ -730,7 +965,25 @@ class KmAccountChanges {
 
   /// Takes back the address change that waits for its link.
   Future<void> cancelEmailChange() async {
+    String? waiting;
+    if (pins != null) {
+      try {
+        waiting = (await profile()).pendingEmail;
+      } on KmError {
+        // The change is taken back all the same; its address stays held
+      }
+    }
     await _call('DELETE', '/account/email');
+    if (waiting != null) await pins?.dropAddressChangePins(_server, waiting);
+  }
+
+  /// Holds the new address [email] to what the proof used, from the time the change is asked for: the link may be opened
+  /// on another device. Where the server [replaces] a change of [profile]'s that waited for another address with this one,
+  /// that address is let go.
+  Future<void> _holdAddress(KmProfile profile, String email, int secretKeyVersion, {bool replaces = true}) async {
+    final before = replaces ? profile.pendingEmail : null;
+    if (before != null && before.trim().toLowerCase() != email) await pins?.dropAddressChangePins(_server, before);
+    await pins?.pinAddressChange(_server, email, secretKeyVersion: secretKeyVersion, authProtocolVersion: _protocolOf(profile));
   }
 
   /// Opens the link of an address change (`POST /account/email/confirm`); no session is needed, so any device does it.
@@ -753,7 +1006,14 @@ class KmAccountChanges {
     try {
       await _call('DELETE', '/account', body: {...reauth.body, 'proof': ?_proofOf(proof)});
     } on KmError catch (e) {
-      throw _wrongPassword(e) ?? e;
+      throw _proofError(e) ?? _wrongPassword(e) ?? e;
+    }
+  }
+
+  void _checkNewPassword(KmProfile profile, String password, KmPasswordStrength strength) {
+    final inputs = [profile.email, profile.name ?? '', _server.host];
+    if (!kmNewPasswordAllowed(password, strength: strength, userInputs: inputs)) {
+      throw const KmAccountError(KmAccountIssue.weakPassword);
     }
   }
 

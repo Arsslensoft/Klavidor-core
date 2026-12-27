@@ -91,6 +91,16 @@ void main() {
     expect(overview.grantors.single.grant.daysLeft(DateTime.utc(2026, 12, 6)), isNull);
   });
 
+  test('the address of another server\'s account is given as unknown, empty or made up', () {
+    for (final address in ['', '0a1b@shared-space-copy.invalid']) {
+      final view = KmEmergencyView.fromJson({
+        'grant': {..._grant('accepted'), 'granteeEmail': address},
+        'grantorEmail': address,
+      });
+      expect((view.grant.granteeEmail, view.grantorEmail), ('', null));
+    }
+  });
+
   test('an ended wait awaits a warning only when the server says the owner was not told', () {
     KmEmergencyGrant running(Object? told) =>
         KmEmergencyGrant.fromJson({..._grant('recovery-initiated', dueAt: '2026-12-08T08:00:00Z'), 'ownerTold': ?told});
@@ -140,7 +150,7 @@ void main() {
     expect(check.fingerprint, contact.bundle.fingerprintDigits);
     expect(check.email, 'friend@example.com');
 
-    await access.confirm(_grantId, check.fingerprint);
+    await access.confirm(_grantId, check);
 
     final post = seen.lastWhere((s) => s.method == 'POST');
     expect(post.path, '/emergency/grants/$_grantId/confirm');
@@ -155,12 +165,13 @@ void main() {
     expect(opened, hasLength(64), reason: 'a root key is in the box');
   });
 
-  test('a fingerprint that is no longer the contact\'s seals nothing', () async {
+  test('keys that changed since they were compared seal nothing', () async {
+    final compared = await grantor([], contactKeys: keysOf(contact)).contact(_grantId);
+    final renewed = await KmTestAccount.create(_contactId);
     final seen = <Seen>[];
-    final access = grantor(seen, contactKeys: keysOf(contact));
 
     await expectLater(
-      access.confirm(_grantId, stranger.bundle.fingerprintDigits),
+      grantor(seen, contactKeys: keysOf(renewed)).confirm(_grantId, compared),
       throwsA(isA<KmEmergencyError>().having((e) => e.issue, 'issue', KmEmergencyIssue.changed)),
     );
     expect(seen.where((s) => s.method == 'POST'), isEmpty);

@@ -38,6 +38,9 @@ abstract final class KeyLabel {
 
   /// Reserved for the signed manifest's MAC-less parts.
   static const manifest = 'kemlock/v1/manifest';
+
+  /// Seals the copy of the account's Secret Key the server keeps for the person's other devices.
+  static const secretKey = 'kemlock/v1/secret-key';
 }
 
 const rootKeyLength = 64;

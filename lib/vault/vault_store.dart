@@ -116,6 +116,14 @@ const keyKeyRotation = 'backmycodes_key_rotation';
 /// read it, and delete it with the vault.
 const keyKeyInfo = 'backmycodes_key_info';
 
+/// "Look at this vault's key info again": left beside key info that is there
+/// already when an old biometric entry goes while the vault is shut, as that
+/// info can't be read or changed without the private key. The next unlock
+/// writes what it stands for into the key info and removes it
+/// ([VaultStore._takeUpExposure]). Its value holds nothing. Older versions
+/// never read it, and delete it with the vault.
+const keyKeyCheck = 'backmycodes_key_check';
+
 /// scrypt parameters of every vault, export and sync file (about a quarter of a second on a phone).
 const scryptN = 131072;
 const scryptR = 8;
@@ -435,20 +443,17 @@ enum BiometricOutcome {
   /// The hardware entry opened the vault.
   opened,
 
-  /// The old entry opened the vault, and a hardware entry was written beside
-  /// it: the vault's seal key had been in the app's storage until now.
-  moved,
-
-  /// The hardware entry failed for a reason of its own, and the old entry
-  /// opened the vault after `local_auth`'s prompt.
-  fellBack,
+  /// The vault had only the entry of an earlier version, which keeps the
+  /// private key beside the key that opens it: it was deleted unopened, and
+  /// the master password is needed once.
+  passwordNeeded,
 
   /// Biometrics changed or the passcode went: both entries and the key were
   /// deleted, and the password is needed.
   invalidated,
 
-  /// The phone has no biometrics the key can be bound to, so the old entry,
-  /// which can't move, was deleted.
+  /// The phone has no biometrics the key can be bound to, so the old entry
+  /// was deleted and the password is needed.
   unsupported,
 
   /// The prompt was cancelled; nothing changed.
@@ -999,6 +1004,8 @@ class VaultStore {
         committed.remove('recovery');
       }
       _writeConfig(committed, vault);
+      // A mark left was about the key pair that is gone now
+      _store.removeItem(_vaults.vaultKey(keyKeyCheck, vault));
       // A save that waited, given the old session, seals to the new pair
       _successors[b64(session.publicKey)] = (publicKey: next.publicKey, authKey: sealAuthKey(next.secretKey));
       // 7 and 8
@@ -1015,22 +1022,17 @@ class VaultStore {
   /// replacement of its key pair cut short, then learns what it can about a
   /// key pair made before this version kept track.
   ///
-  /// An unlock that needed no biometric entry (the password, a security
-  /// key, the Recovery Kit) also deletes the old entry, which keeps the
-  /// private key beside the key that opens it: it would otherwise stay in
-  /// storage, and in every phone backup, until biometrics had opened the
-  /// vault twice, and for good in a vault that is hidden or always opened
-  /// with its password. With [byBiometrics] it stays, for the biometric
-  /// unlock's own steps to move and delete.
+  /// An unlock also deletes an old biometric entry, which keeps the private
+  /// key beside the key that opens it, should one be there still.
   ///
   /// Given the [wrapKey] that opened the config's wrap, as an unlock by
   /// password or security key has it, a vault from before authenticated
   /// values then moves over.
-  Future<void> _afterUnlock(String vault, VaultSession session, {Uint8List? wrapKey, bool byBiometrics = false}) async {
+  Future<void> _afterUnlock(String vault, VaultSession session, {Uint8List? wrapKey}) async {
     try {
       await _resumeReplacement(vault, session);
       await _classifyKey(vault, session);
-      if (!byBiometrics) await _dropOldEntry(vault, session);
+      await _dropOldEntry(vault, session);
       if (wrapKey != null) await _moveOver(vault, session, wrapKey);
     } on StorageWriteError {
       // A storage that takes nothing doesn't keep the vault shut: its items can still be read, exported and removed,
@@ -1160,6 +1162,7 @@ class VaultStore {
   /// Key info that says the key is fine without being authenticated, in a
   /// vault whose values are, is no key info: the vault is classified again.
   Future<void> _classifyKey(String vault, VaultSession session) async {
+    await _takeUpExposure(vault, session);
     if (_store.getItem(_vaults.vaultKey(keyKeyInfo, vault)) != null) {
       final held = await _openKeyInfo(vault, session);
       // Left alone unless it reads and can't be believed: one that doesn't read was left alone before
@@ -1318,8 +1321,12 @@ class VaultStore {
     final vault = _vaults.active;
     final raw = _store.getItem(_vaults.vaultKey(keyKeyInfo, vault));
     if (raw == null || raw.isEmpty) return null;
-    final held = await _openKeyInfo(vault, session);
+    var held = await _openKeyInfo(vault, session);
     if (held == null) throw const AesGcmAuthError();
+    if (_store.getItem(_vaults.vaultKey(keyKeyCheck, vault)) != null) {
+      await _takeUpExposure(vault, session);
+      held = await _openKeyInfo(vault, session) ?? held;
+    }
     return _believed(held, session);
   }
 
@@ -1670,7 +1677,7 @@ class VaultStore {
   // hardware ([UnlockKeys]), given out only after the system's biometric
   // prompt, and the entry in storage keeps the sealed private key. Entries
   // the Capacitor plugin and earlier versions wrote keep the seal key beside
-  // it; they keep opening until they move over.
+  // it: they are never opened, only deleted.
 
   Map<String, Object?>? _readEntry(String base, String vault) {
     final raw = _store.getItem(_vaults.vaultKey(base, vault));
@@ -1678,12 +1685,42 @@ class VaultStore {
   }
 
   /// True when biometric unlock is set up for the active vault, in either
-  /// entry. Never for a vault that needs a security key: an entry holds the
-  /// private key, and would open the vault without the key (openspec:
-  /// add-security-key-unlock, decision 11).
+  /// entry, an old one only until [dropOldBiometricEntries]. Never for a vault
+  /// that needs a security key: an entry holds the private key, and would open
+  /// the vault without the key (openspec: add-security-key-unlock, decision 11).
   bool hasBiometricUnlock() =>
       !unlockMode().needsKey &&
       (_store.getItem(_vaults.vaultKey(keyHardwareBio)) != null || _store.getItem(_vaults.vaultKey(keyNativeBio)) != null);
+
+  /// Deletes every vault's biometric entry of an earlier version, unopened:
+  /// it keeps the private key beside the key that opens it, so it mustn't
+  /// stay in storage or go into another backup. For the app's start. The
+  /// vaults returned had no other entry: they open with their master
+  /// password, after which biometric unlock is offered again. An entry stays
+  /// for a later try only when storage won't take what is to be said of it.
+  Future<Set<String>> dropOldBiometricEntries() async {
+    final needPassword = <String>{};
+    for (final vault in _vaults.allVaultIds()) {
+      final key = _vaults.vaultKey(keyNativeBio, vault);
+      if (_store.getItem(key) == null) continue;
+      var marked = true;
+      try {
+        final config = _readConfig(vault);
+        if (config != null) marked = await _markedExposedShut(vault, unb64(config['publicKey']! as String));
+      } catch (_) {
+        // A damaged config: its entry goes all the same, and so do the other vaults'
+      }
+      if (marked) _store.removeItem(key);
+      var needsKey = false;
+      try {
+        needsKey = unlockMode(vault).needsKey;
+      } catch (_) {
+        // Said to open with the password, then
+      }
+      if (_store.getItem(_vaults.vaultKey(keyHardwareBio, vault)) == null && !needsKey) needPassword.add(vault);
+    }
+    return needPassword;
+  }
 
   /// Turns biometric unlock on for the active vault: a fresh seal key goes
   /// into the hardware, which shows the prompt with [reason], and the entry
@@ -1713,17 +1750,16 @@ class VaultStore {
   /// Opens the active vault by biometrics, with one prompt showing [reason],
   /// as decision 5 of the change has it:
   ///
-  /// - the hardware entry alone: it opens the vault;
-  /// - the old entry alone: it moves over ([_moveOldEntry]);
-  /// - both: the hardware entry opens the vault and the old one is deleted;
-  ///   if the hardware entry fails for a reason of its own (the Keystore, or
-  ///   a key that doesn't open it), the old one opens the vault after
-  ///   [fallback]'s prompt ([_fallBack]); a failed prompt, such as a lockout
-  ///   or a timeout, is thrown as it is, never fallen back from;
-  /// - biometrics changed: both entries and the key go, and nothing opens;
+  /// - the hardware entry opens the vault; a failure of it is thrown as it is;
+  /// - an entry of an earlier version is never opened: alone, it is deleted and
+  ///   the master password opens the vault once
+  ///   ([BiometricOutcome.passwordNeeded]); beside the hardware entry, it is
+  ///   deleted once that one has opened the vault;
+  /// - biometrics changed: the entry and the key go, and nothing opens;
   /// - the prompt cancelled: nothing changes.
   ///
-  /// On a phone with no biometrics the key can use, an old entry is deleted.
+  /// [fallback], the prompt that only says yes or no, opens nothing: an entry
+  /// is opened by the hardware's key or not at all.
   /// Throws [VaultMissingError] when the vault has no entry, and an
   /// [UnlockKeyError] the lock screen shows, such as a lockout.
   Future<BiometricUnlock> unlockWithBiometrics(String reason, Biometrics fallback) async {
@@ -1734,26 +1770,23 @@ class VaultStore {
       await _forgetBiometrics(vault, keyMayStay: true);
       throw const VaultMissingError('No biometric unlock registered.');
     }
-    final unlock = await _unlockWithBiometrics(vault, reason, fallback);
-    if (unlock.session case final session?) await _afterUnlock(vault, session, byBiometrics: true);
+    final unlock = await _unlockWithBiometrics(vault, reason);
+    if (unlock.session case final session?) await _afterUnlock(vault, session);
     return unlock;
   }
 
-  Future<BiometricUnlock> _unlockWithBiometrics(String vault, String reason, Biometrics fallback) async {
+  Future<BiometricUnlock> _unlockWithBiometrics(String vault, String reason) async {
     final config = _readConfig(vault);
     if (config == null) throw const VaultMissingError();
     final publicKey = unb64(config['publicKey']! as String);
     final hardware = _readEntry(keyHardwareBio, vault);
-    var old = _readEntry(keyNativeBio, vault);
-    if (hardware == null && old == null) throw const VaultMissingError('No biometric unlock registered.');
-    // An old entry can't move to a phone without strong biometrics, and mustn't stay in storage
-    if (old != null && !await _unlockKeys.status()) {
-      await _markExposed(vault, publicKey);
-      _store.removeItem(_vaults.vaultKey(keyNativeBio, vault));
-      old = null;
-      if (hardware == null) return (session: null, outcome: BiometricOutcome.unsupported);
+    if (hardware == null && _readEntry(keyNativeBio, vault) == null) throw const VaultMissingError('No biometric unlock registered.');
+    if (hardware == null) {
+      if (await _markedExposedShut(vault, publicKey)) _store.removeItem(_vaults.vaultKey(keyNativeBio, vault));
+      final outcome = await _unlockKeys.status() ? BiometricOutcome.passwordNeeded : BiometricOutcome.unsupported;
+      return (session: null, outcome: outcome);
     }
-    if (hardware == null) return _moveOldEntry(vault, old!, publicKey, reason);
+    // An old entry beside this one goes once the vault is open, with the key info saying why
     try {
       final sealKey = await _unlockKeys.open(vault, hardware['wrap'] as String? ?? '', reason);
       final Uint8List secretKey;
@@ -1762,85 +1795,39 @@ class VaultStore {
       } on AesGcmAuthError {
         throw const UnlockKeyFailed('The key the phone gave back doesn’t open the entry.');
       }
-      // The hardware entry has opened the vault once: the old one has done its part
-      if (old != null) {
-        await _markExposed(vault, publicKey, secretKey: secretKey);
-        _store.removeItem(_vaults.vaultKey(keyNativeBio, vault));
-      }
       return (session: _sessionThrough(hardware['nonce'], config, secretKey), outcome: BiometricOutcome.opened);
     } on UnlockKeyCancelled {
       return (session: null, outcome: BiometricOutcome.cancelled);
     } on UnlockKeyInvalidated {
-      // Never the old entry instead: that would undo what invalidation is for
       await _forgetBiometrics(vault);
       return (session: null, outcome: BiometricOutcome.invalidated);
-    } on UnlockKeyFailed {
-      // Only the Keystore, the Keychain or the entry failing: a failed prompt (UnlockKeyPromptFailed) goes up
-      // as it is, since the fallback's weaker prompt would get round a lockout
-      if (old == null) rethrow;
-      return _fallBack(vault, old, publicKey, reason, fallback);
     }
-  }
-
-  /// The private key an old entry seals under the seal key beside it.
-  Future<Uint8List> _openOldEntry(Map<String, Object?> entry) =>
-      aesGcmDecrypt(unb64(entry['sealKey']! as String), unb64(entry['nativeSkNonce']! as String), unb64(entry['nativeSkEnc']! as String));
-
-  /// Moves [vault]'s old entry into the hardware: a fresh seal key goes in,
-  /// which shows the one prompt this unlock has, in place of the prompt the
-  /// old entry was opened behind; the old entry opens the vault; and the new
-  /// entry is written beside it. The old entry stays until the new one has
-  /// opened the vault once, so a Keystore that encrypts and then can't
-  /// decrypt costs one fallback, not biometric unlock.
-  Future<BiometricUnlock> _moveOldEntry(String vault, Map<String, Object?> old, Uint8List publicKey, String reason) async {
-    final sealKey = randomBytes(32);
-    final String wrap;
-    try {
-      wrap = await _unlockKeys.seal(vault, sealKey, reason);
-    } on UnlockKeyCancelled {
-      return (session: null, outcome: BiometricOutcome.cancelled);
-    }
-    final Uint8List secretKey;
-    try {
-      secretKey = await _openOldEntry(old);
-    } catch (_) {
-      await _unlockKeys.delete(vault);
-      rethrow;
-    }
-    await _writeSealed(vault, sealKey, wrap, secretKey);
-    await _markExposed(vault, publicKey, secretKey: secretKey);
-    return (session: _sessionThrough(old['nativeSkNonce'], _readConfig(vault), secretKey), outcome: BiometricOutcome.moved);
-  }
-
-  /// The hardware entry failed for a reason of its own: the old entry opens
-  /// the vault after [fallback]'s prompt, and the hardware entry and its key
-  /// are deleted, so the next unlock moves the old entry over again.
-  Future<BiometricUnlock> _fallBack(String vault, Map<String, Object?> old, Uint8List publicKey, String reason, Biometrics fallback) async {
-    if (!await fallback.authenticate(reason)) return (session: null, outcome: BiometricOutcome.cancelled);
-    final secretKey = await _openOldEntry(old);
-    _store.removeItem(_vaults.vaultKey(keyHardwareBio, vault));
-    await _unlockKeys.delete(vault);
-    return (session: _sessionThrough(old['nativeSkNonce'], _readConfig(vault), secretKey), outcome: BiometricOutcome.fellBack);
   }
 
   /// [vault]'s old biometric entry kept the private key beside its seal
   /// key, so phone backups made while it was there hold the key pair: the
   /// key info says so before the entry moves or goes (openspec:
   /// replace-vault-key-pair, decision 8). With the private key at hand the
-  /// rest of the key info is kept. Without it, key info that is there
-  /// already stays as it is: a vault can have both only once it was
-  /// classified with the old entry there, and so exposed, and the person
-  /// may have been asked since.
+  /// rest of the key info is kept, and whether the person was asked about an
+  /// exposure it knew of already.
   ///
-  /// Without the private key the record is sealed with the public key
-  /// alone, which nothing can authenticate: [_readKeyInfo] says what such a
-  /// record is believed for.
+  /// Without it, key info that is there already can't be read, so it stays as
+  /// it is and [keyKeyCheck] is left for the next unlock. With none there, the
+  /// record is sealed with the public key alone, which nothing can
+  /// authenticate: [_readKeyInfo] says what such a record is believed for.
+  /// Either is on the phone before this returns, so the entry can then go;
+  /// a [StorageWriteError] says it isn't.
   Future<void> _markExposed(String vault, Uint8List publicKey, {Uint8List? secretKey}) async {
     if (secretKey == null) {
-      final key = _vaults.vaultKey(keyKeyInfo, vault);
-      if (_store.getItem(key) != null) return;
-      const info = KeyInfo(exposed: true, asked: false);
-      return _store.setItem(key, jsonEncode(await sealValue(utf8.encode(jsonEncode(info.toJson())), publicKey, storageKey: key)));
+      var key = _vaults.vaultKey(keyKeyInfo, vault);
+      if (_store.getItem(key) == null) {
+        const info = KeyInfo(exposed: true, asked: false);
+        _store.setItem(key, jsonEncode(await sealValue(utf8.encode(jsonEncode(info.toJson())), publicKey, storageKey: key)));
+      } else {
+        key = _vaults.vaultKey(keyKeyCheck, vault);
+        _store.setItem(key, '1');
+      }
+      return _keep(key);
     }
     final session = VaultSession.holding(secretKey, authenticated: _authenticated(_readConfig(vault)));
     final info = await _readKeyInfo(vault, session);
@@ -1848,19 +1835,70 @@ class VaultStore {
     await _writeKeyInfo(vault, session, KeyInfo(madeAt: info?.madeAt, exposed: true, asked: info?.asked ?? false));
   }
 
+  /// [_markExposed] for a vault that is shut: false when storage won't take
+  /// what it says, and the old entry is then to stay, for a later try.
+  Future<bool> _markedExposedShut(String vault, Uint8List publicKey) async {
+    try {
+      await _markExposed(vault, publicKey);
+      return true;
+    } on StorageWriteError {
+      return false;
+    }
+  }
+
+  /// Writes what [keyKeyCheck] stands for into [vault]'s key info, now that
+  /// [session]'s private key is at hand, and removes it once that is kept.
+  Future<void> _takeUpExposure(String vault, VaultSession session) async {
+    final mark = _vaults.vaultKey(keyKeyCheck, vault);
+    if (_store.getItem(mark) == null) return;
+    await _markExposed(vault, session.publicKey, secretKey: session.secretKey);
+    try {
+      await _keep(_vaults.vaultKey(keyKeyInfo, vault));
+    } on StorageWriteError {
+      // The mark stays for the next time; what is in memory says exposed already
+      return;
+    }
+    // A lock meanwhile overwrote the key the info was sealed with
+    if (!session.wiped) _store.removeItem(mark);
+  }
+
+  /// Resolves once what was saved under [key] is on the phone, and throws a
+  /// [StorageWriteError] when it isn't; another key's failed write doesn't count.
+  Future<void> _keep(String key) async {
+    try {
+      await _store.flush();
+    } on StorageWriteError catch (error) {
+      if (error.keys.contains(key)) rethrow;
+    }
+  }
+
   /// Turns biometric unlock off for the active vault: both entries go at
-  /// once, and the hardware key after them.
-  Future<void> removeBiometricUnlock() => _forgetBiometrics(_vaults.active);
+  /// once, and the hardware key after them. An entry of an earlier version
+  /// stays while storage won't take what is to be said of it first: then a
+  /// [StorageWriteError], for the person to be told, and turning it off again
+  /// tries once more.
+  Future<void> removeBiometricUnlock() async {
+    final vault = _vaults.active;
+    final old = _vaults.vaultKey(keyNativeBio, vault);
+    try {
+      await _forgetBiometrics(vault);
+    } on Exception {
+      // The entry that stays is the thing to say: turning it off again tries the hardware key too
+      if (_store.getItem(old) == null) rethrow;
+    }
+    if (_store.getItem(old) != null) throw StorageWriteError([old], 'the old biometric entry is still there');
+  }
 
   /// With [keyMayStay], a hardware key that will not go is let be: the
   /// entries are gone before it, and it opens nothing without them.
   Future<void> _forgetBiometrics(String vault, {bool keyMayStay = false}) async {
     final config = _readConfig(vault);
+    var marked = true;
     if (config != null && _store.getItem(_vaults.vaultKey(keyNativeBio, vault)) != null) {
-      await _markExposed(vault, unb64(config['publicKey']! as String));
+      marked = await _markedExposedShut(vault, unb64(config['publicKey']! as String));
     }
     _store.removeItem(_vaults.vaultKey(keyHardwareBio, vault));
-    _store.removeItem(_vaults.vaultKey(keyNativeBio, vault));
+    if (marked) _store.removeItem(_vaults.vaultKey(keyNativeBio, vault));
     try {
       await _unlockKeys.delete(vault);
     } on Exception {

@@ -8,12 +8,16 @@ import 'dart:typed_data';
 
 import 'package:kemlock_core/crypto/account/encoding.dart';
 import 'package:kemlock_core/crypto/account/prf_wrap.dart';
+import 'package:kemlock_core/crypto/account/secret_key.dart';
+import 'package:kemlock_core/crypto/account/secret_key_copy.dart';
 import 'package:kemlock_core/crypto/aes_gcm.dart';
 import 'package:kemlock_core/crypto/bytes.dart';
 import 'package:kemlock_core/crypto/hkdf.dart';
 import 'package:kemlock_core/crypto/p256.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_fresh_proof.dart';
+import 'package:kemlock_core/features/sync/kemlock/km_marks.dart';
+import 'package:kemlock_core/features/sync/kemlock/km_signin.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_webauthn_create.dart';
 import 'package:test/test.dart';
 
@@ -70,8 +74,38 @@ class _Creator implements KmPasskeyCreator {
   }
 }
 
+/// What `/config` answers on a server that keeps version 2 passkey copies.
+const _config = {
+  'server': 'kemlock-server',
+  'serverId': '00000000-0000-4000-8000-000000000001',
+  'domain': 'km.example',
+  'version': '0.6.0',
+  'apiVersions': ['v1'],
+  'features': ['prf-wrap-2'],
+  'setup': 'complete',
+};
+
+final _secretKey = KmSecretKeyV2.fromBytes(List.generate(32, (i) => 90 + i));
+
 void main() {
   group('the page address', () {
+    test('carries signed options exactly as the server signed them', () {
+      final address = kmCreationAddress(
+        kmTestServer,
+        {
+          'challenge': 'Y2g',
+          'connector': {'options': 'c2lnbmVk', 'signature': 'c2ln'},
+        },
+        'state',
+        prf: true,
+        key: _key,
+      );
+      final fragment = Uri.splitQueryString(address.fragment);
+
+      expect(fragment['options'], 'c2lnbmVk');
+      expect(fragment['sig'], 'c2ln');
+    });
+
     test('carries the request in the fragment: options, state, the app callback and mode=create', () {
       final address = kmCreationAddress(
         kmTestServer,
@@ -282,6 +316,8 @@ void main() {
       final rawId = List.generate(16, (i) => i);
       final connection = testConnection((request, body) async {
         final route = request.url.path.replaceFirst('/kem/v1', '');
+        if (route == '/config') return jsonResponse(_config);
+        if (route == '/account/keys') return jsonResponse({'keyVersion': 1});
         if (route == '/account/passkeys/options') {
           return jsonResponse({
             'options': {
@@ -292,17 +328,43 @@ void main() {
         }
         return jsonResponse({'id': 'pk-1', 'name': 'Pixel', 'prf': true, 'createdAt': '2026-12-01T08:00:00Z'});
       }, seen);
-      final creator = _Creator((credential: _credential(), prfOutput: prf));
+      // As a browser writes it when a page does not take the PRF output out
+      final creator = _Creator((
+        credential: {
+          ..._credential(),
+          'clientExtensionResults': {
+            'prf': {
+              'enabled': true,
+              'results': {'first': b64urlEncode(prfCopy)},
+            },
+          },
+        },
+        prfOutput: prf,
+      ));
 
-      final row = await KmWebauthnEnrol(connection: connection, account: account, creator: creator).addPasskey('Pixel');
+      final marks = MemoryKmMarks();
+
+      final row = await KmWebauthnEnrol(
+        connection: connection,
+        account: account,
+        creator: creator,
+        secretKey: _secretKey,
+        marks: marks,
+      ).addPasskey('Pixel');
 
       expect(creator.asked.single.prf, isTrue);
       expect(row!.id, 'pk-1');
       expect(row.prf, isTrue);
+      expect(await marks.sawPrfWrap2(Uint8List.fromList(rawId)), isTrue);
       final body = seen.last.body! as Map<String, Object?>;
       final stored = body['prf']! as Map<String, Object?>;
       expect(stored['keyVersion'], account.keyVersion);
-      final opened = await unwrapRootWithPrf(
+      expect(stored['wrapVersion'], 2);
+      expect((body['credential']! as Map<String, Object?>)['clientExtensionResults'], {
+        'prf': {'enabled': true},
+      });
+      final opened = await unwrapRootWithPrfV2(
+        secretKey: _secretKey.bytes,
         prfOutput: prfCopy,
         credentialId: rawId,
         accountId: uuidBytes(account.accountId),
@@ -364,10 +426,64 @@ void main() {
       expect((seen.last.body! as Map<String, Object?>)['proof'], {'password': password});
     });
 
+    test('a passkey gets no copy of the root key with a Secret Key that is not the server\'s copy', () async {
+      final seen = <Seen>[];
+      final account = testAccount();
+      final sealed = await sealSecretKey(
+        rootKey: account.rootKey,
+        accountId: uuidBytes(account.accountId),
+        keyVersion: account.keyVersion,
+        secretKey: KmSecretKeyV2.generate(),
+      );
+      final connection = testConnection((request, body) async {
+        final route = request.url.path.replaceFirst('/kem/v1', '');
+        if (route == '/config') return jsonResponse(_config);
+        if (route == '/account/keys') return jsonResponse({'keyVersion': 1, 'sealedSecretKey': b64urlEncode(sealed)});
+        if (route == '/account/passkeys/options') {
+          return jsonResponse({
+            'options': {'challenge': 'Y2g'},
+          });
+        }
+        return jsonResponse({'id': 'pk-4', 'name': 'Phone', 'prf': false});
+      }, seen);
+      final creator = _Creator((credential: _credential(), prfOutput: null));
+      final enrol = KmWebauthnEnrol(connection: connection, account: account, creator: creator, secretKey: _secretKey);
+
+      await enrol.addPasskey('Phone', proof: const KmFreshProof.code('123456'));
+
+      expect(creator.asked.single.prf, isFalse);
+      expect(enrol.secretKeyNotice, KmSecretKeyNotice.copyDiffers);
+      expect((seen.last.body! as Map<String, Object?>).containsKey('prf'), isFalse);
+    });
+
+    test('a passkey of a vault opened before its key was replaced gets no copy, and says why', () async {
+      final seen = <Seen>[];
+      final connection = testConnection((request, body) async {
+        final route = request.url.path.replaceFirst('/kem/v1', '');
+        if (route == '/config') return jsonResponse(_config);
+        if (route == '/account/keys') return jsonResponse({'keyVersion': 2});
+        if (route == '/account/passkeys/options') {
+          return jsonResponse({
+            'options': {'challenge': 'Y2g'},
+          });
+        }
+        return jsonResponse({'id': 'pk-5', 'name': 'Phone', 'prf': false});
+      }, seen);
+      final creator = _Creator((credential: _credential(), prfOutput: null));
+      final enrol = KmWebauthnEnrol(connection: connection, account: testAccount(), creator: creator, secretKey: _secretKey);
+
+      await enrol.addPasskey('Phone', proof: const KmFreshProof.code('123456'));
+
+      expect(creator.asked.single.prf, isFalse);
+      expect(enrol.secretKeyNotice, KmSecretKeyNotice.otherKeyVersion);
+    });
+
     test('a passkey sends a key answer as its proof, after the PRF wrap', () async {
       final seen = <Seen>[];
       final connection = testConnection((request, body) async {
         final route = request.url.path.replaceFirst('/kem/v1', '');
+        if (route == '/config') return jsonResponse(_config);
+        if (route == '/account/keys') return jsonResponse({'keyVersion': 1});
         if (route == '/account/passkeys/options') {
           return jsonResponse({
             'options': {'challenge': 'Y2g'},
@@ -380,6 +496,7 @@ void main() {
         connection: connection,
         account: testAccount(),
         creator: _Creator((credential: _credential(), prfOutput: Uint8List.fromList(List.filled(32, 2)))),
+        secretKey: _secretKey,
       ).addPasskey('Phone', proof: const KmFreshProof.webauthn({'id': 'old-key'}));
 
       final body = seen.last.body! as Map<String, Object?>;

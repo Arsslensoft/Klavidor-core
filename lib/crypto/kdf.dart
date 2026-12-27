@@ -1,5 +1,5 @@
 // Key derivation off the UI isolate. scrypt at the vault's N=2^17 and
-// PBKDF2 at the QR export's 200,000 rounds each take a noticeable moment,
+// PBKDF2 at an older QR export's 200,000 rounds each take a noticeable moment,
 // so they run in a short-lived isolate (`runInBackground`) and the UI keeps
 // moving; noble runs them on the main thread in the TypeScript app.
 

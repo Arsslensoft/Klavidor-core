@@ -9,6 +9,7 @@ import 'package:kemlock_core/features/sync/kemlock/km_approvals.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_auth_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_device_key.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_dpop.dart';
+import 'package:kemlock_core/features/sync/kemlock/km_marks.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_signin.dart';
 import 'package:test/test.dart';
 
@@ -17,8 +18,14 @@ import 'fake_kemlock_server.dart';
 
 final _words = List.generate(7776, (i) => 'word$i');
 
+/// A device whose storage takes nothing any more.
+class _FullMarks extends MemoryKmMarks {
+  @override
+  Future<void> saveKeyMark(String accountId, KmKeyMark mark) async => throw StateError('storage is full');
+}
+
 /// A new device whose request an open device has approved.
-Future<({FakeKemlockAccountServer server, KmTestAccount account, KmApprovalCompare compare})> _approved() async {
+Future<({FakeKemlockAccountServer server, KmTestAccount account, KmApprovalCompare compare})> _approved({KmMarks? marks}) async {
   final account = await KmTestAccount.create('00000000-0000-4000-8000-000000000001');
   final server = FakeKemlockAccountServer(userId: account.userId)
     ..material = account.material()
@@ -30,6 +37,7 @@ Future<({FakeKemlockAccountServer server, KmTestAccount account, KmApprovalCompa
     opaque: FakeKmOpaque(),
     deviceKey: const {'protection': 'software'},
     argon2: cheapArgon2,
+    marks: marks,
   );
   final flow = KmApprovalFlow(signIn, words: _words, delay: (_) async {});
   await flow.start('me@example.com');
@@ -97,6 +105,14 @@ void main() {
 
     await compare.reject();
     await compare.reject();
+
+    expect(server.signedOut, hasLength(1));
+  });
+
+  test('a device that can’t remember the account’s keys hands out nothing and ends the session', () async {
+    final (:server, account: _, :compare) = await _approved(marks: _FullMarks());
+
+    await expectLater(compare.confirm(_typed(compare)), throwsStateError);
 
     expect(server.signedOut, hasLength(1));
   });

@@ -369,7 +369,7 @@ enum QrKind {
   /// otpauth:// links and Google Authenticator's transfer codes.
   links,
 
-  /// Klavidor's own transfer, encrypted with a password (`BMC1`).
+  /// Klavidor's own transfer, encrypted with a password (`BMC2`, or the older `BMC1`).
   transfer,
 
   /// Klavidor's own transfer, plain (`BMCP`).

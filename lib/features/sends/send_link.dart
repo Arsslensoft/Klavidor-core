@@ -1,7 +1,8 @@
 /// Sends links, from `docs/crypto.md` "Sends": `https://<host>/#/send/<access id>/<base64url(K)>`. The access id is
 /// the send id's 16 bytes in base64url, 22 characters, and the key is the 32-byte link key, 43 characters. The key
 /// is only ever in the fragment, which a browser never sends: it goes into no request, header or log, and
-/// [SendLink.toString] hides it.
+/// [SendLink.toString] hides it. The link of a Send whose password protects its contents ends in `/2`; the format is
+/// read from there and never taken from the server.
 ///
 /// Pure Dart, no Flutter.
 library;
@@ -13,21 +14,23 @@ import '../../crypto/account/send.dart';
 import '../sync/kemlock/km_api.dart';
 
 /// The link of the Send [sendId] with key [linkKey] on [server], the address the account signed in to, path
-/// included.
-String sendLink(Uri server, List<int> sendId, List<int> linkKey) {
+/// included, for a Send of [format].
+String sendLink(Uri server, List<int> sendId, List<int> linkKey, {int format = sendFormatPlain}) {
   requireLength(linkKey, sendLinkKeyLength, 'the link key');
-  return '$server/#/send/${sendAccessId(sendId)}/${b64urlEncode(linkKey)}';
+  final link = '$server/#/send/${sendAccessId(sendId)}/${b64urlEncode(linkKey)}';
+  return format == sendFormatPlain ? link : '$link/$format';
 }
 
 /// A Klavidor Send link: where to ask ([server], with its path), which Send, and the key that opens it.
 final class SendLink {
-  SendLink({required this.server, required List<int> sendId, required List<int> key})
+  SendLink({required this.server, required List<int> sendId, required List<int> key, this.format = sendFormatPlain, this.unknownPart})
     : sendId = Uint8List.fromList(requireLength(sendId, 16, 'a send id')),
       key = Uint8List.fromList(requireLength(key, sendLinkKeyLength, 'the link key'));
 
   /// Reads the first Send link in [text], which may be a whole URL or a longer text, such as a message pasted whole.
   /// Anything that isn't one gives null: an `http` address, a user-info part, a query, padded or standard-alphabet
-  /// base64, an access id that isn't 22 characters of 16 bytes, or a key that isn't 32 bytes.
+  /// base64, an access id that isn't 22 characters of 16 bytes, or a key that isn't 32 bytes. A link with a last
+  /// part this version doesn't know is read with that [unknownPart], and doesn't open.
   static SendLink? parse(String text) {
     for (final word in text.split(_space)) {
       final link = _parseWord(word);
@@ -45,6 +48,12 @@ final class SendLink {
   /// The link key `K`, 32 bytes. Wiped by [wipeKey].
   final Uint8List key;
 
+  /// The Send's format, as the link says it: [sendFormatPlain], or [sendFormatSealed].
+  final int format;
+
+  /// The link's last part when this version doesn't know it: a newer version made the link.
+  final String? unknownPart;
+
   /// The access id, 22 characters.
   String get accessId => sendAccessId(sendId);
 
@@ -55,14 +64,17 @@ final class SendLink {
   void wipeKey() => wipe(key);
 
   /// The link as text, as a Copy writes it: with the key. Never for a log.
-  String toLinkText() => sendLink(server, sendId, key);
+  String toLinkText() {
+    final text = sendLink(server, sendId, key, format: format);
+    return unknownPart == null ? text : '$text/$unknownPart';
+  }
 
   @override
   String toString() => 'SendLink($host, $accessId, key hidden)';
 }
 
 final _space = RegExp(r'\s+');
-final _fragment = RegExp(r'^/send/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)$');
+final _fragment = RegExp(r'^/send/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)(?:/([A-Za-z0-9_-]+))?$');
 
 // What a message puts around a link: a bracket, a quote, a full stop.
 const _before = '<([{"\'';
@@ -98,7 +110,15 @@ SendLink? _parseWord(String word) {
     return null;
   }
   if (key.length == sendLinkKeyLength) {
-    final link = SendLink(server: server, sendId: sendId, key: key);
+    final part = match.group(3);
+    final sealed = part == '$sendFormatSealed';
+    final link = SendLink(
+      server: server,
+      sendId: sendId,
+      key: key,
+      format: sealed ? sendFormatSealed : sendFormatPlain,
+      unknownPart: sealed ? null : part,
+    );
     wipe(key);
     return link;
   }

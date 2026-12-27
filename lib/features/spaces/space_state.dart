@@ -243,7 +243,9 @@ final class SpaceState {
       _commitments = const {},
       _retired = const {},
       _policies = const {},
-      _flagSince = const {};
+      _flagSince = const {},
+      _bundles = const {},
+      _editors = const {};
 
   SpaceState._copy(SpaceState other)
     : space = other.space,
@@ -267,6 +269,8 @@ final class SpaceState {
       _retired = other._retired,
       _policies = other._policies,
       _flagSince = other._flagSince,
+      _bundles = other._bundles,
+      _editors = other._editors,
       _recoveryKey = other._recoveryKey,
       _recoveryKeySeq = other._recoveryKeySeq;
 
@@ -346,6 +350,10 @@ final class SpaceState {
     'flagSince': _flagSince,
     'recoveryKey': _text(_recoveryKey),
     'recoveryKeySeq': _recoveryKeySeq,
+    'bundles': {
+      for (final MapEntry(:key, :value) in _bundles.entries) key: {for (final of in value.entries) '${of.key}': _text(of.value.bytes)},
+    },
+    'editors': {for (final MapEntry(:key, :value) in _editors.entries) key: value.toList()..sort()},
   };
 
   static String? _text(List<int>? bytes) => bytes == null ? null : b64urlEncode(bytes);
@@ -459,6 +467,14 @@ final class SpaceState {
       .._retired = {for (final id in json['retired']! as List<Object?>) id! as String}
       .._policies = map(json['policies'])
       .._flagSince = {for (final entry in map(json['flagSince']).entries) entry.key: entry.value! as int}
+      .._bundles = {
+        for (final MapEntry(:key, :value) in map(json['bundles']).entries)
+          key: {for (final of in map(value).entries) int.parse(of.key): bundle(of.value)!},
+      }
+      .._editors = {
+        for (final MapEntry(:key, :value) in map(json['editors']).entries)
+          key: {for (final member in value! as List<Object?>) member! as String},
+      }
       .._recoveryKey = maybe(json['recoveryKey'])
       .._recoveryKeySeq = json['recoveryKeySeq'] as int?;
   }
@@ -489,6 +505,10 @@ final class SpaceState {
   Map<String, Object?> _policies;
   // The `seq` of the `policies` record that turned each policy flag on, for the flags that are on
   Map<String, int> _flagSince;
+  // Every bundle a record gave each account, by its key version: what a signature made before a `rekey` is checked with
+  Map<String, Map<int, KeyBundle>> _bundles;
+  // The accounts that have ever been confirmed with edit on each collection
+  Map<String, Set<String>> _editors;
   Uint8List? _recoveryKey;
   // The `seq` of the `recovery-key` record that set [_recoveryKey], which an enrolment box is bound to
   int? _recoveryKeySeq;
@@ -559,6 +579,15 @@ final class SpaceState {
   };
 
   SpaceMember? member(String id) => _members[id];
+
+  /// The bundle a record of the chain gave [account] at [keyVersion], the one they have or one they had before, or null.
+  KeyBundle? bundleAt(String account, int keyVersion) => _bundles[account]?[keyVersion];
+
+  /// Every bundle a record of the chain gave [account], the one they have included.
+  Iterable<KeyBundle> bundlesOf(String account) => _bundles[account]?.values ?? const [];
+
+  /// Whether the chain ever gave [account], as a confirmed member, edit on [collection].
+  bool everEdited(String account, String collection) => _editors[collection]?.contains(account) ?? false;
 
   Iterable<SpaceMember> get confirmedMembers => _members.values.where((member) => member.isConfirmed);
 
@@ -811,11 +840,45 @@ final class SpaceState {
     if (takesEdit.contains(entry.kind)) {
       next._keepFormerWriters(this);
     }
+    next._noteHistory(this);
     next._headSeq = entry.seq;
     next._headHash = entry.hashed;
     next._epoch = entry.epoch;
     next._chainBytes = _chainBytes + entry.bytes.length;
     return next;
+  }
+
+  /// Keeps what a later record can't take away: each confirmed member's bundle, and who has had edit on what. [before] is
+  /// the state this one came from, so that only what the record changed is looked at.
+  void _noteHistory(SpaceState before) {
+    final people = !identical(_members, before._members);
+    if (people) {
+      for (final member in confirmedMembers) {
+        final bundle = member.bundle;
+        if (bundle != null && bundleAt(member.id, bundle.keyVersion) == null) {
+          _bundles = {
+            ..._bundles,
+            member.id: {...?_bundles[member.id], bundle.keyVersion: bundle},
+          };
+        }
+      }
+    }
+    final groups = !identical(_groups, before._groups);
+    if (!people && !groups && identical(_grants, before._grants)) return;
+    for (final collection in _collections.keys) {
+      if (!people && !groups && identical(_grants[collection], before._grants[collection])) continue;
+      final had = _editors[collection] ?? const <String>{};
+      final more = {
+        for (final member in confirmedMembers)
+          if (!had.contains(member.id) && (accessOf(member.id, collection)?.edit ?? false)) member.id,
+      };
+      if (more.isNotEmpty) {
+        _editors = {
+          ..._editors,
+          collection: {...had, ...more},
+        };
+      }
+    }
   }
 
   /// Removal and replacement, the rule that a confirmed Owner remains, and the limits on counts: what is checked in
