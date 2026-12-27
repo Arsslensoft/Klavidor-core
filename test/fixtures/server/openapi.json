@@ -24,6 +24,12 @@
               "null"
             ]
           },
+          "format": {
+            "description": "2 when the content's key is made from the password too. A recipient takes the format from\nthe link, and uses this only to notice a link that is incomplete.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "id": {
             "description": "The access id.",
             "type": "string"
@@ -47,6 +53,7 @@
           "id",
           "kind",
           "payload",
+          "format",
           "deletionAt"
         ],
         "type": "object"
@@ -87,6 +94,13 @@
             "description": "The exchange and signing private keys sealed under the user key, base64url.",
             "type": "string"
           },
+          "sealedSecretKey": {
+            "description": "The Secret Key sealed under the user key for the person's other devices, when one is stored.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "wrappedRootKey": {
             "description": "The root key under the password wrap, base64url.",
             "type": "string"
@@ -122,6 +136,13 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "server": {
+            "description": "Set when the account is another server's, held here as a copy: that server's address.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -183,6 +204,17 @@
           "decision": {
             "description": "`\"approve\"` or `\"deny\"`.",
             "type": "string"
+          },
+          "proof": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FreshProof",
+                "description": "With `approve`: a fresh proof (the password, or with a second step on that step or a\nsecurity key's or passkey's answer). An account with nothing that can prove it needs a\nsign-in of the last ten minutes instead. Denying needs none."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "sealedKey": {
             "description": "With `approve`: the root key sealed to the request's public key (docs/crypto.md, context\n`\"device-approval\"`), base64url. With `deny`: absent.",
@@ -465,6 +497,13 @@
               }
             ]
           },
+          "sealedSecretKey": {
+            "description": "The Secret Key sealed under the user key for the person's other devices, 60 bytes.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "secretKeyVersion": {
             "description": "Optional `secretKeyVersion` (`0`, `1`, or `2`).",
             "format": "int32",
@@ -531,6 +570,13 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "sealedSecretKey": {
+            "description": "The Secret Key sealed under the user key for the person's other devices, 60 bytes.",
+            "type": [
+              "string",
+              "null"
             ]
           },
           "secretKeyVersion": {
@@ -906,6 +952,24 @@
         ],
         "type": "object"
       },
+      "ConnectorOptions": {
+        "description": "Creation options as the page takes them: its `options` and `sig` parameters.",
+        "properties": {
+          "options": {
+            "description": "The creation options, bare, with `timeout` and `expiresAt`, base64url of their JSON.",
+            "type": "string"
+          },
+          "signature": {
+            "description": "The server's signature of those bytes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "options",
+          "signature"
+        ],
+        "type": "object"
+      },
       "ContactKeysDto": {
         "properties": {
           "bundleSignature": {
@@ -1020,6 +1084,17 @@
             "description": "The kit id: 8 base32 characters, as in every piece.",
             "type": "string"
           },
+          "proof": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FreshProof",
+                "description": "A fresh proof: the master password, or with a second step on that step or a security\nkey's or passkey's answer. An account with nothing that can prove it needs a sign-in of\nthe last ten minutes instead."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "wrappedKey": {
             "description": "The root key wrapped under the kit key, base64url, 92 bytes.",
             "type": "string"
@@ -1061,6 +1136,15 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "format": {
+            "description": "How the password is used: 1 (absent) guards the download only; 2 makes it part of the\ncontent's key as well, and needs `password`. Send it only to a server listing `send-2`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
             ]
           },
           "hideEmail": {
@@ -1114,44 +1198,20 @@
         ],
         "type": "object"
       },
-      "CreateSpaceRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "collection": {
-            "$ref": "#/components/schemas/NewCollectionDto"
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "sealedSpaceKey": {
-            "type": "string"
-          },
-          "sealedSpaceKeySignature": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "sealedSpaceKey",
-          "sealedSpaceKeySignature",
-          "collection"
-        ],
-        "type": "object"
-      },
       "CreationOptionsResponse": {
         "properties": {
+          "connector": {
+            "$ref": "#/components/schemas/ConnectorOptions",
+            "description": "The same options signed, for a client that asks through the connector page."
+          },
           "options": {
             "description": "`PublicKeyCredentialCreationOptions` for `navigator.credentials.create`.",
             "type": "object"
           }
         },
         "required": [
-          "options"
+          "options",
+          "connector"
         ],
         "type": "object"
       },
@@ -1352,6 +1412,14 @@
       },
       "DeviceListEntry": {
         "properties": {
+          "approvedBy": {
+            "description": "The device that approved this one's sign-in; absent when none did, or it is signed out.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "createdAt": {
             "type": "string"
           },
@@ -1408,6 +1476,30 @@
         },
         "required": [
           "devices"
+        ],
+        "type": "object"
+      },
+      "DeviceSecondStepResponse": {
+        "description": "`/auth/device/verify` for an account with a second step on: the approval is used up and no\ntoken is given until the step is passed, at the routes a password sign-in uses.",
+        "properties": {
+          "challenge": {
+            "type": "string"
+          },
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "`\"two_factor_required\"`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "challenge",
+          "methods"
         ],
         "type": "object"
       },
@@ -2230,6 +2322,13 @@
               }
             ]
           },
+          "sealedSecretKey": {
+            "description": "The Secret Key sealed under the user key for the person's other devices, 60 bytes.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "secretKeyVersion": {
             "format": "int32",
             "minimum": 0,
@@ -2516,6 +2615,17 @@
               }
             ]
           },
+          "dropConflicts": {
+            "description": "Drop the conflict versions held beside items of the vault, which the new keys could not\nopen (`conflicts` of the plan). Without it, a vault that has some is refused.",
+            "type": "boolean"
+          },
+          "dropConflictsSeen": {
+            "description": "`conflictsSeen` of the plan the person agreed to, with `dropConflicts`: where a version is\nheld now that it didn't name, the install is refused as `rotation-conflicts`. Versions it\nnamed that are gone by now don't matter.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "dropEmergency": {
             "items": {
               "format": "uuid",
@@ -2557,6 +2667,16 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "kdf": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KdfDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "kit": {
             "oneOf": [
@@ -2623,6 +2743,21 @@
           "sealedPrivateKeys": {
             "type": "string"
           },
+          "sealedSecretKey": {
+            "description": "The Secret Key sealed under the new user key, 60 bytes, for the person's other devices.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secretKeyVersion": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "sends": {
             "items": {
               "$ref": "#/components/schemas/SendWrapDto"
@@ -2633,10 +2768,23 @@
             "description": "The client moves the account's spaces to the new keys itself.",
             "type": "boolean"
           },
+          "ticket": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "toVersion": {
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "upload": {
+            "description": "For a new Secret Key, all four of `upload`, `kdf`, `secretKeyVersion` and `ticket`, as\n`PUT /account/password` takes them, with `wrappedRootKey` under the new credentials.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "wrappedRootKey": {
             "description": "The new root key's password wrap, 92 bytes; present exactly when the account has one.",
@@ -3337,6 +3485,13 @@
               "null"
             ]
           },
+          "accountServer": {
+            "description": "In the answer to an invitation only: set when the invitee is another server's account,\nheld here as a copy, to that server's address.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "confirmation": {
             "oneOf": [
               {
@@ -3548,34 +3703,6 @@
         ],
         "type": "object"
       },
-      "NewCollectionDto": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "name": {
-            "description": "The name under the space key, base64url.",
-            "type": "string"
-          },
-          "sealedKey": {
-            "description": "The collection key sealed to the maker, base64url.",
-            "type": "string"
-          },
-          "sealedKeySignature": {
-            "description": "The maker's signature over that box, base64url.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "sealedKey",
-          "sealedKeySignature"
-        ],
-        "type": "object"
-      },
       "NewFileDto": {
         "additionalProperties": false,
         "description": "A file Send's bytes, announced when the Send is made.",
@@ -3589,6 +3716,46 @@
         },
         "required": [
           "size"
+        ],
+        "type": "object"
+      },
+      "NotKeptDto": {
+        "description": "Changes of the account's own vault made on one server under keys the account had since\nreplaced: they could not be kept (docs/federation.md, \"Replacing the vault key\").",
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "description": "How many items lost a change made there, over the last 90 days.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "items": {
+            "description": "The items, latest first, at most 100.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "latest": {
+            "description": "When the latest was let go (RFC 3339).",
+            "type": "string"
+          },
+          "serverId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "serverId",
+          "count",
+          "latest",
+          "items"
         ],
         "type": "object"
       },
@@ -4137,6 +4304,15 @@
               "integer",
               "null"
             ]
+          },
+          "wrapVersion": {
+            "description": "The version of the wrap, when there is a copy.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4156,11 +4332,18 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "wrapVersion": {
+            "description": "The version of the wrap the server holds.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
           "id",
-          "credentialId"
+          "credentialId",
+          "wrapVersion"
         ],
         "type": "object"
       },
@@ -4256,6 +4439,15 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "wrapVersion": {
+            "description": "The wrap's version: 2. Absent is 1, which is no longer stored.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "wrappedKey": {
             "type": "string"
@@ -4647,6 +4839,19 @@
             },
             "type": "array"
           },
+          "conflicts": {
+            "description": "Items with conflict versions, which a rotation would lose: the install is refused while\nthere are some, unless it says `dropConflicts`.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "conflictsSeen": {
+            "description": "Names the versions `conflicts` counts, base64url; there when it is above 0. Sent back as\n`dropConflictsSeen`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "deviceCopies": {
             "items": {
               "$ref": "#/components/schemas/DeviceHeld"
@@ -4681,6 +4886,13 @@
               }
             ]
           },
+          "notKept": {
+            "description": "Changes made on other servers that could not be kept, per server, as a sync lists them.",
+            "items": {
+              "$ref": "#/components/schemas/NotKeptDto"
+            },
+            "type": "array"
+          },
           "passkeys": {
             "description": "Passkeys that have a PRF wrap.",
             "items": {
@@ -4708,6 +4920,13 @@
             },
             "type": "array"
           },
+          "replicas": {
+            "description": "Other servers that hold copies of the account: each keeps the old ones until it has got\nthe new keys.",
+            "items": {
+              "$ref": "#/components/schemas/ReplicaDto"
+            },
+            "type": "array"
+          },
           "sends": {
             "items": {
               "$ref": "#/components/schemas/SendHeld"
@@ -4719,6 +4938,13 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "unchainedSpaces": {
+            "description": "The spaces without a chain where the account is a confirmed member.",
+            "items": {
+              "$ref": "#/components/schemas/UnchainedSpaceDto"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -4732,7 +4958,10 @@
           "recovery",
           "sends",
           "items",
-          "spaces"
+          "spaces",
+          "unchainedSpaces",
+          "conflicts",
+          "replicas"
         ],
         "type": "object"
       },
@@ -4908,6 +5137,15 @@
             "minimum": 0,
             "type": "integer"
           },
+          "wrapVersion": {
+            "description": "The wrap's version: 2. Absent is 1, which is no longer stored.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "wrappedKey": {
             "description": "The root key wrapped under the PRF output, base64url, 92 bytes.",
             "type": "string"
@@ -4927,6 +5165,12 @@
             "minimum": 0,
             "type": "integer"
           },
+          "wrapVersion": {
+            "description": "How the key that wraps it is made from the PRF output: 1 or 2. Replace a 1 right after it\nopens the vault, with `PUT /account/passkeys/{id}/prf`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "wrappedKey": {
             "description": "The root key wrapped under the passkey's PRF output (docs/crypto.md), base64url.",
             "type": "string"
@@ -4934,7 +5178,8 @@
         },
         "required": [
           "wrappedKey",
-          "keyVersion"
+          "keyVersion",
+          "wrapVersion"
         ],
         "type": "object"
       },
@@ -4994,6 +5239,15 @@
             "description": "The back-channel logout's 400: what was wrong, as in `detail`.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "format": {
+            "description": "`send-password-required` and `send-wrong-password` (401): the Send's `format`, which says how its\npassword is proved.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -5081,6 +5335,10 @@
       "ProfileDto": {
         "description": "The profile: what it holds and which parts may change.",
         "properties": {
+          "allowDeviceRequests": {
+            "description": "Whether a new device may ask this account to approve its sign-in.",
+            "type": "boolean"
+          },
           "allowWebVault": {
             "description": "Whether browser web-vault (`KemlockWeb`) sessions are permitted for this account.",
             "type": "boolean"
@@ -5090,6 +5348,10 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "awaitsAdmin": {
+            "description": "This server kept the account after another one stopped sharing it, and no admin has\nallowed it yet: it gets no password, passkey or single sign-on until one does. Left out\notherwise.",
+            "type": "boolean"
           },
           "canSetFirstPassword": {
             "description": "The account has none and may be given its first: this server took it over from another one\n(`POST /account/password/first/start`).",
@@ -5157,7 +5419,8 @@
           "secretKeyVersion",
           "opaqueEpoch",
           "allowWebVault",
-          "authProtocolVersion"
+          "authProtocolVersion",
+          "allowDeviceRequests"
         ],
         "type": "object"
       },
@@ -5368,6 +5631,13 @@
           "sealedPrivateKeys": {
             "type": "string"
           },
+          "sealedSecretKey": {
+            "description": "With a Secret Key: it sealed under the user key for the person's other devices, 60 bytes.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "secretKeyVersion": {
             "description": "`0` = `v1` password-only (default), `1` = `v2` 2SKD (`sk1` Secret Key + password).",
             "format": "int32",
@@ -5541,6 +5811,19 @@
         ],
         "type": "object"
       },
+      "ReloadShare": {
+        "additionalProperties": false,
+        "properties": {
+          "share": {
+            "description": "32 random bytes, base64url.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "share"
+        ],
+        "type": "object"
+      },
       "RemovePasswordRequest": {
         "additionalProperties": false,
         "properties": {
@@ -5582,9 +5865,45 @@
         },
         "type": "object"
       },
+      "RemovedSignInLinkDto": {
+        "description": "One single sign-on link the account removed, which it may allow again.",
+        "properties": {
+          "email": {
+            "description": "The address the provider had given.",
+            "type": "string"
+          },
+          "id": {
+            "description": "What names it when it is allowed again: the id the link had.",
+            "type": "string"
+          },
+          "provider": {
+            "description": "The provider's host.",
+            "type": "string"
+          },
+          "removedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "email"
+        ],
+        "type": "object"
+      },
       "RenameProfileRequest": {
         "additionalProperties": false,
         "properties": {
+          "allowDeviceRequests": {
+            "description": "Whether new devices may ask this account to approve their sign-in. Off is free and looks\nto them exactly like an email with no account; turning it on takes a fresh proof.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "allowWebVault": {
             "description": "Optional High-Security toggle restricting browser web-vault access (`KemlockWeb`).",
             "type": [
@@ -5597,6 +5916,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "proof": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FreshProof",
+                "description": "The proof a change that needs one takes."
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -5663,6 +5993,29 @@
           "collection",
           "expectedRevision",
           "item"
+        ],
+        "type": "object"
+      },
+      "ReplicaDto": {
+        "description": "Another server that holds a copy of the account, of its vault or of a space it is in.",
+        "properties": {
+          "address": {
+            "description": "The base URL devices use; empty when this server holds none.",
+            "type": "string"
+          },
+          "keepsOldCopies": {
+            "description": "The server runs an older version and keeps the old copies until it is updated.",
+            "type": "boolean"
+          },
+          "serverId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "serverId",
+          "address",
+          "keepsOldCopies"
         ],
         "type": "object"
       },
@@ -5889,6 +6242,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "pendingReplicas": {
+            "description": "Other servers that have not got the new keys yet and still hold the old copies: at the\ntime of this answer, every server that holds a copy.",
+            "items": {
+              "$ref": "#/components/schemas/ReplicaDto"
+            },
+            "type": "array"
+          },
           "tokens": {
             "oneOf": [
               {
@@ -5902,7 +6262,8 @@
           }
         },
         "required": [
-          "keyVersion"
+          "keyVersion",
+          "pendingReplicas"
         ],
         "type": "object"
       },
@@ -5996,6 +6357,51 @@
           "account",
           "keyVersion",
           "signature"
+        ],
+        "type": "object"
+      },
+      "SecretKeyRequest": {
+        "additionalProperties": false,
+        "description": "`PUT /account/secret-key`.",
+        "properties": {
+          "finalization": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "keyVersion": {
+            "description": "The account's key version the copy was sealed for.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "loginState": {
+            "description": "With a password, to replace a copy: the password again, as `POST /auth/opaque/start` and\nthe client's finalization.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proof": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FreshProof",
+                "description": "To replace a copy: the proof of the second step beside the password, or a passkey's or\nsecurity key's answer for an account with no password."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sealedSecretKey": {
+            "description": "The Secret Key sealed under the user key, 60 bytes, base64url.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sealedSecretKey",
+          "keyVersion"
         ],
         "type": "object"
       },
@@ -6103,6 +6509,12 @@
               }
             ]
           },
+          "format": {
+            "description": "2 when the password is part of the content's key; 1 otherwise.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "hasPassword": {
             "type": "boolean"
           },
@@ -6153,6 +6565,7 @@
           "sealedKey",
           "payload",
           "hasPassword",
+          "format",
           "accessCount",
           "hideEmail",
           "disabled",
@@ -6195,6 +6608,29 @@
         "required": [
           "id",
           "kind"
+        ],
+        "type": "object"
+      },
+      "SendPageDto": {
+        "description": "One page of the list, in the order of the Sends' ids.",
+        "properties": {
+          "next": {
+            "description": "What to pass as `after` for the next page; `null` on the last one.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sends": {
+            "items": {
+              "$ref": "#/components/schemas/SendDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sends"
         ],
         "type": "object"
       },
@@ -6318,11 +6754,20 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/FreshProof",
-                "description": "A fresh proof: needed when the passkey has a PRF copy already (replacing it would lock the\nowner out of unlocking with it), and for a first copy whenever the account has a master\npassword or a second step on. The master password while no second step is on, else that\nstep or a mailed code. An account with neither stores a first copy without one."
+                "description": "A fresh proof: needed when the passkey has a PRF copy already (replacing it would lock the\nowner out of unlocking with it), and for a first copy whenever the account has a master\npassword or a second step on. The master password while no second step is on, else that\nstep or a mailed code. An account with neither stores a first copy without one. None is\nneeded to replace a version 1 copy by a version 2 one from the session that signed in with\nthis passkey in the last ten minutes."
               },
               {
                 "type": "null"
               }
+            ]
+          },
+          "wrapVersion": {
+            "description": "The wrap's version: 2. Absent is 1, which is no longer stored.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
             ]
           },
           "wrappedKey": {
@@ -6399,6 +6844,63 @@
         "required": [
           "itemId",
           "versions"
+        ],
+        "type": "object"
+      },
+      "SignInLinkDto": {
+        "description": "One single sign-on link of an account.",
+        "properties": {
+          "email": {
+            "description": "The address the provider gave at the last sign-in.",
+            "type": "string"
+          },
+          "id": {
+            "description": "What names the link when it is removed.",
+            "type": "string"
+          },
+          "lastSignInAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "linkedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "description": "The provider's host.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "email"
+        ],
+        "type": "object"
+      },
+      "SignInLinksResponse": {
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/SignInLinkDto"
+            },
+            "type": "array"
+          },
+          "removed": {
+            "description": "Links that were removed and won't be made again until the account allows them.",
+            "items": {
+              "$ref": "#/components/schemas/RemovedSignInLinkDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "links",
+          "removed"
         ],
         "type": "object"
       },
@@ -6974,6 +7476,13 @@
             "description": "Whether another page follows.",
             "type": "boolean"
           },
+          "notKept": {
+            "description": "Changes made on other servers that could not be kept, per server. On the last page only,\nand absent when there are none.",
+            "items": {
+              "$ref": "#/components/schemas/NotKeptDto"
+            },
+            "type": "array"
+          },
           "siblings": {
             "description": "Items that two servers wrote apart: the versions held beside the item `items` lists (the\nhead). Merge them with the item and write the result, then post to\n`/items/{id}/siblings/resolve`. Always present; listed on the last page (`more` false) and\nempty on the ones before and on a server with no federation. Not every set need be there:\nthe account's own vault's come first, then each space's, by item, up to 2 MiB of ciphertext\n(a larger set goes alone) and what keeps the answer under 8 MiB. A set is whole or absent,\nand one of more than 64 versions is never listed. One left out comes with a later answer.",
             "items": {
@@ -7265,6 +7774,41 @@
         ],
         "type": "object"
       },
+      "UnchainedSpaceDto": {
+        "description": "A space without a chain: whether someone else can confirm this member again after the keys are\nreplaced.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "otherConfirmer": {
+            "description": "Another confirmed owner or admin of the space is there.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "otherConfirmer"
+        ],
+        "type": "object"
+      },
+      "UnlinkRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "proof": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FreshProof",
+                "description": "A fresh proof, as removing a second step takes."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "UpdateSendRequest": {
         "additionalProperties": false,
         "description": "`PUT /sends/{id}`: the settings an owner may change. The Send's key, file and view count never\nchange.",
@@ -7278,6 +7822,15 @@
           },
           "expiresAt": {
             "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "format": {
+            "description": "The format after the change, sent with a password change (with `removePassword`, 1). To\nset, change or remove the password of a format 2 text Send, or to give a text Send a format\n2 password, send it with the content sealed again in `payload`. A format 2 file Send's\npassword can't change (`400 send-password-fixed`).",
+            "format": "int32",
+            "minimum": 0,
             "type": [
               "integer",
               "null"
@@ -7359,7 +7912,7 @@
         "description": "A federated vault's servers in failover order.",
         "properties": {
           "earlierPromotions": {
-            "description": "For a space that moved more than once: the records before `promotion`, oldest first,\nwhich its chain's `fence`s name. Left out when there are none.",
+            "description": "For a vault or space that moved more than once: the records before `promotion`, oldest\nfirst (a space's chain names them in its `fence`s). The last 8 are kept. Left out when\nthere are none.",
             "items": {
               "$ref": "#/components/schemas/EarlierPromotionDto"
             },
@@ -7379,7 +7932,7 @@
             ]
           },
           "promotionKey": {
-            "description": "For a space: the identity key that verifies `promotion`, base64url. It is the home's, or\none the home has rotated away from since it signed. Left out when this server holds none.",
+            "description": "The identity key that verifies `promotion`, base64url. It is the home's, or one the home\nhas rotated away from since it signed. Left out when this server holds none.",
             "type": [
               "string",
               "null"
@@ -7440,7 +7993,7 @@
     }
   },
   "info": {
-    "description": "The Klavidor API: OPAQUE sign-in, DPoP-bound tokens, items and sync, attachments, trusted devices, emergency access, single sign-on and spaces. Errors are RFC 9457 problem details.",
+    "description": "The Klavidor API: OPAQUE sign-in, DPoP-bound tokens, items and sync, attachments, trusted devices, emergency access, single sign-on and spaces. Errors are RFC 9457 problem details. A wrong, run out or used proof is `403 proof-refused` to a client that sends `x-kemlock-answers: proof-refused`; without the header it gets the `400` or `401` released apps and extensions know.",
     "license": {
       "identifier": "AGPL-3.0-only",
       "name": "AGPL-3.0-only"
@@ -7478,7 +8031,7 @@
                 }
               }
             },
-            "description": "The login state was used before, or isn't well formed; the password or the fresh proof is missing, wrong or spent; `sign-in-again` for an account with no password and no passkey whose single sign-on isn't of the last 10 minutes; or the account is the last admin or the only owner of a space with other members"
+            "description": "The login state was used before, or isn't well formed; the password or the fresh proof is missing (a wrong or used one answers `403 proof-refused`); `sign-in-again` for an account with no password and no passkey whose single sign-on isn't of the last 10 minutes; or the account is the last admin or the only owner of a space with other members"
           },
           "401": {
             "content": {
@@ -7728,7 +8281,7 @@
                 }
               }
             },
-            "description": "The login state was used before, or isn't well formed; the ticket is missing, unreadable, run out, or for another account, key or address (or `sign-in-again` if its epoch or protocol no longer matches); a second step is on and the proof is missing, wrong or spent; the address, the settings, the wrap or the upload are malformed, or the address is the account's own"
+            "description": "The login state was used before, or isn't well formed; the ticket is missing, unreadable, run out, or for another account, key or address (or `sign-in-again` if its epoch or protocol no longer matches); a second step is on and the proof is missing (a wrong or used one, like a used login state, answers `403 proof-refused`); the address, the settings, the wrap or the upload are malformed, or the address is the account's own"
           },
           "401": {
             "content": {
@@ -8012,6 +8565,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "security": [
@@ -8442,7 +9005,7 @@
                 }
               }
             },
-            "description": "The answer wasn't accepted, no registration is in progress, the PRF copy doesn't fit, or the fresh `proof` (the master password while no second step is on, else a mailed code, a current code of the authenticator app, the recovery code, or `{\"webauthn\": ...}`) is missing or wrong. An account with nothing to prove with needs none for its first passkey, on a session signed in within 5 minutes: else `sign-in-again`"
+            "description": "The answer wasn't accepted, no registration is in progress, the PRF copy doesn't fit, or the fresh `proof` (the master password while no second step is on, else a mailed code, a current code of the authenticator app, the recovery code, or `{\"webauthn\": ...}`) is missing (a wrong one answers `403 proof-refused`). An account with nothing to prove with needs none for its first passkey, on a session signed in within 5 minutes: else `sign-in-again`"
           },
           "401": {
             "content": {
@@ -8640,7 +9203,7 @@
                 }
               }
             },
-            "description": "No fresh proof, or a wrong one"
+            "description": "No fresh proof; a wrong one answers `403 proof-refused`"
           },
           "401": {
             "content": {
@@ -8860,7 +9423,7 @@
                 }
               }
             },
-            "description": "Not 92 bytes, or there is no fresh proof (or a wrong one) where one is needed: always, when the passkey has a PRF copy already or the account has a master password or a second step on"
+            "description": "Not 92 bytes, or there is no fresh proof where one is needed: always, when the passkey has a PRF copy already or the account has a master password or a second step on. A wrong proof answers `403 proof-refused`"
           },
           "401": {
             "content": {
@@ -9082,7 +9645,7 @@
                 }
               }
             },
-            "description": "The login state was used before, or isn't well formed; the ticket is missing, unreadable, run out, or for another account, key or address (or `sign-in-again` if its epoch or protocol no longer matches); a second step is on and the proof is missing, wrong or spent; the settings, the wrap or the upload are malformed"
+            "description": "The login state was used before, or isn't well formed; the ticket is missing, unreadable, run out, or for another account, key or address (or `sign-in-again` if its epoch or protocol no longer matches); a second step is on and the proof is missing (a wrong or used one, like a used login state, answers `403 proof-refused`); the settings, the wrap or the upload are malformed"
           },
           "401": {
             "content": {
@@ -9178,7 +9741,7 @@
                 }
               }
             },
-            "description": "Neither or both of `proof` and `keyProof`; the proof is not a passkey's or security key's answer, or is wrong or spent; `keyProof` does not verify, or the account has a passkey, security key or second step to use instead; the ticket or the records are not valid"
+            "description": "Neither or both of `proof` and `keyProof`; the proof is not a passkey's or security key's answer (that, a wrong or used one, or a `keyProof` that does not verify answers `403 proof-refused`); the account has a passkey, security key or second step to use instead; the ticket or the records are not valid"
           },
           "401": {
             "content": {
@@ -9511,7 +10074,7 @@
                 }
               }
             },
-            "description": "`sso-managed`: the name comes from the identity provider"
+            "description": "`sso-managed`: the name comes from the identity provider; or, turning `allowDeviceRequests` or `allowWebVault` on, `proof-required` (no proof came) or `proof-refused` (a wrong or used one)"
           },
           "429": {
             "content": {
@@ -9569,16 +10132,6 @@
           "204": {
             "description": "The kit is gone"
           },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDoc"
-                }
-              }
-            },
-            "description": "The proof is wrong or spent"
-          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -9602,6 +10155,16 @@
                 }
               }
             }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`proof-refused`: the proof is wrong or used"
           },
           "404": {
             "content": {
@@ -9803,6 +10366,16 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "A kit takes a fresh proof: `proof-required` (none came) or `proof-refused` (a wrong or used one)"
+          },
           "409": {
             "content": {
               "application/problem+json": {
@@ -9882,7 +10455,7 @@
                 }
               }
             },
-            "description": "The proof is wrong or spent, or the id or wrap is malformed"
+            "description": "The id or wrap is malformed; a wrong or used proof answers `403 proof-refused`"
           },
           "401": {
             "content": {
@@ -10110,6 +10683,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "security": [
@@ -10172,7 +10755,7 @@
                 }
               }
             },
-            "description": "`rotation-incomplete`, `rotation-stale-version`, `rotation-unsupported-items`, `spaces-need-rekey` or `account-changed`; nothing was written"
+            "description": "`rotation-incomplete`, `rotation-stale-version`, `rotation-unsupported-items`, `spaces-need-rekey`, `rotation-conflicts`, `rotation-federated` or `account-changed`; nothing was written"
           },
           "429": {
             "content": {
@@ -10396,6 +10979,421 @@
         ]
       }
     },
+    "/kem/v1/account/secret-key": {
+      "put": {
+        "operationId": "doc_secret_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The copy is stored"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Not 60 bytes, or an account with a password and no Secret Key"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "The access token or the DPoP proof is wrong or expired, or the session ended. A `use-dpop-nonce` problem (`error` is `use_dpop_nonce`) carries the server's nonce in `DPoP-Nonce`: sign the proof again with it",
+            "headers": {
+              "DPoP-Nonce": {
+                "description": "The nonce to put in the next proof, on a `use-dpop-nonce` problem",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "description": "`DPoP error=\"invalid_dpop_proof\"` or `DPoP error=\"use_dpop_nonce\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`proof-required`: replacing a copy takes the owner's proof"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "The key version is not the account's"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Too many tries: wait `retryAfter` seconds",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Something went wrong on the server"
+          }
+        },
+        "security": [
+          {
+            "dpop": []
+          }
+        ],
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/kem/v1/account/sign-in-links": {
+      "get": {
+        "operationId": "doc_sign_in_links",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInLinksResponse"
+                }
+              }
+            },
+            "description": "The providers that sign in to the account"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "The access token or the DPoP proof is wrong or expired, or the session ended. A `use-dpop-nonce` problem (`error` is `use_dpop_nonce`) carries the server's nonce in `DPoP-Nonce`: sign the proof again with it",
+            "headers": {
+              "DPoP-Nonce": {
+                "description": "The nonce to put in the next proof, on a `use-dpop-nonce` problem",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "description": "`DPoP error=\"invalid_dpop_proof\"` or `DPoP error=\"use_dpop_nonce\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Too many tries: wait `retryAfter` seconds",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Something went wrong on the server"
+          }
+        },
+        "security": [
+          {
+            "dpop": []
+          }
+        ],
+        "tags": [
+          "sso"
+        ]
+      }
+    },
+    "/kem/v1/account/sign-in-links/removed/{id}": {
+      "delete": {
+        "operationId": "doc_allow_again",
+        "parameters": [
+          {
+            "description": "The removed link's id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/UnlinkRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Allowed: the next sign-in with it may link it again"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "The access token or the DPoP proof is wrong or expired, or the session ended. A `use-dpop-nonce` problem (`error` is `use_dpop_nonce`) carries the server's nonce in `DPoP-Nonce`: sign the proof again with it",
+            "headers": {
+              "DPoP-Nonce": {
+                "description": "The nonce to put in the next proof, on a `use-dpop-nonce` problem",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "description": "`DPoP error=\"invalid_dpop_proof\"` or `DPoP error=\"use_dpop_nonce\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "A fresh proof is needed, or the one sent was refused"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "The account removed no such link"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Too many tries from this address"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Something went wrong on the server"
+          }
+        },
+        "security": [
+          {
+            "dpop": []
+          }
+        ],
+        "tags": [
+          "sso"
+        ]
+      }
+    },
+    "/kem/v1/account/sign-in-links/{id}": {
+      "delete": {
+        "operationId": "doc_unlink",
+        "parameters": [
+          {
+            "description": "The link's id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/UnlinkRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Removed; the devices it signed in are signed out"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "The access token or the DPoP proof is wrong or expired, or the session ended. A `use-dpop-nonce` problem (`error` is `use_dpop_nonce`) carries the server's nonce in `DPoP-Nonce`: sign the proof again with it",
+            "headers": {
+              "DPoP-Nonce": {
+                "description": "The nonce to put in the next proof, on a `use-dpop-nonce` problem",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "description": "`DPoP error=\"invalid_dpop_proof\"` or `DPoP error=\"use_dpop_nonce\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "A fresh proof is needed"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "The account has no such link"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "It is the only way into the account"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Too many tries from this address"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Something went wrong on the server"
+          }
+        },
+        "security": [
+          {
+            "dpop": []
+          }
+        ],
+        "tags": [
+          "sso"
+        ]
+      }
+    },
     "/kem/v1/account/two-factor/email": {
       "delete": {
         "operationId": "doc_email_off",
@@ -10599,7 +11597,7 @@
                 }
               }
             },
-            "description": "`code-wrong`: wrong address or code. Or no proof came, or the proof is wrong or has run out; or `add-passkey-first`: the account has nothing to prove it with yet (no password, no second step, no passkey)"
+            "description": "`code-wrong`: wrong address or code. Or no proof came (a wrong or run out one answers `403 proof-refused`); or `add-passkey-first`: the account has nothing to prove it with yet (no password, no second step, no passkey)"
           },
           "401": {
             "content": {
@@ -10857,7 +11855,7 @@
                 }
               }
             },
-            "description": "The proof is missing, wrong or has run out"
+            "description": "The proof is missing; a wrong, run out or used one answers `403 proof-refused`"
           },
           "401": {
             "content": {
@@ -10939,7 +11937,7 @@
                 }
               }
             },
-            "description": "The fresh proof is missing or wrong"
+            "description": "The fresh proof is missing; a wrong one answers `403 proof-refused`"
           },
           "401": {
             "content": {
@@ -11114,7 +12112,7 @@
                 }
               }
             },
-            "description": "`code-wrong`: wrong code. Or the proof is missing or wrong; or `add-passkey-first`: the account has nothing to prove it with yet (no password, no second step, no passkey), so a second step can only follow its first passkey"
+            "description": "`code-wrong`: wrong code. Or the proof is missing (a wrong one answers `403 proof-refused`); or `add-passkey-first`: the account has nothing to prove it with yet (no password, no second step, no passkey), so a second step can only follow its first passkey"
           },
           "401": {
             "content": {
@@ -11349,7 +12347,7 @@
                 }
               }
             },
-            "description": "The answer wasn't accepted, no registration is in progress, or the fresh proof is missing or wrong; or `add-passkey-first`: the account has nothing to prove it with yet (no password, no second step, no passkey)"
+            "description": "The answer wasn't accepted, no registration is in progress, or the fresh proof is missing (a wrong one answers `403 proof-refused`); or `add-passkey-first`: the account has nothing to prove it with yet (no password, no second step, no passkey)"
           },
           "401": {
             "content": {
@@ -12203,6 +13201,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "tags": [
@@ -12459,6 +13467,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "tags": [
@@ -12499,7 +13517,7 @@
                 }
               }
             },
-            "description": "Signed in; the approval is used up"
+            "description": "Signed in; the approval is used up. With a second step on, `status` is `two_factor_required` with a `challenge` and `methods` instead of tokens (`DeviceSecondStepResponse`)"
           },
           "401": {
             "content": {
@@ -12538,6 +13556,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "tags": [
@@ -12667,6 +13695,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "tags": [
@@ -12717,6 +13755,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "tags": [
@@ -12891,6 +13939,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "tags": [
@@ -12949,6 +14007,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "tags": [
@@ -13252,6 +14320,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "tags": [
@@ -13595,6 +14673,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "tags": [
@@ -13676,6 +14764,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "tags": [
@@ -13831,6 +14929,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "tags": [
@@ -13912,6 +15020,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "tags": [
@@ -14332,6 +15450,16 @@
                 }
               }
             }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Approving takes a fresh proof: `proof-required` (none came) or `proof-refused` (a wrong or used one)"
           },
           "404": {
             "content": {
@@ -15867,7 +16995,7 @@
                 }
               }
             },
-            "description": "No fresh proof, or a wrong one"
+            "description": "No fresh proof; a wrong one answers `403 proof-refused`"
           },
           "401": {
             "content": {
@@ -16445,6 +17573,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "security": [
@@ -18167,7 +19305,7 @@
                 }
               }
             },
-            "description": "The login state was used before, or isn't well formed; the password or the fresh proof is missing, wrong or spent; or `sign-in-again` for an account with no password and no passkey whose single sign-on isn't of the last 10 minutes"
+            "description": "The login state was used before, or isn't well formed; the password or the fresh proof is missing (a wrong or used one answers `403 proof-refused`); or `sign-in-again` for an account with no password and no passkey whose single sign-on isn't of the last 10 minutes"
           },
           "401": {
             "content": {
@@ -18223,7 +19361,7 @@
         "operationId": "doc_read_signed_writes",
         "parameters": [
           {
-            "description": "The account's own vault `user:<uuid>`, or a space `space:<uuid>` the caller owns or administers",
+            "description": "The account's own vault `user:<uuid>`, or a space `space:<uuid>` the caller is a confirmed member of",
             "in": "path",
             "name": "owner",
             "required": true,
@@ -18275,7 +19413,7 @@
                 }
               }
             },
-            "description": "Another account's vault, or a space the caller is neither owner nor admin of"
+            "description": "Another account's vault"
           },
           "404": {
             "content": {
@@ -18385,6 +19523,16 @@
               }
             },
             "description": "A space the caller is not a member of"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`unsigned-items`: live items of the owner carry no signature; `count` says how many. A device that signs saves them again first"
           },
           "429": {
             "content": {
@@ -19528,6 +20676,28 @@
     "/kem/v1/sends": {
       "get": {
         "operationId": "doc_list",
+        "parameters": [
+          {
+            "description": "1 to 100: answer one page, a `SendPageDto`, ordered by id",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "With `limit`: the `next` of the page before",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -19540,7 +20710,7 @@
                 }
               }
             },
-            "description": "The account's Sends, newest first"
+            "description": "The account's Sends, newest first; with `limit`, `{sends, next}`"
           },
           "401": {
             "content": {
@@ -19940,6 +21110,16 @@
             },
             "description": "Changed"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`send-password-fixed`: a format 2 file Send's password can't be set, changed or removed. `invalid-request` otherwise"
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -20185,6 +21365,249 @@
         ],
         "tags": [
           "sends"
+        ]
+      }
+    },
+    "/kem/v1/session/reload-share": {
+      "delete": {
+        "operationId": "doc_reload_share_drop",
+        "responses": {
+          "204": {
+            "description": "Forgotten"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "The access token or the DPoP proof is wrong or expired, or the session ended. A `use-dpop-nonce` problem (`error` is `use_dpop_nonce`) carries the server's nonce in `DPoP-Nonce`: sign the proof again with it",
+            "headers": {
+              "DPoP-Nonce": {
+                "description": "The nonce to put in the next proof, on a `use-dpop-nonce` problem",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "description": "`DPoP error=\"invalid_dpop_proof\"` or `DPoP error=\"use_dpop_nonce\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Too many tries: wait `retryAfter` seconds",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Something went wrong on the server"
+          }
+        },
+        "security": [
+          {
+            "dpop": []
+          }
+        ],
+        "tags": [
+          "account"
+        ]
+      },
+      "get": {
+        "operationId": "doc_reload_share_take",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReloadShare"
+                }
+              }
+            },
+            "description": "The share, answered once"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "The access token or the DPoP proof is wrong or expired, or the session ended. A `use-dpop-nonce` problem (`error` is `use_dpop_nonce`) carries the server's nonce in `DPoP-Nonce`: sign the proof again with it",
+            "headers": {
+              "DPoP-Nonce": {
+                "description": "The nonce to put in the next proof, on a `use-dpop-nonce` problem",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "description": "`DPoP error=\"invalid_dpop_proof\"` or `DPoP error=\"use_dpop_nonce\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "None is held: ask to unlock"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Too many tries: wait `retryAfter` seconds",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Something went wrong on the server"
+          }
+        },
+        "security": [
+          {
+            "dpop": []
+          }
+        ],
+        "tags": [
+          "account"
+        ]
+      },
+      "put": {
+        "operationId": "doc_reload_share_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReloadShare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Kept for three minutes, for this device and session"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Not 32 bytes"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "The access token or the DPoP proof is wrong or expired, or the session ended. A `use-dpop-nonce` problem (`error` is `use_dpop_nonce`) carries the server's nonce in `DPoP-Nonce`: sign the proof again with it",
+            "headers": {
+              "DPoP-Nonce": {
+                "description": "The nonce to put in the next proof, on a `use-dpop-nonce` problem",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "description": "`DPoP error=\"invalid_dpop_proof\"` or `DPoP error=\"use_dpop_nonce\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Too many tries: wait `retryAfter` seconds",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Something went wrong on the server"
+          }
+        },
+        "security": [
+          {
+            "dpop": []
+          }
+        ],
+        "tags": [
+          "account"
         ]
       }
     },
@@ -20445,26 +21868,9 @@
       },
       "post": {
         "operationId": "doc_create_space",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateSpaceRequest"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SpaceViewDto"
-                }
-              }
-            },
-            "description": "The space, with the maker as its confirmed owner"
+          "400": {
+            "description": "`chain-required`: a space is made with its create record, `POST /kem/v1/spaces/{id}/chain`. Spaces made without a chain keep working"
           },
           "401": {
             "content": {
@@ -20489,9 +21895,6 @@
                 }
               }
             }
-          },
-          "409": {
-            "description": "The space id is taken"
           },
           "429": {
             "content": {
@@ -25241,6 +26644,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "tags": [
@@ -25326,6 +26739,16 @@
               }
             },
             "description": "Something went wrong on the server"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "`account-busy`: a change of the account's keys or sign-in is still running; try again after `Retry-After`"
           }
         },
         "tags": [

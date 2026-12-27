@@ -37,6 +37,10 @@ void main() {
       );
     });
 
+    test('ends the link of a Send whose password protects its contents in /2', () {
+      expect(sendLink(Uri.parse('https://vault.example.com'), sendId, key, format: sendFormatSealed), '$link/2');
+    });
+
     test("writes the server's own vectors", () {
       for (final c in readServerCases('send.json')) {
         final server = Uri.parse('https://example.org');
@@ -81,6 +85,21 @@ void main() {
 
     test('skips a word that is not a link and reads the next', () {
       expect(read('http://vault.example.com/#/send/$access/$keyText $link').server.scheme, 'https');
+    });
+
+    test('reads the format from the link', () {
+      expect(read(link).format, sendFormatPlain);
+      final sealed = read('Here: $link/2.');
+      expect((sealed.format, sealed.unknownPart), (sendFormatSealed, null));
+      expect(sealed.toLinkText(), '$link/2');
+    });
+
+    test('keeps a last part it does not know, as a newer version made the link', () {
+      for (final part in ['3', '1', 'x_y']) {
+        final newer = read('$link/$part');
+        expect(newer.unknownPart, part);
+        expect(newer.toLinkText(), '$link/$part');
+      }
     });
 
     test('refuses http, user info and a query', () {

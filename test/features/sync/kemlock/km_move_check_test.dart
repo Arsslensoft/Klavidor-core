@@ -39,6 +39,23 @@ Future<KmMoveRecord> _copied(MoveRig rig, KmMovePlan plan, {KmMoveRecord? from, 
 Future<KmCheckResult> _check(MoveRig rig, KmMoveRecord record, {List<KmMoveRecord>? saved}) =>
     KmMoveCheck(server: rig.moveServer).run(record, now: moveNow, save: (next) async => saved?.add(next));
 
+/// Signs and stores a manifest of everything [rig]'s server holds, as another device does after it wrote.
+Future<void> _list(MoveRig rig, {required int counter}) async {
+  final held = await rig.read();
+  final manifest = Manifest(
+    owner: rig.owner,
+    counter: counter,
+    entries: [
+      for (final MapEntry(key: id, value: item) in held.items.entries)
+        ManifestEntry(itemId: uuidBytes(id), revision: item.revision, ciphertextHash: b64urlDecode(item.hash), deleted: item.deleted),
+    ],
+  );
+  final signed = await rig.crypto.signManifest(manifest);
+  await rig.connection.call(
+    (token) => rig.moveServer.api.putManifest(rig.moveServer.server, token, rig.owner.toWire(), signed.bytes, signed.signature),
+  );
+}
+
 Lists _three() => Lists(accounts: [for (var i = 1; i <= 3; i++) account(uuidN(i))]);
 
 void main() {
@@ -180,5 +197,30 @@ void main() {
     rig.server.items.remove(rig.itemUuidOf(uuidN(3)));
 
     await expectLater(_check(rig, record), throwsA(isA<KmSyncError>().having((e) => e.issue, 'issue', KmSyncIssue.older)));
+  });
+
+  test('another device writing between the items and the manifest is read once more, not taken for older data', () async {
+    final rig = MoveRig();
+    final plan = rig.plan(_three());
+    final record = await _copied(rig, plan);
+    await _check(rig, record);
+    final other = rig.another();
+    var wrote = false;
+    rig.server.respond = (request) async {
+      if (!wrote && request.method == 'GET' && request.url.path.contains('/manifests/')) {
+        wrote = true;
+        await other.put(account(uuidN(4)));
+        await _list(other, counter: 2);
+      }
+      return rig.server.handle(request);
+    };
+
+    final result = await _check(rig, record);
+
+    expect(wrote, isTrue);
+    expect(result.record.checked, isTrue);
+    final manifest = Manifest.parse(b64urlDecode(rig.server.manifest!['manifest']!));
+    expect(manifest.entries, hasLength(4));
+    expect(manifest.counter, 3);
   });
 }

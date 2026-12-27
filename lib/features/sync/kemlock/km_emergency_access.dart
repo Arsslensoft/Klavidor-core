@@ -17,6 +17,7 @@ import '../../../crypto/account/bundle.dart';
 import '../../../crypto/account/encoding.dart';
 import '../../../crypto/account/keys.dart';
 import '../../../crypto/account/sealed_box.dart';
+import '../../../crypto/bytes.dart' show constantTimeEquals;
 import '../../../models/json.dart';
 import 'km_account.dart';
 import 'km_api.dart';
@@ -72,7 +73,7 @@ class KmEmergencyGrant {
     return KmEmergencyGrant(
       id: id,
       grantorId: grantor,
-      granteeEmail: asString(json['granteeEmail']),
+      granteeEmail: kmKnownEmail(asString(json['granteeEmail'])),
       granteeId: asOptionalString(json['granteeId']),
       kind: asString(json['kind'], 'view'),
       waitDays: asInt(json['waitDays']) ?? 0,
@@ -86,6 +87,8 @@ class KmEmergencyGrant {
 
   final String id;
   final String grantorId;
+
+  /// Empty when it is unknown ([kmKnownEmail]): show the person's name, or that the address is not known.
   final String granteeEmail;
   final String? granteeId;
 
@@ -127,7 +130,10 @@ class KmEmergencyView {
     final keys = json['contactKeys'];
     return KmEmergencyView(
       grant: KmEmergencyGrant.fromJson(grant),
-      grantorEmail: asOptionalString(json['grantorEmail']),
+      grantorEmail: switch (kmKnownEmail(asString(json['grantorEmail']))) {
+        '' => null,
+        final known => known,
+      },
       contactBundle: keys is Map<String, Object?> ? asOptionalString(keys['publicBundle']) : null,
       contactSignature: keys is Map<String, Object?> ? asOptionalString(keys['bundleSignature']) : null,
     );
@@ -135,7 +141,7 @@ class KmEmergencyView {
 
   final KmEmergencyGrant grant;
 
-  /// On the contact's side: who named them.
+  /// On the contact's side: who named them. Null when the address is unknown ([kmKnownEmail]).
   final String? grantorEmail;
 
   /// On the grantor's side, once the contact accepted: their signed bundle, base64url.
@@ -162,11 +168,15 @@ class KmEmergencyOverview {
 
 /// What the grantor compares before confirming.
 class KmContactCheck {
-  const KmContactCheck({required this.email, required this.kind, required this.waitDays, required this.fingerprint});
+  const KmContactCheck({required this.email, required this.kind, required this.waitDays, required this.bundle, required this.fingerprint});
 
+  /// The contact's address, empty when it is unknown ([kmKnownEmail]).
   final String email;
   final String kind;
   final int waitDays;
+
+  /// The contact's keys, whose [fingerprint] is shown. Confirming takes them as they are here.
+  final KeyBundle bundle;
 
   /// 12 groups of 5 digits, which the person checks with the contact over another channel.
   final String fingerprint;
@@ -278,21 +288,20 @@ class KmEmergencyAccess {
       email: found.grant.granteeEmail,
       kind: found.grant.kind,
       waitDays: found.grant.waitDays,
+      bundle: found.bundle,
       fingerprint: found.bundle.fingerprintDigits,
     );
   }
 
-  /// Confirms the contact: seals the root key to their `kx1` key, bound to their account id, and sends the box. [fingerprint]
-  /// is what the person compared; if the contact's keys are others now, nothing is sealed.
-  Future<KmEmergencyGrant> confirm(String id, String fingerprint) async {
+  /// Confirms the contact: seals the root key to the `kx1` key of [compared], the keys the person compared, bound to
+  /// their account id, and sends the box. If the contact's keys are others now, nothing is sealed.
+  Future<KmEmergencyGrant> confirm(String id, KmContactCheck compared) async {
+    final bundle = compared.bundle;
     final found = await _contact(id);
-    if (found.bundle.fingerprintDigits != fingerprint.trim()) throw const KmEmergencyError(KmEmergencyIssue.changed);
-    final sealed = await sealBox(
-      found.bundle.kx1PublicKey,
-      account.rootKey,
-      context: SealContext.emergencyAccess,
-      aad: found.bundle.accountId,
-    );
+    if (bundle.fingerprintDigits != compared.fingerprint || !constantTimeEquals(found.bundle.bytes, bundle.bytes)) {
+      throw const KmEmergencyError(KmEmergencyIssue.changed);
+    }
+    final sealed = await sealBox(bundle.kx1PublicKey, account.rootKey, context: SealContext.emergencyAccess, aad: bundle.accountId);
     return _grant(
       await _call(
         'POST',

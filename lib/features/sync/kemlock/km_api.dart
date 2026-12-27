@@ -82,6 +82,45 @@ enum KmProblem {
   server,
 }
 
+/// A limit of the server, or of the account at it, that a refused request names. Hosts say it in words.
+enum KmLimit {
+  /// The account's storage is full (`storage-limit-exceeded`, `storage-limit-reached`).
+  accountStorage,
+
+  /// The account has as many shared spaces as the server allows (`space-limit-reached`).
+  spaces,
+
+  /// The account has as many Sends as the server allows (`send-limit-reached`).
+  sends,
+
+  /// The server's disk is nearly full, and it takes nothing new (`server-storage-low`).
+  serverStorage,
+}
+
+/// The limit [error] says was reached, or null when it is no such refusal.
+KmLimit? kmLimitOf(Object? error) => switch (error) {
+  KmError(slug: 'storage-limit-exceeded' || 'storage-limit-reached') => KmLimit.accountStorage,
+  KmError(slug: 'space-limit-reached') => KmLimit.spaces,
+  KmError(slug: 'send-limit-reached') => KmLimit.sends,
+  KmError(slug: 'server-storage-low') => KmLimit.serverStorage,
+  _ => null,
+};
+
+/// Whether [error], met once a write of the account had been sent, says that the server refused the request, so nothing
+/// was written. Anything else may follow a write that was made: no answer, a 408, a server error, an answer that can't be
+/// read, and a 401 about the session or the DPoP proof, which is also what a request is answered when a browser or a
+/// proxy sent it a second time and the first had ended the session. What was sent is then kept until a sign-in or a read
+/// of the account says which it was.
+bool kmNothingWritten(Object? error) {
+  if (error is! KmError) return false;
+  // The connection never stood, so nothing went over it
+  if (error.handshakeFailed) return true;
+  final status = error.status;
+  if (status < 400 || status >= 500 || status == 408) return false;
+  if (status != 401) return true;
+  return error.problem == KmProblem.auth && !error.invalidToken && error.slug != 'invalid-dpop-proof' && error.slug != 'use-dpop-nonce';
+}
+
 /// A failed request.
 class KmError implements Exception {
   const KmError(
@@ -99,6 +138,7 @@ class KmError implements Exception {
     this.tagVersion,
     this.retryAfter,
     this.maxSize,
+    this.sendFormat,
     this.head,
     this.seq,
     this.handshakeFailed = false,
@@ -147,6 +187,9 @@ class KmError implements Exception {
 
   /// For a 413 that says it: the largest file the server takes, in bytes (`maxSize`).
   final int? maxSize;
+
+  /// For a Send that asks for its password: the format the server says it has (`format`).
+  final int? sendFormat;
 
   /// For a 409 of a space's chain: the head the server holds, as it sent it, when the append named a position that
   /// is no longer the next.
@@ -282,6 +325,11 @@ class KmConfig {
   final String version;
   final List<String> features;
 
+  /// Whether replacing the vault key here keeps what it promises: a new Secret Key can be made and kept, and the passkeys
+  /// that open the vault can open it again afterwards. Where false, a host that would offer the replacement says to update
+  /// the server first.
+  bool get replacesVaultKeySafely => const ['rotation-2', 'secret-key', 'prf-wrap-2'].every(features.contains);
+
   /// `needs-admin`, `pending` or `complete`.
   final String setup;
 
@@ -347,7 +395,13 @@ class KmServerEntry {
 
 /// A federated vault's servers in failover order, with the home's epoch and the signed record that made it.
 class KmVaultServers {
-  const KmVaultServers({required this.vault, required this.epoch, required this.servers, this.promotion});
+  const KmVaultServers({
+    required this.vault,
+    required this.epoch,
+    required this.servers,
+    this.promotion,
+    this.earlierPromotions = const [],
+  });
 
   /// Reads one vault of `/config`'s `vaults`. The home must come first and be the only one; an epoch below 1, a
   /// repeated server or a record that isn't base64url is a [FormatException].
@@ -359,6 +413,7 @@ class KmVaultServers {
     final epoch = json['epoch'];
     final servers = json['servers'];
     final promotion = json['promotion'];
+    final earlier = json['earlierPromotions'];
     if (vault is! String || !_vaultText.hasMatch(vault)) {
       throw const FormatException('a vault is user:<uuid> or space:<uuid>');
     }
@@ -379,7 +434,17 @@ class KmVaultServers {
       throw const FormatException('a promotion record is base64url');
     }
     try {
-      return KmVaultServers(vault: vault, epoch: epoch, servers: entries, promotion: promotion is String ? b64urlDecode(promotion) : null);
+      return KmVaultServers(
+        vault: vault,
+        epoch: epoch,
+        servers: entries,
+        promotion: promotion is String ? b64urlDecode(promotion) : null,
+        earlierPromotions: [
+          if (earlier is List<Object?>)
+            for (final past in earlier.take(64))
+              if (past case {'promotion': final String record}) b64urlDecode(record),
+        ],
+      );
     } on MalformedException catch (e) {
       throw FormatException(e.message);
     }
@@ -398,6 +463,9 @@ class KmVaultServers {
 
   /// The signed promotion record of this epoch (an envelope, `docs/federation.md`), or null at epoch 1.
   final Uint8List? promotion;
+
+  /// The records before [promotion], oldest first, when the server gives them.
+  final List<Uint8List> earlierPromotions;
 
   KmServerEntry get home => servers.first;
 }
@@ -647,7 +715,7 @@ class KmPageGuard {
 
 /// One page of the delta.
 class KmSyncPage {
-  const KmSyncPage({required this.items, required this.cursor, required this.more, this.siblings = const []});
+  const KmSyncPage({required this.items, required this.cursor, required this.more, this.siblings = const [], this.notKept = const []});
 
   final List<KmWireItem> items;
 
@@ -660,7 +728,31 @@ class KmSyncPage {
   /// Every set of versions held beside an item of the account's own vault, listed on every page that isn't a 304,
   /// not only for the items of this page. Empty on a server with no federation.
   final List<KmSiblingSet> siblings;
+
+  /// Changes made on other servers that could not be kept, as served ([kmNotKeptServers]). On the last page only.
+  final List<Object?> notKept;
 }
+
+/// [email] as a server gave it, or empty for the unknown address of an account of another server that this one knows
+/// only through a shared space: a server sends none, and an older one a made-up one.
+String kmKnownEmail(String email) => email.endsWith('@shared-space-copy.invalid') ? '' : email;
+
+/// The changes made on one server under keys the account had since replaced, which could not be kept: [count] items
+/// over the last 90 days, the latest of them in [items].
+typedef KmNotKeptServer = ({String serverId, String? address, int count, List<String> items});
+
+/// The `notKept` of an answer; an entry that isn't one is passed over.
+List<KmNotKeptServer> kmNotKeptServers(Object? json) => [
+  if (json is List<Object?>)
+    for (final entry in json)
+      if (entry is Map<String, Object?> && entry['serverId'] is String && entry['count'] is int && entry['items'] is List<Object?>)
+        (
+          serverId: entry['serverId']! as String,
+          address: entry['address'] is String ? entry['address']! as String : null,
+          count: entry['count']! as int,
+          items: [...(entry['items']! as List<Object?>).whereType<String>()],
+        ),
+];
 
 /// A write of a batch: [item] at its new revision, replacing [expected], or a new item when that is null.
 typedef KmWrite = ({int? expected, Kem1Item item});
@@ -740,6 +832,11 @@ class KmApi {
 
   /// A cursor longer than this goes in the body of a POST, not in the URL.
   static const postCursorLength = 1500;
+
+  /// Sent with every request: the answers this version reads that older apps and extensions don't know. A server names a
+  /// refused proof (`403 proof-refused`) only to a client that asks here, and else answers it as it did before.
+  static const answersHeader = 'x-kemlock-answers';
+  static const _answers = 'proof-refused';
 
   Uri _api(Uri server, String route) => server.replace(path: '${server.path}/kem/v1$route');
 
@@ -970,6 +1067,7 @@ class KmApi {
         items: [for (final item in items) KmWireItem.fromJson(item)],
         cursor: cursor,
         more: more,
+        notKept: json['notKept'] is List<Object?> ? json['notKept']! as List<Object?> : const [],
         siblings: [
           if (siblings is List<Object?>)
             for (final set in siblings) KmSiblingSet.fromJson(set),
@@ -1230,7 +1328,8 @@ class KmApi {
       // said, another host or plain http. The Klavidor API needs none; one is the server's error.
       final request = http.Request(method, url)
         ..followRedirects = false
-        ..headers['Accept'] = accept;
+        ..headers['Accept'] = accept
+        ..headers[answersHeader] = _answers;
       if (headers != null) {
         request.headers.addAll(headers);
       }
@@ -1381,8 +1480,21 @@ KmError _failure(http.Response res, Map<String, Object?>? json) {
     );
   }
   return switch (status) {
-    401 ||
-    403 => KmError(KmProblem.auth, status: status, message: message, slug: slug, invalidToken: status == 401 && _isInvalidToken(res)),
+    // A limit reached is no refusal of the sign-in
+    403 when slug == 'space-limit-reached' || slug == 'send-limit-reached' => KmError(
+      KmProblem.server,
+      status: status,
+      message: message,
+      slug: slug,
+    ),
+    401 || 403 => KmError(
+      KmProblem.auth,
+      status: status,
+      message: message,
+      slug: slug,
+      sendFormat: asInt(json?['format']),
+      invalidToken: status == 401 && _isInvalidToken(res),
+    ),
     410 => KmError(KmProblem.fullSync, status: status, message: message, slug: slug),
     413 => KmError(KmProblem.tooLarge, status: status, message: message, slug: slug, maxSize: asInt(json?['maxSize'])),
     422 => KmError(
@@ -1629,6 +1741,10 @@ class KmConnection {
       return answer;
     });
   }
+
+  /// Renews the tokens now where the access token is about to end. Called before a write whose failure is judged by
+  /// [kmNothingWritten], so that a renewal that fails there is not taken for the write's own answer.
+  Future<void> renewIfDue() => _live();
 
   /// The session, renewed first when its access token is about to end.
   Future<KmSession> _live() async {

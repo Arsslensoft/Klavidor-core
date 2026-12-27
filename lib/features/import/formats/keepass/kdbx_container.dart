@@ -34,7 +34,7 @@ const kdbxMaxArgon2Work = 16 * 1024 * 1024;
 const kdbxMaxArgon2Parallelism = 256;
 
 /// The most rounds AES-KDF may make.
-const kdbxMaxAesRounds = 200000000;
+const kdbxMaxAesRounds = 100000000;
 
 /// The largest database file, and the most data (decrypted, decompressed) one may hold.
 const maxKdbxFileLength = 512 * 1024 * 1024;

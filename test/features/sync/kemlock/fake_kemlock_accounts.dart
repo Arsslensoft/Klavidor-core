@@ -206,6 +206,12 @@ class FakeKemlockAccountServer extends FakeKemlockServer {
   /// then on.
   var enrolConflict = false;
 
+  /// What `GET /account/profile` answers beside the account's id and address.
+  Map<String, Object?> profile = {'hasPassword': true, 'secretKeyVersion': 0};
+
+  /// The bodies `PUT /account/secret-key` was given; the last copy is then what `GET /account/keys` answers.
+  final secretKeyCopies = <Map<String, Object?>>[];
+
   /// The bodies `POST /account/keys/enrol` accepted, and how many it refused.
   final keyEnrolments = <Map<String, Object?>>[];
   var enrolRefusals = 0;
@@ -254,6 +260,20 @@ class FakeKemlockAccountServer extends FakeKemlockServer {
   /// What `GET /devices` lists, as the server's contract words each device.
   var deviceList = <Map<String, Object?>>[];
   final ssoStarts = <Map<String, Object?>>[];
+
+  /// The slug the routes that take a proof refuse with (`proof-required`, `sign-in-again`), or null.
+  String? proofRefusal;
+
+  /// Whether the account has a security key or passkey to prove itself with.
+  var hasProofKey = false;
+
+  /// The bodies `PATCH /account/profile` was given.
+  final profilePatches = <Map<String, Object?>>[];
+
+  http.Response? _refusedProof() {
+    final slug = proofRefusal;
+    return slug == null ? null : problem(slug == 'sign-in-again' ? 400 : 403, slug);
+  }
 
   /// Approval requests by id, and the answers posted for them.
   final approvals = <String, FakeApproval>{};
@@ -446,6 +466,7 @@ class FakeKemlockAccountServer extends FakeKemlockServer {
         final answered = approvals[challenge.replaceFirst('device-challenge-', '')];
         if (answered == null || answered.jkt != jkt) return problem(401, 'unauthorized');
         answered.status = 'used';
+        if (secondStep != null) return _signedIn(jkt);
         return answer(issueTokens(jkt));
       case '/auth/device-key/challenge':
         if (!knownDevices.contains(body['deviceId'])) return problem(401, 'unauthorized');
@@ -593,6 +614,9 @@ class FakeKemlockAccountServer extends FakeKemlockServer {
       final asked = approvals[route.substring('/devices/approvals/'.length)];
       final body = jsonDecode(request.body) as Map<String, Object?>;
       if (asked == null || asked.status != 'pending') return problem(404, 'not-found');
+      if (body['decision'] == 'approve') {
+        if (_refusedProof() case final refused?) return refused;
+      }
       answers.add(body);
       if (body['decision'] == 'approve') {
         asked
@@ -609,11 +633,32 @@ class FakeKemlockAccountServer extends FakeKemlockServer {
       if (b64urlDecode(put['wrappedKey']! as String).length != 92 || put['keyVersion'] != 1) {
         return problem(400, 'invalid-request');
       }
+      if (_refusedProof() case final refused?) return refused;
       passkeyPrfPuts.add(put);
-      passkeyWrap = {'wrappedKey': put['wrappedKey'], 'keyVersion': put['keyVersion']};
+      passkeyWrap = {'wrappedKey': put['wrappedKey'], 'keyVersion': put['keyVersion'], 'wrapVersion': ?put['wrapVersion']};
       return answer({}, status: 204);
     }
     switch ('${request.method} $route') {
+      case 'GET /account/profile':
+        return answer({'userId': userId, 'email': 'me@example.com', ...profile});
+      case 'PATCH /account/profile':
+        if (_refusedProof() case final refused?) return refused;
+        profilePatches.add(jsonDecode(request.body) as Map<String, Object?>);
+        return answer({}, status: 204);
+      case 'POST /account/two-factor/proof/webauthn/options':
+        if (!hasProofKey) return problem(404, 'not-found');
+        return answer({
+          'options': {
+            'publicKey': {'challenge': 'AQID', 'rpId': 'kem.example.com'},
+          },
+        });
+      case 'PUT /account/secret-key':
+        if (_refusedProof() case final refused?) return refused;
+        final body = jsonDecode(request.body) as Map<String, Object?>;
+        if (b64urlDecode(body['sealedSecretKey']! as String).length != 60) return problem(400, 'invalid-request');
+        secretKeyCopies.add(body);
+        material = {...material, 'sealedSecretKey': body['sealedSecretKey']};
+        return answer({}, status: 204);
       case 'GET /devices/approvals':
         return answer({
           'approvals': [

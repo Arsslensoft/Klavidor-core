@@ -10,8 +10,8 @@
 /// - [keyKemlockCache], the items as this phone last opened them, the
 ///   cursor and the manifest (`km_cache.dart`).
 ///
-/// Turning sync off deletes all three. The trusted-device copy on the server
-/// and the hardware key stay until the person removes trust.
+/// Turning sync off deletes all three, and keeps an unfinished replacement of the vault key ([keyKemlockRotation]). The
+/// trusted-device copy on the server and the hardware key stay until the person removes trust.
 ///
 /// Pure Dart, no Flutter.
 library;
@@ -26,6 +26,19 @@ const keyKemlockAccount = 'backmycodes_kemlock_account';
 
 /// Where the opened items, the cursor and the manifest are kept.
 const keyKemlockCache = 'backmycodes_kemlock_cache';
+
+/// Where an unfinished replacement of the vault key is kept (`km_rotation.dart`). Turning sync off or signing out keeps
+/// it, sealed, for the next sign-in; deleting the account or removing it from the device removes it ([kmAccountKeys]).
+/// It goes into no export and no transfer to another phone.
+const keyKemlockRotation = 'backmycodes_kemlock_rotation';
+
+/// Where the keys that still open the items a replacement of the vault key left behind are kept. It goes with the account
+/// ([kmAccountKeys]) and into no export and no transfer to another phone.
+const keyKemlockLeftBehind = 'backmycodes_kemlock_left_behind';
+
+/// Where the shared spaces still to be given new keys are noted, after a replacement of the vault key because someone may
+/// have a copy. It goes with the account ([kmAccountKeys]).
+const keyKemlockSpaceKeys = 'backmycodes_kemlock_space_keys';
 
 /// An access token, the refresh token that renews it, and when each ends.
 class KmTokens {

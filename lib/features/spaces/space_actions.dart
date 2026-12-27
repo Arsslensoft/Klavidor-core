@@ -228,17 +228,23 @@ ChainAction buildLeaveAction({required SpaceState state, required String by, req
     buildRemoveAction(state: state, by: by, member: by, at: at);
 
 /// The `confirm` of [member] by [by], after [by] compared the fingerprint of [bundle], the bundle the server gave for the
-/// member, with the member's own screen. [bundleSignature] is the bundle's self-signature, and [confirmerSig1PrivateKey]
-/// signs the statement under `"confirm"`. A [StateError] when [bundle] isn't the member's.
+/// member, with the member's own screen. [fingerprint] is the 60 digits that were compared: a [bundle] they aren't the
+/// digits of is a [SpaceActionError] `cantApply`, so keys that changed since the comparison are never confirmed.
+/// [bundleSignature] is the bundle's self-signature, and [confirmerSig1PrivateKey] signs the statement under
+/// `"confirm"`. A [StateError] when [bundle] isn't the member's.
 Future<ChainAction> buildConfirmAction({
   required SpaceState state,
   required String by,
   required String member,
   required KeyBundle bundle,
+  required String fingerprint,
   required Uint8List bundleSignature,
   required Uint8List confirmerSig1PrivateKey,
   required int at,
 }) async {
+  if (bundle.fingerprintDigits != fingerprint.trim()) {
+    throw const SpaceActionError(SpaceActionProblem.cantApply, 'these are not the keys that were compared');
+  }
   if (uuidText(bundle.accountId) != member) {
     throw StateError('the bundle is not $member\'s');
   }
@@ -389,10 +395,12 @@ class SpaceActions {
     ),
   );
 
-  /// Confirms [member], whose [bundle] the confirmer compared, then seals the keys they are entitled to.
+  /// Confirms [member], whose [bundle] and its [fingerprint] the confirmer compared, then seals the keys they are
+  /// entitled to. Pass what was compared, never an offer read again.
   Future<SpaceState> confirm({
     required String member,
     required KeyBundle bundle,
+    required String fingerprint,
     required Uint8List bundleSignature,
     required Uint8List confirmerSig1PrivateKey,
   }) async {
@@ -402,6 +410,7 @@ class SpaceActions {
         by: account,
         member: member,
         bundle: bundle,
+        fingerprint: fingerprint,
         bundleSignature: bundleSignature,
         confirmerSig1PrivateKey: confirmerSig1PrivateKey,
         at: now(),

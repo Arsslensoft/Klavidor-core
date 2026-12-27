@@ -15,6 +15,7 @@ import 'package:kemlock_core/features/sync/kemlock/km_account.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_device_key.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_dpop.dart';
+import 'package:kemlock_core/features/sync/kemlock/km_failover.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_host.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_models.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_session.dart';
@@ -62,8 +63,16 @@ class _Rig {
   /// The lists the host handed to its owner to keep in the settings.
   final kept = <KemlockTarget>[];
 
-  Future<void> sync() =>
-      host.sync(_target, const Lists(), const ScopeState(known: []), now: DateTime.utc(2026, 11, 22).millisecondsSinceEpoch);
+  /// What the person was asked about.
+  final asked = <KmHomeChange>[];
+
+  /// What they answer.
+  var agrees = true;
+
+  Future<void> sync() async {
+    await host.sync(_target, const Lists(), const ScopeState(known: []), now: DateTime.utc(2026, 11, 22).millisecondsSinceEpoch);
+    await host.listIdle;
+  }
 }
 
 Map<String, Object?> _entry(String id, String address, String role) => {
@@ -119,6 +128,10 @@ Future<_Rig> _rig() async {
     clientFor: (pin) => pin == 'home' ? home.client : replica.client,
     proofsFor: (session) async => KmDpop(key),
     onList: rig.kept.add,
+    confirmHomeChange: (change) async {
+      rig.asked.add(change);
+      return rig.agrees;
+    },
   );
   return rig;
 }
@@ -146,6 +159,23 @@ void main() {
 
     expect(rig.replica.events, contains('sync'));
     expect(rig.replica.requests.map((r) => r.url.path), contains('/kem/v1/auth/device-key/verify'));
+  });
+
+  test('a list naming a new address is not taken until the person agrees', () async {
+    final rig = await _rig();
+    rig.agrees = false;
+    rig.home.vaults = [
+      _vault([_entry(_homeId, 'https://kem.example.com', 'home'), _entry(_replicaId, _replicaUrl, 'replica')]),
+    ];
+
+    await rig.sync();
+
+    expect(rig.asked.single.added, [Uri.parse(_replicaUrl)]);
+    expect(rig.asked.single.movesHome, isFalse);
+    expect(rig.kept, isEmpty);
+    rig.home.respond = (request) async => _down(request);
+    await expectLater(rig.sync(), throwsA(isA<KmError>().having((e) => e.problem, 'problem', KmProblem.network)));
+    expect(rig.replica.requests, isEmpty, reason: 'nothing is sent to the address that was not agreed to');
   });
 
   test('without the list the home is all the phone knows, and a home that is down is unreachable', () async {

@@ -98,12 +98,16 @@ class _Phone {
     onAway: away.add,
     // F's certificate is one the phone trusts, so it has no pin: the fake is told apart by D's
     onList: (next) => target = next,
+    confirmHomeChange: (change) async => true,
   );
 
   /// The app is closed and opened again.
   void restart() => host = _newHost();
 
-  Future<void> sync() => host.sync(target, const Lists(), const ScopeState(known: []), now: now.millisecondsSinceEpoch);
+  Future<void> sync() async {
+    await host.sync(target, const Lists(), const ScopeState(known: []), now: now.millisecondsSinceEpoch);
+    await host.listIdle;
+  }
 
   Future<KmSession> session() async => KmSession.fromJson(await values.load(keyKemlockSession) as Map<String, Object?>);
 

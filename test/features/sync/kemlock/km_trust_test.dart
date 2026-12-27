@@ -32,8 +32,18 @@ class _Keys implements KmKeyWrapper {
   @override
   Future<Uint8List> wrap(String tag, Uint8List key) async => Uint8List.fromList([keys[tag]!, ...key]);
 
+  /// The tags of the keys that asked for the person, each time one did.
+  final asked = <String>[];
+
+  /// Whether the person turns the next request down.
+  var refuses = false;
+
   @override
   Future<Uint8List> unwrap(String tag, Uint8List wrapped) async {
+    if (tag.startsWith('trust2.')) {
+      asked.add(tag);
+      if (refuses) throw const KmTrustCancelled();
+    }
     if (keys[tag] != wrapped.first) throw StateError('not this key’s wrap');
     return wrapped.sublist(1);
   }
@@ -112,6 +122,23 @@ void main() {
     });
   }
 
+  for (final (status, slug) in [(408, 'request-timeout'), (401, 'invalid-dpop-proof')]) {
+    test('an upload stored but answered $status leaves a copy that opens, and so does the next try', () async {
+      await trustAgain();
+      server.respond = (request) async {
+        final answer = await server.handle(request);
+        return request.method == 'PUT' ? server.problem(status, slug) : answer;
+      };
+      await expectLater(trustAgain(), throwsA(isA<KmError>()));
+      server.respond = null;
+      expect(await opened(), _root);
+
+      await trustAgain();
+      expect(keys.keys, hasLength(1));
+      expect(await opened(), _root);
+    });
+  }
+
   test('a refused upload keeps the key in use and no other', () async {
     await trustAgain();
     final before = {...keys.keys};
@@ -122,6 +149,96 @@ void main() {
     expect(keys.keys, before);
     server.respond = null;
     expect(await opened(), _root);
+  });
+
+  test('trusting asks the person nothing', () async {
+    await trustAgain();
+    await trustAgain();
+
+    expect(keys.asked, isEmpty);
+  });
+
+  test('opening asks for the person, and a refusal opens nothing', () async {
+    await trustAgain();
+    keys.refuses = true;
+
+    await expectLater(opened(), throwsA(isA<KmTrustCancelled>()));
+    expect(keys.asked, hasLength(1));
+  });
+
+  /// The copy and the key as an earlier version left them.
+  Future<String> trustAsBefore() async {
+    final older = 'trust.main.account';
+    final before = KmTrust(wrapper: keys);
+    await before.trust(
+      api: api,
+      server: FakeKemlockServer.url,
+      token: token,
+      tag: older,
+      rootKey: _root,
+      accountId: _account,
+      deviceId: _device,
+      keyVersion: 1,
+    );
+    return older;
+  }
+
+  Future<void> upgrade() => trust.upgrade(
+    api: api,
+    server: FakeKemlockServer.url,
+    token: token,
+    tag: _tag,
+    rootKey: _root,
+    accountId: _account,
+    deviceId: _device,
+    keyVersion: 1,
+  );
+
+  test('a trust of an earlier version moves to a key that asks, with no prompt', () async {
+    final older = await trustAsBefore();
+
+    await upgrade();
+
+    expect(keys.asked, isEmpty);
+    expect(keys.keys.keys, [_tag]);
+    expect(keys.keys, isNot(contains(older)));
+    expect(await opened(), _root);
+  });
+
+  test('the first opening after the update moves the trust', () async {
+    await trustAsBefore();
+
+    expect(await opened(), _root);
+
+    expect(keys.keys.keys, [_tag]);
+  });
+
+  test('a trust removed from another device loses its old key and is not made again', () async {
+    await trustAsBefore();
+    await api.deleteKeyCopy(FakeKemlockServer.url, token);
+
+    await upgrade();
+
+    expect(keys.keys, isEmpty);
+    expect(await api.keyCopy(FakeKemlockServer.url, token), isNull);
+  });
+
+  test('a copy sent with other things is made beside the key in use, which still opens the stored one', () async {
+    await trustAgain();
+    final before = {...keys.keys};
+
+    final sealed = await trust.sealBeside(tag: _tag, rootKey: _root, accountId: _account, deviceId: _device, keyVersion: 2);
+
+    expect(sealed, isNotNull);
+    expect(before.keys, contains(sealed!.spare));
+    expect(keys.keys.keys, containsAll(before.keys));
+    expect(keys.keys, hasLength(2));
+    expect(await opened(), _root);
+  });
+
+  test('a phone that holds no trust has no copy to send', () async {
+    expect(await trust.sealBeside(tag: _tag, rootKey: _root, accountId: _account, deviceId: _device, keyVersion: 2), isNull);
+    expect(keys.keys, isEmpty);
   });
 
   test('removing trust deletes both keys', () async {

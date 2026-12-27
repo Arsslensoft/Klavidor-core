@@ -12,9 +12,11 @@ import 'package:kemlock_core/crypto/account/encoding.dart';
 import 'package:kemlock_core/crypto/account/first_password.dart';
 import 'package:kemlock_core/crypto/account/password_wrap.dart';
 import 'package:kemlock_core/crypto/account/secret_key.dart';
+import 'package:kemlock_core/crypto/account/secret_key_copy.dart';
 import 'package:kemlock_core/crypto/account/sig1.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_account.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_account_changes.dart';
+import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_fresh_proof.dart';
 import 'package:test/test.dart';
 
@@ -23,17 +25,41 @@ import 'km_account_kit.dart';
 
 const _profile = KmProfile(userId: kmTestUser, email: 'me@example.com', hasPassword: false, canSetFirstPassword: true);
 
+int _strong(String password, List<String> userInputs) => 4;
+
 void main() {
   late List<Seen> seen;
   late KmAccountChanges changes;
   late KmAccount account;
+  var features = <String>[];
+  String? keptCopy;
+  // What the two writes are answered; null accepts them
+  http.Response? answer;
+  // What the server keeps of a write before it answers, and the password's wrap it then holds
+  void Function(Map<String, Object?> body)? written;
+  String? keptWrap;
+  final secretKey = KmSecretKeyV2.generate();
 
   Future<http.Response> server(http.Request request, Object? body) async {
     switch ('${request.method} ${request.url.path.replaceFirst('/kem/v1', '')}') {
       case 'POST /account/password/first/start':
         return jsonResponse({'response': b64urlEncode(Uint8List(32)), 'ticket': b64urlEncode(utf8.encode('a ticket'))});
       case 'POST /account/password/first':
-        return http.Response('', 204);
+      case 'PUT /account/secret-key':
+        written?.call(body! as Map<String, Object?>);
+        return answer ?? http.Response('', 204);
+      case 'GET /account/keys':
+        return jsonResponse({'keyVersion': 1, 'sealedSecretKey': ?keptCopy, 'wrappedRootKey': ?keptWrap});
+      case 'GET /config':
+        return jsonResponse({
+          'server': 'kemlock-server',
+          'serverId': '00000000-0000-4000-8000-000000000001',
+          'domain': 'km.example',
+          'version': '0.6.0',
+          'apiVersions': ['v1'],
+          'features': features,
+          'setup': 'complete',
+        });
       default:
         return http.Response('', 404);
     }
@@ -41,6 +67,11 @@ void main() {
 
   setUp(() async {
     seen = [];
+    features = [];
+    keptCopy = null;
+    answer = null;
+    written = null;
+    keptWrap = null;
     final blank = testAccount();
     final privateKey = Uint8List.fromList(List.generate(Sig1.privateKeyLength, (i) => i));
     account = KmAccount(
@@ -102,21 +133,33 @@ void main() {
   });
 
   test('with no passkey, the account’s signing key signs the ticket, the new records and their settings', () async {
-    await changes.setFirstPassword(profile: _profile, account: account, password: 'first password 12');
+    await changes.setFirstPassword(
+      profile: _profile,
+      account: account,
+      password: 'first password 12',
+      strength: _strong,
+      secretKey: secretKey,
+      heldSecretKey: null,
+    );
 
-    expect(seen.map((s) => s.path), ['/account/password/first/start', '/account/password/first']);
+    expect(seen.where((s) => s.method == 'POST').map((s) => s.path), ['/account/password/first/start', '/account/password/first']);
     final body = sent();
     expect(body.containsKey('proof'), isFalse);
+    expect(body['secretKeyVersion'], 2, reason: 'an account never gets a password without a Secret Key');
+    expect(body.containsKey('sealedSecretKey'), isFalse, reason: 'the server lists no secret-key');
     final message = messageOf(body);
     final signature = b64urlDecode(body['keyProof']! as String);
     expect(await Sig1.verify(account.sig1PublicKey, message, signature, context: SignContext.firstPassword), isTrue);
     expect(await Sig1.verify(account.sig1PublicKey, message, signature, context: SignContext.itemWrite), isFalse);
 
     final kdf = body['kdf']! as Map<String, Object?>;
-    final master = await deriveMasterKey('first password 12', b64urlDecode(kdf['salt']! as String), runner: cheapArgon2);
-    final root = await unwrapRootWithPassword(
-      masterKey: master,
-      exportKey: FakeKmOpaque.exportKey(master),
+    final salt = b64urlDecode(kdf['salt']! as String);
+    final master = await deriveMasterKey('first password 12', salt, runner: cheapArgon2);
+    final authSecret = derive2skdAuthSecretV3(passwordKey: master, secretKey: secretKey.bytes, salt: salt);
+    final root = await unwrapRootWithPasswordV3(
+      passwordKey: master,
+      secretKey: secretKey.bytes,
+      exportKey: FakeKmOpaque.exportKey(authSecret),
       accountId: uuidBytes(account.accountId),
       keyVersion: 1,
       wrapped: b64urlDecode(body['wrappedRootKey']! as String),
@@ -124,24 +167,93 @@ void main() {
     expect(root, account.rootKey);
   });
 
-  test('the Secret Key version that is sent is the one signed', () async {
-    await changes.setFirstPassword(
-      profile: const KmProfile(
-        userId: kmTestUser,
-        email: 'me@example.com',
-        hasPassword: false,
-        canSetFirstPassword: true,
-        secretKeyVersion: 1,
-      ),
-      account: account,
-      password: 'first password 12',
-      secretKey: KmHeldSecretKey(v1: KmSecretKey.generate()),
+  test('the sealed copy goes with the first password, and a Secret Key made before is the one to use', () async {
+    features = ['secret-key'];
+    keptCopy = b64urlEncode(
+      await sealSecretKey(rootKey: account.rootKey, accountId: uuidBytes(account.accountId), keyVersion: 1, secretKey: secretKey),
     );
 
-    final body = sent();
-    expect(body['secretKeyVersion'], 1);
-    final signature = b64urlDecode(body['keyProof']! as String);
-    expect(await Sig1.verify(account.sig1PublicKey, messageOf(body), signature, context: SignContext.firstPassword), isTrue);
+    await expectLater(
+      changes.setFirstPassword(
+        profile: _profile,
+        account: account,
+        password: 'first password 12',
+        strength: _strong,
+        secretKey: KmSecretKeyV2.generate(),
+        heldSecretKey: null,
+      ),
+      throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.otherSecretKey)),
+    );
+    expect(seen.where((s) => s.method == 'POST'), isEmpty);
+
+    await changes.setFirstPassword(
+      profile: _profile,
+      account: account,
+      password: 'first password 12',
+      strength: _strong,
+      secretKey: secretKey,
+      heldSecretKey: null,
+    );
+
+    final copy = await openSecretKey(
+      rootKey: account.rootKey,
+      accountId: uuidBytes(account.accountId),
+      keyVersion: 1,
+      sealed: b64urlDecode(sent()['sealedSecretKey']! as String),
+    );
+    expect(copy, secretKey);
+  });
+
+  test('a first password or a copy whose write may have been made is unconfirmed, and is not sent again', () async {
+    features = ['secret-key'];
+    final unconfirmed = throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.unconfirmed));
+    for (final given in [
+      jsonResponse({'type': 'urn:kemlock:problem:request-timeout'}, 408),
+      http.Response('', 504),
+      http.Response('{}', 401, headers: {'content-type': 'application/problem+json', 'www-authenticate': 'DPoP error="invalid_token"'}),
+    ]) {
+      answer = given;
+      seen.clear();
+      await expectLater(
+        changes.setFirstPassword(
+          profile: _profile,
+          account: account,
+          password: 'first password 12',
+          strength: _strong,
+          secretKey: secretKey,
+          heldSecretKey: null,
+        ),
+        unconfirmed,
+      );
+      await expectLater(changes.saveSecretKeyCopy(account, secretKey), unconfirmed);
+
+      expect(seen.where((s) => s.path == '/account/password/first'), hasLength(1), reason: '${given.statusCode}');
+      expect(seen.where((s) => s.method == 'PUT' && s.path == '/account/secret-key'), hasLength(1), reason: '${given.statusCode}');
+    }
+  });
+
+  test('"the account moved on" after a write that was made is that write made', () async {
+    features = ['secret-key'];
+    answer = jsonResponse({'type': 'urn:kemlock:problem:account-changed'}, 409);
+
+    written = (body) => keptCopy = body['sealedSecretKey']! as String;
+    await changes.saveSecretKeyCopy(account, secretKey);
+
+    keptCopy = null;
+    written = (body) => keptWrap = body['wrappedRootKey']! as String;
+    await changes.setFirstPassword(
+      profile: _profile,
+      account: account,
+      password: 'first password 12',
+      strength: _strong,
+      secretKey: secretKey,
+      heldSecretKey: null,
+    );
+
+    // Where the keys are not the ones sent, it is the refusal it says
+    keptWrap = null;
+    written = null;
+    await expectLater(changes.saveSecretKeyCopy(account, secretKey), throwsA(isA<KmError>()));
   });
 
   test('a passkey’s answer goes alone, with no key proof', () async {
@@ -149,6 +261,9 @@ void main() {
       profile: _profile,
       account: account,
       password: 'first password 12',
+      strength: _strong,
+      secretKey: secretKey,
+      heldSecretKey: null,
       passkey: const KmFreshProof.webauthn({'id': 'cred'}),
     );
 
@@ -164,9 +279,42 @@ void main() {
         profile: const KmProfile(userId: kmTestUser, email: 'me@example.com', hasPassword: false, canSetFirstPassword: true, twoStep: true),
         account: account,
         password: 'first password 12',
+        strength: _strong,
+        secretKey: secretKey,
+        heldSecretKey: null,
       ),
       throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.proofNeeded)),
     );
     expect(seen, isEmpty);
+  });
+
+  test('a key this device keeps is the one a first password uses, when the server\'s copy says nothing', () async {
+    await expectLater(
+      changes.setFirstPassword(
+        profile: _profile,
+        account: account,
+        password: 'first password 12',
+        strength: _strong,
+        secretKey: KmSecretKeyV2.generate(),
+        heldSecretKey: secretKey,
+      ),
+      throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.otherSecretKey)),
+    );
+    expect(seen.where((s) => s.method == 'POST'), isEmpty);
+  });
+
+  test('the server\'s copy is never replaced by another key, and the same key is left as it is', () async {
+    features = ['secret-key'];
+    keptCopy = b64urlEncode(
+      await sealSecretKey(rootKey: account.rootKey, accountId: uuidBytes(account.accountId), keyVersion: 1, secretKey: secretKey),
+    );
+
+    await expectLater(
+      changes.saveSecretKeyCopy(account, KmSecretKeyV2.generate(), proof: const KmFreshProof.code('123456')),
+      throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.otherSecretKey)),
+    );
+    await changes.saveSecretKeyCopy(account, secretKey);
+
+    expect(seen.where((s) => s.method == 'PUT'), isEmpty);
   });
 }

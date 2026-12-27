@@ -72,8 +72,8 @@ bool assetLinksNameApp(Object? statements, String package) {
   return false;
 }
 
-/// The WebAuthn `PublicKeyCredentialRequestOptions` for [options], as JSON, with the PRF asked for [prfInput]. The
-/// allow list is empty for the server's discoverable credentials, so the provider offers the phone's passkeys for it.
+/// The WebAuthn `PublicKeyCredentialRequestOptions` for [options], as JSON, with the PRF asked for [prfInput], or not
+/// asked at all for an empty one. The allow list is empty for the server's discoverable credentials, so the provider offers the phone's passkeys for it.
 String platformPasskeyRequest(KmPasskeyOptions options, Uint8List prfInput) => jsonEncode({
   'challenge': b64urlEncode(options.challenge),
   'rpId': options.rpId,
@@ -82,11 +82,12 @@ String platformPasskeyRequest(KmPasskeyOptions options, Uint8List prfInput) => j
   'allowCredentials': [
     for (final id in options.credentialIds) {'type': 'public-key', 'id': b64urlEncode(id)},
   ],
-  'extensions': {
-    'prf': {
-      'eval': {'first': b64urlEncode(prfInput)},
+  if (prfInput.isNotEmpty)
+    'extensions': {
+      'prf': {
+        'eval': {'first': b64urlEncode(prfInput)},
+      },
     },
-  },
 });
 
 /// The assertion in the credential provider's JSON answer. A PRF output that isn't 32 bytes is no output.

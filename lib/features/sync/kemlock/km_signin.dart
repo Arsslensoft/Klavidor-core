@@ -13,6 +13,11 @@
 /// 3. [KmSignIn.secondStep] when the server owes one: an authenticator code, an email code ([KmSignIn.sendEmailCode]
 ///    mails it), a security key ([KmSignIn.securityKeyOptions] and [KmSignIn.securityKeyStep]) or the account's
 ///    recovery code, which every account has and which is always offered. Duo and a YubiKey OTP are not supported by the server.
+///
+/// Which key derivation a password sign-in uses is this device's own decision: with a Secret Key held for the account or
+/// typed in the form, the one for that key; without one, the password alone. What the server's prelogin says about a
+/// Secret Key is not read.
+///
 /// 4. The account opens by the password, by [KmSignIn.openWithTrust], by a
 ///    passkey's PRF output ([KmSignIn.openWithPrf]) or by an approval's root
 ///    key ([KmSignIn.openWithRoot]). An account that single sign-on made, and
@@ -28,12 +33,14 @@ import 'dart:typed_data';
 import '../../../crypto/account/argon2id.dart';
 import '../../../crypto/account/bundle.dart';
 import '../../../crypto/account/encoding.dart';
+import '../../../crypto/account/fingerprint_check.dart';
 import '../../../crypto/account/keys.dart';
 import '../../../crypto/account/kx1.dart';
 import '../../../crypto/account/password_wrap.dart';
 import '../../../crypto/account/prf_wrap.dart';
 import '../../../crypto/account/private_keys.dart';
 import '../../../crypto/account/secret_key.dart';
+import '../../../crypto/account/secret_key_copy.dart';
 import '../../../crypto/account/sig1.dart';
 import '../../../crypto/account/sig2.dart';
 import '../../../crypto/bytes.dart' show constantTimeEquals;
@@ -41,8 +48,10 @@ import '../../../crypto/opaque/opaque2_client.dart';
 import '../../../crypto/opaque/opaque_client.dart';
 import '../../../crypto/opaque/opaque_messages.dart';
 import 'km_account.dart';
+import 'km_account_changes.dart' show KmAccountError;
 import 'km_api.dart';
 import 'km_auth_api.dart';
+import 'km_marks.dart';
 import 'km_session.dart';
 import 'km_trust.dart';
 
@@ -54,6 +63,18 @@ enum KmSignInIssue {
   /// The server answered with a weaker protocol or key version than this phone saw for the account before;
   /// nothing derived from the password was sent. The sheet points to the server's address.
   downgrade,
+
+  /// The person compared the fingerprint of the keys a passkey's old copy gave, and it didn't match: the session was
+  /// ended and nothing was kept.
+  fingerprintMismatch,
+
+  /// The account signs in with `opaque2`, and this device holds no identity key for the server from before
+  /// ([KmSignIn.pinnedOpaque2ServerKey]): the server's own word isn't taken. Nothing derived from the password was sent.
+  serverKeyUnknown,
+
+  /// The root key in hand came from a copy of another key version than the keys the server answered
+  /// ([KmSignIn.openWithRoot]). Nothing was opened.
+  otherKeyVersion,
 
   /// The server's key-derivation cost is outside the bounds Klavidor holds it to. Stopped before any work.
   kdfBounds,
@@ -85,8 +106,8 @@ enum KmSignInIssue {
   /// they are, whichever way they signed in: "Sign in with SSO instead." [KmSignInError.detail] names the space.
   ssoRequired,
 
-  /// The account uses 2SKD (`secretKeyVersion >= 1`), and this device does not yet hold the `KL1-...` Secret Key:
-  /// prompt the user to enter or scan their Secret Key from their Emergency Sheet.
+  /// This device has used a Secret Key for the account before and holds none now: prompt the user to enter or scan it
+  /// from their Emergency Sheet. Nothing was sent.
   secretKeyRequired,
 
   /// The sign-in re-keyed the account's OPAQUE record, which ends every session of the account, this device's too, and this device has
@@ -164,9 +185,17 @@ KmSignInError _refused(KmError error) => switch (kmSignInFailure(error)) {
 
 /// A sign-in that stopped.
 class KmSignInError implements Exception {
-  const KmSignInError(this.issue, {this.detail});
+  const KmSignInError(this.issue, {this.detail, this.secretKeyMayBeMissing = false, this.usedHeldSecretKey = false});
 
   final KmSignInIssue issue;
+
+  /// For [KmSignInIssue.wrongPassword] of a sign-in that used no Secret Key: either the password is wrong, or the account
+  /// has a Secret Key that has to be entered. The server doesn't say which.
+  final bool secretKeyMayBeMissing;
+
+  /// For [KmSignInIssue.wrongPassword] of a sign-in that used the Secret Key this device keeps: the password is wrong, or
+  /// the key was replaced on another device. The screen says so and offers the field for another key.
+  final bool usedHeldSecretKey;
 
   /// What stopped it, for logs: the methods named, the cost refused.
   final String? detail;
@@ -309,14 +338,15 @@ class Opaque2KmOpaque2 implements KmOpaque2 {
 }
 
 /// The fixed bounds the server's Argon2id settings are held to before any work (Amethystora's, in the design):
-/// 2 to 10 passes, 16 to 1,024 MiB and 1 to 16 lanes, over a 16-byte salt.
+/// 3 to 10 passes, 64 to 1,024 MiB and 4 to 16 lanes, over a 16-byte salt. The floor is what every account is made
+/// with (`Argon2idSettings()`), so no account has less.
 void checkArgon2Bounds(Argon2idSettings settings, Uint8List salt) {
   final ok =
-      settings.iterations >= 2 &&
+      settings.iterations >= 3 &&
       settings.iterations <= 10 &&
-      settings.memoryKiB >= 16 * 1024 &&
+      settings.memoryKiB >= 64 * 1024 &&
       settings.memoryKiB <= 1024 * 1024 &&
-      settings.parallelism >= 1 &&
+      settings.parallelism >= 4 &&
       settings.parallelism <= 16 &&
       salt.length == Argon2idSettings.saltLength;
   if (!ok) throw KmSignInError(KmSignInIssue.kdfBounds, detail: '$settings, salt ${salt.length} bytes');
@@ -364,7 +394,41 @@ class KmSecondStep extends KmSignInStep {
 /// with the trusted-device copy, an approval or the password, or, when it has no keys yet, make them
 /// ([KmSignIn.enrolKeys]).
 class KmSignedIn extends KmSignInStep {
-  const KmSignedIn({required this.session, this.account, this.newAccount = false, this.mfaViaSso = false});
+  const KmSignedIn({
+    required this.session,
+    this.account,
+    this.newAccount = false,
+    this.mfaViaSso = false,
+    this.secretKey,
+    this.secretKeyKeyVersion,
+    this.replaceKeptSecretKey = false,
+    this.secretKeyNotice,
+    this.passkeyNotice,
+    this.replaceVaultKey = false,
+  });
+
+  /// Set by a passkey sign-in that did not open the account, or has something left to say about its copy.
+  final KmPasskeyNotice? passkeyNotice;
+
+  /// An old copy of the root key, which opens without the Secret Key, opened the account, whether or not it could be
+  /// replaced: note it, and offer to replace the vault key.
+  final bool replaceVaultKey;
+
+  /// The account's Secret Key, when the account was opened and this sign-in proved one: the one the password or a
+  /// passkey's copy used, else the server's sealed copy. A key only held or typed, that opened nothing and is not the
+  /// copy, is not handed back. The host keeps it, sealed with the sync credentials, and pins version 2 for the address
+  /// ([replaceKeptSecretKey]).
+  final KmSecretKeyV2? secretKey;
+
+  /// Whether [secretKey] goes over a key the host already keeps for this account: it was used, or is the one held, or
+  /// replaced it. When false the host saves it only if it keeps none.
+  final bool replaceKeptSecretKey;
+
+  /// With [secretKey]: the account key version to keep beside it, and to give the next [KmSignIn.secretKeyKeyVersion].
+  final int? secretKeyKeyVersion;
+
+  /// Set when the server's copy of the Secret Key is not what it should be: tell the person.
+  final KmSecretKeyNotice? secretKeyNotice;
 
   final KmSession session;
   final KmAccount? account;
@@ -375,6 +439,105 @@ class KmSignedIn extends KmSignInStep {
   /// The provider did multi-factor authentication, so Klavidor's own second step was skipped.
   final bool mfaViaSso;
 }
+
+/// What the server's sealed copy of the Secret Key says about the key this device holds.
+enum KmSecretKeyNotice {
+  /// The copy doesn't open with the account's root key. The held key stays.
+  copyUnreadable,
+
+  /// The copy is of another key than the one this sign-in was given, at the key version that one is kept at. A kept key
+  /// stays.
+  copyDiffers,
+
+  /// The account's keys are of a higher version than the held key was kept at, and the copy is another key: the key was
+  /// replaced on another device. The new one is the one handed out, to go over the old.
+  replaced,
+
+  /// Only from a passkey's enrolment: the account's keys were replaced since this vault was opened, so no copy of them
+  /// was made for the passkey.
+  otherKeyVersion,
+}
+
+/// What the person answers when an old passkey copy has to be compared ([KmPasskeyPrompts.fingerprint]).
+sealed class KmFingerprintAnswer {
+  const KmFingerprintAnswer();
+}
+
+/// The groups asked, as read from another of the person's devices or a Recovery Kit.
+final class KmTypedGroups extends KmFingerprintAnswer {
+  const KmTypedGroups(this.groups);
+
+  final List<String> groups;
+}
+
+/// The person has no other signed-in device, no Recovery Kit and no password, read the warning and goes on all the same:
+/// someone who controlled this server could have prepared the copy. Taken only for an account with no password.
+final class KmNothingToCompare extends KmFingerprintAnswer {
+  const KmNothingToCompare();
+}
+
+/// What only the person can give while a passkey opens the account. Each may be asked once.
+abstract interface class KmPasskeyPrompts {
+  /// This device holds no Secret Key that opens the passkey's copy: the person types or scans it. Null to leave the
+  /// account to be opened another way.
+  Future<KmSecretKeyV2?> secretKey();
+
+  /// The passkey's copy is of the old kind and the account's keys are not ones this device has seen: the person types
+  /// the groups [check] asks of the fingerprint another of their devices shows ([KmTypedGroups]). Null to leave it.
+  ///
+  /// With [mayHaveNothing], which is so for an account with no password, the screen also offers "I have nothing to
+  /// compare with", never as the default. It then says in plain words that someone who controlled this server could
+  /// have prepared this copy, and to go on only if this is the person's own server or they trust who runs it, and
+  /// answers [KmNothingToCompare] only if they do.
+  Future<KmFingerprintAnswer?> fingerprint(KmFingerprintCheck check, {required bool mayHaveNothing});
+
+  /// This device has seen a newer copy of this passkey than the old one served, which is refused. True when the person
+  /// takes the refusal back after the same kind of warning, as after restoring their server from a backup; the copy is
+  /// then compared like any old one.
+  Future<bool> takeBackRefusal();
+
+  /// An account with no password gets a Secret Key: show the Emergency Sheet of [key] and answer true once the person
+  /// typed its last group.
+  Future<bool> keepNewSecretKey(KmSecretKeyV2 key);
+}
+
+/// Why a passkey signed in without opening the account, or what is left to do after it opened it.
+enum KmPasskeyNotice {
+  /// Not opened: the copy needs the Secret Key, and this device has none.
+  secretKeyNeeded,
+
+  /// Not opened: the Secret Key held or typed doesn't open the copy.
+  secretKeyWrong,
+
+  /// Not opened: an old copy, and the fingerprint was not compared.
+  fingerprintNotChecked,
+
+  /// Not opened: an old copy of a passkey this device has seen hold a new one.
+  oldCopyRefused,
+
+  /// Not opened: a copy this version doesn't know.
+  unknownCopy,
+
+  /// Not opened: the passkey's copy is of another key version than the account's keys.
+  otherKeyVersion,
+
+  /// Opened. The old copy stays until the account has a Secret Key this device holds: add one in Security.
+  upgradeNeedsSecretKey,
+
+  /// Opened. The server does not hold the new Secret Key whose sheet was just kept: that sheet is of no use.
+  newSecretKeyNotSaved,
+
+  /// Opened. There is no telling whether the server took the new Secret Key whose sheet was just kept: keep the sheet
+  /// until the next sign-in shows whether it is the account's.
+  newSecretKeyUnconfirmed,
+
+  /// Opened, and the old copy could not be replaced.
+  copyNotReplaced,
+}
+
+/// What a passkey's copy gave ([KmSignIn.openWithPasskey]): the open account, or why it isn't, and whether the person
+/// is to be offered a new vault key because an old copy was in use until now.
+typedef KmPasskeyOpened = ({KmAccount? account, KmPasskeyNotice? notice, bool replaceVaultKey});
 
 /// The key version of the first keys an account has.
 const _firstKeyVersion = 1;
@@ -393,12 +556,15 @@ class KmSignIn {
     this.deviceKey,
     this.secretKey,
     this.secretKeyV2,
+    this.secretKeyKeyVersion,
+    this.secretKeyAccountId,
     this.minSecretKeyVersion = 0,
     this.rememberSecretKeyVersion,
     this.minAuthProtocolVersion = 1,
     this.rememberAuthProtocolVersion,
     this.pinnedOpaque2ServerKey,
     this.rememberOpaque2ServerKey,
+    this.marks,
     this.argon2 = isolateArgon2id,
     this.clock = DateTime.now,
   }) : auth = KmAuthApi(api, clock: clock);
@@ -421,8 +587,21 @@ class KmSignIn {
   /// Optional 256-bit client Secret Key (`sk2`) held on this device for PQ 2SKD (`v3`) accounts.
   final KmSecretKeyV2? secretKeyV2;
 
-  /// Highest `secretKeyVersion` this device has previously verified for `(server, email)`. Any lower version in
-  /// `prelogin` is refused with [KmSignInIssue.downgrade] before Argon2id runs.
+  /// The account key version this device keeps beside [secretKeyV2]; null when it kept none, which counts as the first.
+  final int? secretKeyKeyVersion;
+
+  /// The account [secretKeyV2] is kept for: the key is ignored for any other. Null when the host can't say.
+  final String? secretKeyAccountId;
+
+  /// The held key, unless it is kept for another account than [accountId].
+  KmSecretKeyV2? _heldKeyFor(String accountId) {
+    final owner = secretKeyAccountId;
+    return owner == null || owner.toLowerCase() == accountId.toLowerCase() ? secretKeyV2 : null;
+  }
+
+  /// Highest `secretKeyVersion` this device has previously verified for `(server, email)`. A sign-in that has no key
+  /// of at least that version stops with [KmSignInIssue.secretKeyRequired] before anything is sent: the password alone
+  /// is never tried again for an account that had a Secret Key here.
   final int minSecretKeyVersion;
 
   /// Called once a `v2`/`v3` (2SKD) OPAQUE server proof verifies, pinning `minSecretKeyVersion` locally.
@@ -435,11 +614,16 @@ class KmSignIn {
   /// Called once an `opaque2` server proof verifies, pinning `minAuthProtocolVersion` locally.
   final Future<void> Function(int version)? rememberAuthProtocolVersion;
 
-  /// Locally pinned 2,624-byte `sig2` server identity public key for `opaque2`, if previously seen.
+  /// The server's 2,624-byte `sig2` identity public key as this device already holds it (a stored pin, or the vault's
+  /// server list). An `opaque2` sign-in needs it: it is never taken from the server on first use.
   final Uint8List? pinnedOpaque2ServerKey;
 
-  /// Called once `serverKx1Sig` and `opaque2` login succeed, pinning the server's `sig2` identity key.
+  /// Called once `serverKx1Sig` and `opaque2` login succeed, with the identity key that checked out.
   final Future<void> Function(Uint8List identityKey)? rememberOpaque2ServerKey;
+
+  /// What this device has seen of accounts before. With it, a server that answers older keys than this device has
+  /// seen stops the sign-in ([KmKeysWentBack]) before anything of the account is read or written.
+  final KmMarks? marks;
 
   final Argon2idRunner argon2;
 
@@ -452,6 +636,10 @@ class KmSignIn {
   Uint8List? _authSecret;
   Uint8List? _activeSecretKeyBytes;
   int _secretKeyVersion = 0;
+  KmSecretKeyV2? _accountSecretKey;
+  int? _accountSecretKeyVersion;
+  var _replaceKeptSecretKey = false;
+  KmSecretKeyNotice? _secretKeyNotice;
   int _authProtocolVersion = 1;
   int? _rekeyOpaqueEpoch;
   Uint8List? _exportKey;
@@ -481,10 +669,44 @@ class KmSignIn {
   /// Whether the server lists [feature] in its config. Before the config was read, everything is allowed.
   bool _has(String feature) => _features?.contains(feature) ?? true;
 
+  /// Whether the config was read and lists [feature]: what a field a server must know to take is sent on.
+  bool _lists(String feature) => _features?.contains(feature) ?? false;
+
+  /// The account's Secret Key, once the account was opened and one was proved ([KmSignedIn.secretKey]).
+  KmSecretKeyV2? get accountSecretKey => _accountSecretKey;
+
+  /// The account key version to keep beside [accountSecretKey].
+  int? get accountSecretKeyVersion => _accountSecretKeyVersion;
+
+  /// Whether [accountSecretKey] goes over a key already kept ([KmSignedIn.replaceKeptSecretKey]).
+  bool get replaceKeptSecretKey => _replaceKeptSecretKey;
+
+  /// What is wrong with the server's copy of the Secret Key, once the account was opened.
+  KmSecretKeyNotice? get secretKeyNotice => _secretKeyNotice;
+
   /// The account's keys, from `GET /account/keys` when the server lists `account-keys`.
   Future<KmAccountMaterial> _material(KmSession session) {
     if (!_has('account-keys')) throw const KmSignInError(KmSignInIssue.unsupported, detail: 'the server has no account-keys');
     return auth.accountKeys(server, session.tokens.access);
+  }
+
+  /// [_material], stopped before it is used when it is behind what this device has seen ([KmKeysWentBack]). The keys
+  /// aren't proved to be the account's here: opening them does that, and only then is the mark raised.
+  Future<KmAccountMaterial> _checkedMaterial(KmSession session) async {
+    final material = await _material(session);
+    final bytes = material.publicBundle;
+    // Refused before anything of the account is written: keys with no bundle can't be held to what was seen
+    if (bytes == null || bytes.isEmpty) throw const KmSignInError(KmSignInIssue.unreadable, detail: 'no key bundle');
+    if (marks != null) {
+      final KeyBundle bundle;
+      try {
+        bundle = KeyBundle.parse(bytes);
+      } on MalformedException catch (e) {
+        throw KmSignInError(KmSignInIssue.unreadable, detail: e.message);
+      }
+      await kmCheckKeyMark(marks, session.userId, bundle);
+    }
+    return material;
   }
 
   // ─── The password ──────────────────────────────────────────────────────
@@ -493,18 +715,28 @@ class KmSignIn {
   /// so a wrong password and an unknown account look alike: OPAQUE's server proof doesn't verify.
   Future<KmSignInStep> password(String email, String password, {KmSecretKey? secretKey, KmSecretKeyV2? secretKeyV2}) async {
     _email = email.trim();
+    _accountSecretKey = null;
+    _accountSecretKeyVersion = null;
+    _replaceKeptSecretKey = false;
+    _secretKeyNotice = null;
+    // Whether the key used is the one this device keeps, not one typed now
+    final held = secretKeyV2 == null && secretKey == null && (this.secretKeyV2 != null || this.secretKey != null);
+    // Which derivation to use is this device's decision, from the key typed in or held; never the server's. A typed
+    // `KL1-` key is not overridden by a held `KL2-` one
+    final chosenSk2 = secretKeyV2 ?? (secretKey != null ? null : this.secretKeyV2);
+    final chosenSk1 = chosenSk2 != null ? null : secretKey ?? this.secretKey;
+    final version = chosenSk2 != null
+        ? 2
+        : chosenSk1 != null
+        ? 1
+        : 0;
+    if (version < minSecretKeyVersion) throw const KmSignInError(KmSignInIssue.secretKeyRequired);
     final prelogin = await auth.prelogin(server, _email!);
     if (prelogin.authProtocolVersion < minAuthProtocolVersion) {
       throw const KmSignInError(KmSignInIssue.downgrade, detail: 'server downgraded authProtocolVersion');
     }
     if (prelogin.authProtocolVersion < 1 || prelogin.authProtocolVersion > 2) {
       throw KmSignInError(KmSignInIssue.unsupported, detail: 'unknown authProtocolVersion ${prelogin.authProtocolVersion}');
-    }
-    if (prelogin.secretKeyVersion < minSecretKeyVersion) {
-      throw const KmSignInError(KmSignInIssue.downgrade, detail: 'server downgraded secretKeyVersion');
-    }
-    if (prelogin.secretKeyVersion > 2) {
-      throw KmSignInError(KmSignInIssue.unsupported, detail: 'unknown secretKeyVersion ${prelogin.secretKeyVersion}');
     }
 
     Uint8List? verifiedIdentityKey;
@@ -517,18 +749,14 @@ class KmSignIn {
           serverKx1Sig.length != Sig2.signatureLength) {
         throw const KmSignInError(KmSignInIssue.downgrade, detail: 'missing or malformed opaque2 server key in prelogin');
       }
-      if (pinnedOpaque2ServerKey == null && _configOpaque2IdentityKey == null) {
-        final cfg = await api.config(server);
-        _configOpaque2IdentityKey = cfg.opaque2IdentityKey;
-      }
-      final pinned = pinnedOpaque2ServerKey;
-      final advertised = _configOpaque2IdentityKey;
-      if (pinned != null && advertised != null && !constantTimeEquals(pinned, advertised)) {
-        throw const KmSignInError(KmSignInIssue.downgrade, detail: 'opaque2 server identity key changed');
-      }
-      final idKey = pinned ?? advertised;
+      // The key is the one this device already holds; the one the server names now is only compared with it
+      final idKey = pinnedOpaque2ServerKey;
       if (idKey == null || idKey.length != Sig2.publicKeyLength) {
-        throw const KmSignInError(KmSignInIssue.downgrade, detail: 'missing opaque2 server sig2 identity key');
+        throw const KmSignInError(KmSignInIssue.serverKeyUnknown);
+      }
+      final advertised = _configOpaque2IdentityKey;
+      if (advertised != null && !constantTimeEquals(idKey, advertised)) {
+        throw const KmSignInError(KmSignInIssue.downgrade, detail: 'opaque2 server identity key changed');
       }
       final sigOk = await verifyOpaque2ServerKey(
         epoch: prelogin.opaqueEpoch,
@@ -546,33 +774,25 @@ class KmSignIn {
     final salt = prelogin.salt;
     if (settings != null && salt != null) {
       checkArgon2Bounds(settings, salt);
-      final chosenSk1 = secretKey ?? this.secretKey;
-      final chosenSk2 = secretKeyV2 ?? this.secretKeyV2;
-      if (prelogin.secretKeyVersion == 1 && chosenSk1 == null) {
-        throw const KmSignInError(KmSignInIssue.secretKeyRequired);
-      }
-      if (prelogin.secretKeyVersion == 2 && chosenSk2 == null) {
-        throw const KmSignInError(KmSignInIssue.secretKeyRequired);
-      }
       final masterKey = await deriveMasterKey(password, salt, settings: settings, runner: argon2);
       if (_masterKey != null) wipe(_masterKey!);
       _masterKey = masterKey;
-      _secretKeyVersion = prelogin.secretKeyVersion;
+      _secretKeyVersion = version;
       _authProtocolVersion = prelogin.authProtocolVersion;
       if (_activeSecretKeyBytes != null) wipe(_activeSecretKeyBytes!);
-      _activeSecretKeyBytes = switch (prelogin.secretKeyVersion) {
+      _activeSecretKeyBytes = switch (version) {
         1 => Uint8List.fromList(chosenSk1!.bytes),
         2 => Uint8List.fromList(chosenSk2!.bytes),
         _ => null,
       };
 
       final Uint8List opaqueSecret;
-      if (prelogin.secretKeyVersion == 2) {
+      if (version == 2) {
         final derived = derive2skdAuthSecretV3(passwordKey: masterKey, secretKey: _activeSecretKeyBytes!, salt: salt);
         if (_authSecret != null) wipe(_authSecret!);
         _authSecret = derived;
         opaqueSecret = derived;
-      } else if (prelogin.secretKeyVersion == 1) {
+      } else if (version == 1) {
         final derived = derive2skdAuthSecret(passwordKey: masterKey, secretKey: _activeSecretKeyBytes!, salt: salt);
         if (_authSecret != null) wipe(_authSecret!);
         _authSecret = derived;
@@ -589,15 +809,19 @@ class KmSignIn {
                 verifiedIdentityKey: verifiedIdentityKey!,
               )
             : await _opaqueWith(opaqueSecret);
-        if (prelogin.secretKeyVersion >= 1) {
-          await rememberSecretKeyVersion?.call(prelogin.secretKeyVersion);
-        }
         return step;
       } on _NoOpaqueRecord {
-        throw const KmSignInError(KmSignInIssue.wrongPassword);
+        close();
+        throw KmSignInError(KmSignInIssue.wrongPassword, secretKeyMayBeMissing: version == 0, usedHeldSecretKey: held);
       }
     }
-    throw const KmSignInError(KmSignInIssue.wrongPassword);
+    throw KmSignInError(KmSignInIssue.wrongPassword, secretKeyMayBeMissing: version == 0, usedHeldSecretKey: held);
+  }
+
+  /// Pins the Secret Key version this sign-in used, once the server proved it knows the record made with it: whatever
+  /// goes wrong later, the password alone is not tried for this address again.
+  Future<void> _pinSecretKeyVersion() async {
+    if (_secretKeyVersion >= 1) await rememberSecretKeyVersion?.call(_secretKeyVersion);
   }
 
   /// KE1, KE2, KE3 with [masterKey], then the answer. An OPAQUE server proof that doesn't verify is a
@@ -621,6 +845,7 @@ class KmSignIn {
     if (_exportKey != null) wipe(_exportKey!);
     _exportKey = finished.exportKey;
     _opaqueVerified = true;
+    await _pinSecretKeyVersion();
     _route = _Route.opaque;
     final KmSignInAnswer answer;
     try {
@@ -658,6 +883,7 @@ class KmSignIn {
     if (_exportKey != null) wipe(_exportKey!);
     _exportKey = finished.exportKey;
     _opaqueVerified = true;
+    await _pinSecretKeyVersion();
     await rememberAuthProtocolVersion?.call(2);
     await rememberOpaque2ServerKey?.call(verifiedIdentityKey);
     _route = _Route.opaque;
@@ -747,13 +973,30 @@ class KmSignIn {
       final KmSignInStep step;
       if (_route == _Route.opaque) {
         final opened = await _openWithPassword(session);
-        step = KmSignedIn(session: opened.session, account: opened.account, newAccount: _newAccount, mfaViaSso: _mfaViaSso);
+        step = KmSignedIn(
+          session: opened.session,
+          account: opened.account,
+          newAccount: _newAccount,
+          mfaViaSso: _mfaViaSso,
+          secretKey: _accountSecretKey,
+          secretKeyKeyVersion: _accountSecretKeyVersion,
+          replaceKeptSecretKey: _replaceKeptSecretKey,
+          secretKeyNotice: _secretKeyNotice,
+        );
       } else {
         step = KmSignedIn(session: session, newAccount: _newAccount, mfaViaSso: _mfaViaSso);
       }
       if (step is KmSignedIn) close();
       return step;
-    } catch (_) {
+    } catch (e) {
+      // Where what the server holds stopped it, the session nobody gets is ended there too
+      if (e is KmKeysWentBack || (e is KmSignInError && e.issue == KmSignInIssue.unreadable)) {
+        try {
+          await auth.signOutDevice(server, session.tokens.access, session.deviceId);
+        } on Object {
+          // The session is forgotten here either way
+        }
+      }
       close();
       rethrow;
     }
@@ -762,7 +1005,7 @@ class KmSignIn {
   /// The root key under the master key and the export key, then the account, with the session to go on with: the one given, or the
   /// new one the lazy OPAQUE re-key made (it ends every session of the account, this one's too).
   Future<({KmAccount account, KmSession session})> _openWithPassword(KmSession session) async {
-    final material = await _material(session);
+    final material = await _checkedMaterial(session);
     final wrapped = material.wrappedRootKey;
     if (wrapped == null) throw const KmSignInError(KmSignInIssue.unreadable, detail: 'no wrapped root key');
     final Uint8List root;
@@ -799,14 +1042,30 @@ class KmSignIn {
     } on MalformedException catch (e) {
       throw KmSignInError(KmSignInIssue.unreadable, detail: e.message);
     }
+    KmAccount? account;
+    var taken = false;
     try {
+      // Opened, so checked, before anything of the account is written
+      account = await _open(
+        session.userId,
+        root,
+        material,
+        opaqueEnrolled: true,
+        provedSecretKey: _secretKeyVersion == 2 ? _activeSecretKeyBytes : null,
+      );
       var current = session;
       if (_rekeyOpaqueEpoch != null && _authProtocolVersion == 1 && _has('opaque-epochs')) {
         current = await _rekeyEpochIfNeeded(session, root, material.keyVersion) ?? session;
       }
-      return (account: await _open(session.userId, root, material, opaqueEnrolled: true), session: current);
+      // The password just proved this key, and the server keeps no copy for the other devices yet
+      if (_secretKeyVersion == 2 && material.sealedSecretKey == null && _lists('secret-key')) {
+        await _keepSecretKeyCopy(current, account);
+      }
+      taken = true;
+      return (account: account, session: current);
     } finally {
       wipe(root);
+      if (!taken) account?.wipeSecrets();
     }
   }
 
@@ -891,7 +1150,7 @@ class KmSignIn {
       // Lazy OPRF epoch migration is best-effort during sign-in; failure never blocks vault unlock. Once the finish went out, though, an
       // answer that is lost, unreadable or a server error does not say the write was not made, and a write ends this session: only the
       // server's own refusal (a 4xx) leaves the session in hand good.
-      ambiguous = sent && !(e is KmError && e.status >= 400 && e.status < 500);
+      ambiguous = sent && !kmNothingWritten(e);
     } finally {
       _disposeOpaqueState(reg.state);
     }
@@ -962,18 +1221,27 @@ class KmSignIn {
 
   // ─── Opening an account that signed in without opening ─────────────────
 
-  /// Opens the account from [root], which an approval, the trusted-device copy or a passkey's PRF gave.
-  /// The caller wipes [root].
-  Future<KmAccount> openWithRoot(KmSession session, Uint8List root) async {
-    final material = await _material(session);
-    return _open(session.userId, root, material, opaqueEnrolled: _opaqueVerified);
+  /// Opens the account from [root], which came from a copy made at [keyVersion] (a Recovery Kit's record says it). Keys
+  /// of another version are [KmSignInIssue.otherKeyVersion]. The caller wipes [root]. With [remember] false the keys
+  /// are not marked as seen.
+  Future<KmAccount> openWithRoot(KmSession session, Uint8List root, {required int keyVersion, bool remember = true}) async {
+    final material = await _checkedMaterial(session);
+    if (material.keyVersion != keyVersion) throw const KmSignInError(KmSignInIssue.otherKeyVersion);
+    return _open(session.userId, root, material, opaqueEnrolled: _opaqueVerified, remember: remember);
+  }
+
+  /// Opens the account from a root key an approval gave, which names no version: the person compares the fingerprint
+  /// before anything keeps it, and raises the mark then ([kmRaiseKeyMark]). Only for that ([kmOpenApproval]).
+  Future<KmAccount> openApprovedRoot(KmSession session, Uint8List root) async {
+    final material = await _checkedMaterial(session);
+    return _open(session.userId, root, material, opaqueEnrolled: _opaqueVerified, remember: false);
   }
 
   /// Opens the account with this phone's trusted-device key, or returns null when the phone is not trusted
   /// (no copy, or no key for it) so the sign-in goes on to an approval or the password. A copy the phone
   /// can't open throws a [KmTrustUnreadable].
   Future<KmAccount?> openWithTrust(KmSession session, KmTrust trust, String tag) async {
-    final material = await _material(session);
+    final material = await _checkedMaterial(session);
     final root = await trust.openAfterSso(
       api: api,
       server: server,
@@ -992,12 +1260,114 @@ class KmSignIn {
   }
 
   /// Opens the account with a passkey's PRF output and the copy of the root key the server answered the sign-in
-  /// with ([wrap]), or returns null when the copy is for another key version than the account's now, so the
-  /// sign-in goes on to an approval or the password.
-  Future<KmAccount?> openWithPrf(KmSession session, Uint8List prfOutput, Uint8List credentialId, KmPrfWrap wrap) async {
-    final material = await _material(session);
-    if (wrap.keyVersion != material.keyVersion) {
-      return null;
+  /// with ([wrap]), or returns null when it can't ([openWithPasskey] says why).
+  Future<KmAccount?> openWithPrf(
+    KmSession session,
+    Uint8List prfOutput,
+    Uint8List credentialId,
+    KmPrfWrap wrap, {
+    String? passkeyId,
+    KmPasskeyPrompts? prompts,
+  }) async => (await openWithPasskey(session, prfOutput, credentialId, wrap, passkeyId: passkeyId, prompts: prompts)).account;
+
+  /// Opens the account with a passkey's PRF output and its copy of the root key.
+  ///
+  /// A version 2 copy opens with the Secret Key too: the one held, else the one [prompts] gets from the person.
+  ///
+  /// A version 1 copy opens with the PRF output alone: the account is taken only when its keys are the ones this device
+  /// has seen ([marks]), or once the person compared their fingerprint. It is then replaced by a version 2 copy ([passkeyId]
+  /// names the passkey), and a device that has seen a passkey hold a version 2 copy never opens an older one of it.
+  /// Nothing to open with is not an error: the account stays to be opened another way.
+  Future<KmPasskeyOpened> openWithPasskey(
+    KmSession session,
+    Uint8List prfOutput,
+    Uint8List credentialId,
+    KmPrfWrap wrap, {
+    String? passkeyId,
+    KmPasskeyPrompts? prompts,
+  }) async {
+    KmPasskeyOpened closed(KmPasskeyNotice? notice) => (account: null, notice: notice, replaceVaultKey: false);
+    _accountSecretKey = null;
+    _accountSecretKeyVersion = null;
+    _replaceKeptSecretKey = false;
+    _secretKeyNotice = null;
+    // Seen, whether or not it opens here: an older copy of this passkey is not opened after it
+    if (wrap.wrapVersion == prfWrapVersion) await marks?.notePrfWrap2(credentialId);
+    final material = await _checkedMaterial(session);
+    if (wrap.keyVersion != material.keyVersion) return closed(KmPasskeyNotice.otherKeyVersion);
+    return switch (wrap.wrapVersion) {
+      1 => _openOldCopy(session, material, prfOutput, credentialId, wrap, passkeyId, prompts),
+      prfWrapVersion => _openCopy(session, material, prfOutput, credentialId, wrap, prompts),
+      _ => Future.value(closed(KmPasskeyNotice.unknownCopy)),
+    };
+  }
+
+  Future<KmPasskeyOpened> _openCopy(
+    KmSession session,
+    KmAccountMaterial material,
+    Uint8List prfOutput,
+    Uint8List credentialId,
+    KmPrfWrap wrap,
+    KmPasskeyPrompts? prompts,
+  ) async {
+    Future<Uint8List?> openedBy(KmSecretKeyV2 key) async {
+      try {
+        return await unwrapRootWithPrfV2(
+          prfOutput: prfOutput,
+          secretKey: key.bytes,
+          credentialId: credentialId,
+          accountId: uuidBytes(session.userId),
+          keyVersion: wrap.keyVersion,
+          wrapped: wrap.wrapped,
+        );
+      } on CorruptedException {
+        return null;
+      } on MalformedException catch (e) {
+        throw KmSignInError(KmSignInIssue.unreadable, detail: e.message);
+      }
+    }
+
+    final held = _heldKeyFor(session.userId);
+    var used = held;
+    KmSecretKeyV2? typed;
+    Uint8List? root;
+    try {
+      root = held == null ? null : await openedBy(held);
+      var tried = held != null;
+      if (root == null && prompts != null) {
+        typed = await prompts.secretKey();
+        if (typed != null) {
+          tried = true;
+          used = typed;
+          root = await openedBy(typed);
+        }
+      }
+      if (root == null) {
+        return (account: null, notice: tried ? KmPasskeyNotice.secretKeyWrong : KmPasskeyNotice.secretKeyNeeded, replaceVaultKey: false);
+      }
+      final account = await _open(session.userId, root, material, opaqueEnrolled: _opaqueVerified, provedSecretKey: used!.bytes);
+      return (account: account, notice: null, replaceVaultKey: false);
+    } finally {
+      if (root != null) wipe(root);
+      if (typed != null && !identical(typed, held)) typed.wipeKey();
+    }
+  }
+
+  Future<KmPasskeyOpened> _openOldCopy(
+    KmSession session,
+    KmAccountMaterial material,
+    Uint8List prfOutput,
+    Uint8List credentialId,
+    KmPrfWrap wrap,
+    String? passkeyId,
+    KmPasskeyPrompts? prompts,
+  ) async {
+    // Refused once a newer copy of this passkey was seen, unless the person takes that back. What guards an old copy
+    // below still does
+    if (await marks?.sawPrfWrap2(credentialId) ?? false) {
+      if (!(await prompts?.takeBackRefusal() ?? false)) {
+        return (account: null, notice: KmPasskeyNotice.oldCopyRefused, replaceVaultKey: false);
+      }
     }
     final Uint8List root;
     try {
@@ -1013,10 +1383,147 @@ class KmSignIn {
     } on MalformedException catch (e) {
       throw KmSignInError(KmSignInIssue.unreadable, detail: e.message);
     }
+    KmAccount? account;
+    var taken = false;
     try {
-      return await _open(session.userId, root, material, opaqueEnrolled: _opaqueVerified);
+      // Read before the account is opened: opening it must not be what makes its keys known
+      final known = await marks?.keyMark(session.userId);
+      // The mark is not raised until the keys are the pinned ones or the person compared them
+      account = await _open(session.userId, root, material, opaqueEnrolled: _opaqueVerified, remember: false);
+      final bundle = account.publicBundle;
+      final pinned = known != null && known.keyVersion == bundle.keyVersion && known.fingerprint == bundle.fingerprintDigits;
+      if (!pinned) {
+        final check = KmFingerprintCheck(bundle.fingerprintDigits);
+        final mayHaveNothing = prompts != null && await _hasNoPassword(session);
+        final answer = await prompts?.fingerprint(check, mayHaveNothing: mayHaveNothing);
+        final unchecked = mayHaveNothing && answer is KmNothingToCompare;
+        if (!unchecked && answer is! KmTypedGroups) {
+          _forgetSecretKey();
+          return (account: null, notice: KmPasskeyNotice.fingerprintNotChecked, replaceVaultKey: false);
+        }
+        if (answer is KmTypedGroups && !check.matches(answer.groups)) {
+          _forgetSecretKey();
+          try {
+            await auth.signOutDevice(server, session.tokens.access, session.deviceId);
+          } on KmError {
+            // The session is dropped here either way
+          }
+          throw const KmSignInError(KmSignInIssue.fingerprintMismatch);
+        }
+      }
+      await kmRaiseKeyMark(marks, session.userId, bundle);
+      final notice = await _replaceOldCopy(session, account, material, prfOutput, credentialId, passkeyId, prompts);
+      taken = true;
+      // The old copy opened the account, so the vault key is to be replaced whatever became of the copy
+      return (account: account, notice: notice, replaceVaultKey: true);
     } finally {
       wipe(root);
+      if (!taken) account?.wipeSecrets();
+    }
+  }
+
+  /// Replaces the passkey's version 1 copy by a version 2 one, under the account's Secret Key. An account with no
+  /// password and no key gets a key first. A server without `prf-wrap-2` keeps the old copy.
+  Future<KmPasskeyNotice?> _replaceOldCopy(
+    KmSession session,
+    KmAccount account,
+    KmAccountMaterial material,
+    Uint8List prfOutput,
+    Uint8List credentialId,
+    String? passkeyId,
+    KmPasskeyPrompts? prompts,
+  ) async {
+    const kept = KmPasskeyNotice.copyNotReplaced;
+    const needsKey = KmPasskeyNotice.upgradeNeedsSecretKey;
+    try {
+      _features ??= (await api.config(server)).features.toSet();
+      if (!_lists('prf-wrap-2')) return null;
+      if (passkeyId == null) return kept;
+      final profile = await api.call('GET', server, '/account/profile', token: session.tokens.access);
+      final hasPassword = profile?['hasPassword'] != false;
+      // A password whose record takes no Secret Key: a key of the passkey's alone would reach none of the other devices
+      if (hasPassword && (profile?['secretKeyVersion'] ?? 0) == 0) return needsKey;
+      // Where the key held and the server's copy disagree, nothing is made or sent with either
+      if (_secretKeyNotice == KmSecretKeyNotice.copyDiffers || _secretKeyNotice == KmSecretKeyNotice.copyUnreadable) return needsKey;
+      // Only a proved key makes a copy; a passwordless account that has none, not even on the server, gets a new one
+      var key = _accountSecretKey;
+      if (key == null) {
+        if (hasPassword || prompts == null || material.sealedSecretKey != null || !_lists('secret-key')) return needsKey;
+        key = KmSecretKeyV2.generate();
+        if (!await prompts.keepNewSecretKey(key)) {
+          key.wipeKey();
+          return needsKey;
+        }
+        final sealed = await sealSecretKey(
+          rootKey: account.rootKey,
+          accountId: uuidBytes(account.accountId),
+          keyVersion: account.keyVersion,
+          secretKey: key,
+        );
+        try {
+          await auth.setSecretKeyCopy(server, session.tokens.access, sealed, account.keyVersion);
+        } on KmError catch (e) {
+          // Only the answer may be lost, and the person has the sheet of this key: ask what the server holds. A server
+          // that holds none yet may still be writing it, unless it refused the request
+          final saved = await _serverHasCopy(session, account, key);
+          if (saved != true) {
+            key.wipeKey();
+            return saved == null || !kmNothingWritten(e) ? KmPasskeyNotice.newSecretKeyUnconfirmed : KmPasskeyNotice.newSecretKeyNotSaved;
+          }
+        }
+        _accountSecretKey = key;
+        _accountSecretKeyVersion = account.keyVersion;
+        _replaceKeptSecretKey = true;
+      }
+      final wrapped = await wrapRootWithPrfV2(
+        prfOutput: prfOutput,
+        secretKey: key.bytes,
+        credentialId: credentialId,
+        accountId: uuidBytes(account.accountId),
+        keyVersion: account.keyVersion,
+        rootKey: account.rootKey,
+      );
+      await auth.setPasskeyPrf(server, session.tokens.access, passkeyId, wrapped, account.keyVersion, wrapVersion: prfWrapVersion);
+      await marks?.notePrfWrap2(credentialId);
+      return null;
+    } on KmError {
+      // The account is open; a later sign-in with the passkey tries again
+      return kept;
+    } on KmAccountError {
+      return kept;
+    }
+  }
+
+  /// Whether the server's profile says the account has no password; false when it can't be asked.
+  Future<bool> _hasNoPassword(KmSession session) async {
+    try {
+      final profile = await api.call('GET', server, '/account/profile', token: session.tokens.access);
+      return profile?['hasPassword'] == false;
+    } on KmError {
+      return false;
+    }
+  }
+
+  /// Whether the server's sealed copy is of [key]; null when that can't be asked.
+  Future<bool?> _serverHasCopy(KmSession session, KmAccount account, KmSecretKeyV2 key) async {
+    try {
+      final sealed = (await auth.accountKeys(server, session.tokens.access)).sealedSecretKey;
+      if (sealed == null) return false;
+      final copy = await openSecretKey(
+        rootKey: account.rootKey,
+        accountId: uuidBytes(account.accountId),
+        keyVersion: account.keyVersion,
+        sealed: sealed,
+      );
+      final same = copy == key;
+      copy.wipeKey();
+      return same;
+    } on KmError {
+      return null;
+    } on CorruptedException {
+      return false;
+    } on MalformedException {
+      return false;
     }
   }
 
@@ -1039,15 +1546,27 @@ class KmSignIn {
     if (!_has('account-keys')) {
       throw const KmSignInError(KmSignInIssue.unsupported, detail: 'the server has no account-keys');
     }
-    if (!newAccount && await _holdsKeys(session)) {
+    // A key under [tag] may be of an earlier try whose answer was lost: what became of that is read first
+    if ((!newAccount || await trust.wrapper.exists(tag)) && await _holdsKeys(session)) {
       return null;
     }
+    // First keys for an account this device has seen with keys would replace them
+    final known = await marks?.keyMark(session.userId);
+    if (known != null && known.keyVersion > 0) {
+      throw KmKeysWentBack(
+        accountId: session.userId,
+        known: known,
+        served: const KmKeyMark(keyVersion: 0, fingerprint: ''),
+      );
+    }
     final root = newRootKey();
+    // Made beside a key an earlier try left, never over it: its copy may still be on its way
+    final slot = await trust.freeSlot(tag);
     try {
       final Uint8List copy;
       try {
         copy = await trust.seal(
-          tag: tag,
+          tag: slot,
           rootKey: root,
           accountId: uuidBytes(session.userId),
           deviceId: uuidBytes(session.deviceId),
@@ -1056,28 +1575,31 @@ class KmSignIn {
       } on KmTrustUnavailable {
         throw const KmSignInError(KmSignInIssue.noDeviceKey);
       }
-      final int version;
+      final keys = await _newKeys(session.userId, root, _firstKeyVersion);
+      int version;
       try {
-        version = await auth.enrolKeys(
-          server,
-          session.tokens.access,
-          await _newKeys(session.userId, root, _firstKeyVersion),
-          copy,
-          trust.wrapper.protection,
-        );
+        version = await auth.enrolKeys(server, session.tokens.access, keys, copy, trust.wrapper.protection);
       } catch (e) {
         // Only the server's refusal says nothing was stored, and then the key that would have opened the copy is of
-        // no use. A failure with no answer (the network, a timeout) may come after the server stored the keys, and
-        // this phone's copy is then the only way into an account with no password and no other device: the key stays,
-        // so the next sign-in finds the account with keys and opens it with the copy
-        if (e is KmError && e.status >= 400 && e.status < 500) {
-          await trust.wrapper.delete(tag);
-        }
+        // no use. Anything else ([kmNothingWritten]) may come after the server stored the keys, and this phone's copy is
+        // then the only way into an account with no password and no other device: the key stays, so the next sign-in
+        // finds the account with keys and opens it with the copy
+        if (!kmNothingWritten(e)) rethrow;
+        // "It has keys already" may be said of these very keys, stored by the request's first sending
         if (e is KmError && e.problem == KmProblem.stale) {
-          return null;
+          final held = (await _material(session)).publicBundle;
+          if (held == null || b64urlEncode(held) != keys['publicBundle']) {
+            await trust.wrapper.delete(slot);
+            return null;
+          }
+          version = _firstKeyVersion;
+        } else {
+          await trust.wrapper.delete(slot);
+          rethrow;
         }
-        rethrow;
       }
+      // The server holds these keys, so no other try's copy can still be stored
+      await trust.dropSpare(tag, slot);
       if (version != _firstKeyVersion) {
         throw KmSignInError(KmSignInIssue.unsupported, detail: 'the keys were stored at key version $version');
       }
@@ -1118,11 +1640,108 @@ class KmSignIn {
     keyVersion: account.keyVersion,
   );
 
-  Future<KmAccount> _open(String accountId, Uint8List root, KmAccountMaterial material, {required bool opaqueEnrolled}) async {
+  Future<KmAccount> _open(
+    String accountId,
+    Uint8List root,
+    KmAccountMaterial material, {
+    required bool opaqueEnrolled,
+    bool remember = true,
+    Uint8List? provedSecretKey,
+  }) async {
+    final KmAccount account;
     try {
-      return await openKmAccount(accountId: accountId, rootKey: root, material: material, opaqueEnrolled: opaqueEnrolled);
+      account = await openKmAccount(
+        accountId: accountId,
+        rootKey: root,
+        material: material,
+        opaqueEnrolled: opaqueEnrolled,
+        marks: remember ? marks : null,
+      );
     } on KmAccountUnreadable catch (e) {
       throw KmSignInError(KmSignInIssue.unreadable, detail: e.reason);
+    }
+    await _readSecretKeyCopy(account, material, provedSecretKey);
+    return account;
+  }
+
+  void _forgetSecretKey() {
+    _accountSecretKey?.wipeKey();
+    _accountSecretKey = null;
+    _accountSecretKeyVersion = null;
+    _replaceKeptSecretKey = false;
+    _secretKeyNotice = null;
+  }
+
+  /// Sets [accountSecretKey] from the key this sign-in holds and the server's sealed copy, and only ever to a proved
+  /// key. [proved] just opened the account (by the password, or a passkey's copy): it is the account's, and stays
+  /// whatever the copy says. A held or typed key that opened nothing is the account's only when it is the copy; else the
+  /// copy is what is handed out, to go over the held key when the account's keys are of a higher version than that was
+  /// kept at (a replacement made on another device), and otherwise only where none is kept.
+  Future<void> _readSecretKeyCopy(KmAccount account, KmAccountMaterial material, Uint8List? proved) async {
+    final used = proved ?? _heldKeyFor(account.accountId)?.bytes;
+    final given = used == null ? null : KmSecretKeyV2.fromBytes(used);
+    _secretKeyNotice = null;
+    _accountSecretKey = null;
+    _accountSecretKeyVersion = null;
+    _replaceKeptSecretKey = false;
+
+    void take(KmSecretKeyV2 key, {required bool replaces}) {
+      _accountSecretKey = key;
+      _accountSecretKeyVersion = account.keyVersion;
+      _replaceKeptSecretKey = replaces;
+    }
+
+    if (proved != null) take(given!, replaces: true);
+    final sealed = material.sealedSecretKey;
+    KmSecretKeyV2? copy;
+    if (sealed != null) {
+      try {
+        copy = await openSecretKey(
+          rootKey: account.rootKey,
+          accountId: uuidBytes(account.accountId),
+          keyVersion: account.keyVersion,
+          sealed: sealed,
+        );
+      } on CorruptedException {
+        _secretKeyNotice = KmSecretKeyNotice.copyUnreadable;
+      } on MalformedException {
+        _secretKeyNotice = KmSecretKeyNotice.copyUnreadable;
+      }
+    }
+    if (copy == null) {
+      if (proved == null) given?.wipeKey();
+    } else if (given != null && given == copy) {
+      copy.wipeKey();
+      take(given, replaces: true);
+    } else if (proved != null) {
+      _secretKeyNotice = KmSecretKeyNotice.copyDiffers;
+      copy.wipeKey();
+    } else {
+      var replaces = false;
+      if (given != null) {
+        replaces = account.keyVersion > (secretKeyKeyVersion ?? _firstKeyVersion);
+        _secretKeyNotice = replaces ? KmSecretKeyNotice.replaced : KmSecretKeyNotice.copyDiffers;
+        given.wipeKey();
+      }
+      take(copy, replaces: replaces);
+    }
+  }
+
+  /// Sends the server the sealed copy of the Secret Key, for the person's other devices. Best effort: the sign-in goes
+  /// on whatever happens, and a later one sends it.
+  Future<void> _keepSecretKeyCopy(KmSession session, KmAccount account) async {
+    final key = _accountSecretKey;
+    if (key == null) return;
+    try {
+      final sealed = await sealSecretKey(
+        rootKey: account.rootKey,
+        accountId: uuidBytes(account.accountId),
+        keyVersion: account.keyVersion,
+        secretKey: key,
+      );
+      await auth.setSecretKeyCopy(server, session.tokens.access, sealed, account.keyVersion);
+    } on KmError {
+      // The copy is a convenience of the other devices
     }
   }
 

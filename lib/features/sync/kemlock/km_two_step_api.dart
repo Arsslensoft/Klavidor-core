@@ -74,7 +74,7 @@ class KmSecurityKey {
 
 /// An account passkey, from `GET /account/passkeys`.
 class KmPasskeyRow {
-  const KmPasskeyRow({required this.id, required this.name, required this.prf, this.createdAt, this.lastUsedAt});
+  const KmPasskeyRow({required this.id, required this.name, required this.prf, this.createdAt, this.lastUsedAt, this.wrapVersion});
 
   factory KmPasskeyRow.fromJson(Map<String, Object?> json) => KmPasskeyRow(
     id: asString(json['id']),
@@ -82,10 +82,14 @@ class KmPasskeyRow {
     prf: json['prf'] == true,
     createdAt: DateTime.tryParse(asString(json['createdAt'])),
     lastUsedAt: DateTime.tryParse(asString(json['lastUsedAt'])),
+    wrapVersion: asInt(json['wrapVersion']),
   );
 
   final String id;
   final String name;
+
+  /// The version of the PRF copy: 2 needs the Secret Key too. Null when there is none or the server doesn't say.
+  final int? wrapVersion;
 
   /// The passkey holds a PRF copy of the root key, so it opens the account too.
   final bool prf;
@@ -155,6 +159,11 @@ class KmTwoStepApi {
       throw KmError(KmProblem.server, message: e.message);
     }
   }
+
+  /// What a change that takes a fresh proof wants from this account ([hasPassword] and [twoStep] as its profile says
+  /// them), on a server that takes one.
+  Future<KmProofNeed> proofNeed({required bool hasPassword, required bool twoStep}) async =>
+      hasPassword || twoStep || await proofWebauthnOptions() != null ? KmProofNeed.proof : KmProofNeed.recentSignIn;
 
   // ─── The authenticator app ─────────────────────────────────────────────
 

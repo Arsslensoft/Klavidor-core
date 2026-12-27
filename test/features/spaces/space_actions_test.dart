@@ -119,7 +119,13 @@ void main() {
 
   Future<void> confirmBob(_Space space) => space
       .actions(alice)
-      .confirm(member: bob.id, bundle: bob.bundle, bundleSignature: bob.bundleSignature, confirmerSig1PrivateKey: aliceSig.privateKey);
+      .confirm(
+        member: bob.id,
+        bundle: bob.bundle,
+        fingerprint: bob.bundle.fingerprintDigits,
+        bundleSignature: bob.bundleSignature,
+        confirmerSig1PrivateKey: aliceSig.privateKey,
+      );
 
   Matcher failsAs(SpaceActionProblem problem) => throwsA(isA<SpaceActionError>().having((e) => e.problem, 'problem', problem));
 
@@ -213,6 +219,27 @@ void main() {
       );
     });
 
+    test('refuses keys other than the ones compared, before anything is signed', () async {
+      final space = await made();
+      await space.actions(alice).invite(bob.id, SpaceRole.member);
+      final signed = space.requests.length;
+
+      await expectLater(
+        space
+            .actions(alice)
+            .confirm(
+              member: bob.id,
+              bundle: bob.bundle,
+              fingerprint: carol.bundle.fingerprintDigits,
+              bundleSignature: bob.bundleSignature,
+              confirmerSig1PrivateKey: aliceSig.privateKey,
+            ),
+        failsAs(SpaceActionProblem.cantApply),
+      );
+      expect(space.requests.length, signed);
+      expect(space.state.member(bob.id)!.status, MemberStatus.invited);
+    });
+
     test('refuses a bundle that is not the member’s, before anything is signed', () async {
       final space = await made();
       await space.actions(alice).invite(bob.id, SpaceRole.member);
@@ -223,6 +250,7 @@ void main() {
             .confirm(
               member: bob.id,
               bundle: carol.bundle,
+              fingerprint: carol.bundle.fingerprintDigits,
               bundleSignature: carol.bundleSignature,
               confirmerSig1PrivateKey: aliceSig.privateKey,
             ),

@@ -7,13 +7,18 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:kemlock_core/crypto/account/encoding.dart';
 import 'package:kemlock_core/crypto/account/prf_wrap.dart';
+import 'package:kemlock_core/crypto/account/sealed_box.dart';
+import 'package:kemlock_core/crypto/account/secret_key.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_account.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
+import 'package:kemlock_core/features/sync/kemlock/km_approvals.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_auth_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_device_key.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_dpop.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_passkey.dart';
+import 'package:kemlock_core/features/sync/kemlock/km_session.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_signin.dart';
+import 'package:kemlock_core/features/sync/kemlock/km_trust.dart';
 import 'package:test/test.dart';
 
 import 'fake_kemlock_accounts.dart';
@@ -25,7 +30,11 @@ const _device = KmDeviceInfo(name: 'Klavidor on Pixel 9', kind: 'kemlock-android
 
 late KmTestAccount _account;
 
-({KmSignIn signIn, SoftwareDeviceKey key}) _signIn(FakeKemlockAccountServer server, {KmDeviceInfo device = _device}) {
+({KmSignIn signIn, SoftwareDeviceKey key}) _signIn(
+  FakeKemlockAccountServer server, {
+  KmDeviceInfo device = _device,
+  KmSecretKeyV2? secretKey,
+}) {
   final key = SoftwareDeviceKey.generate();
   final signIn = KmSignIn(
     api: KmApi(server.client, proofs: KmDpop(key)),
@@ -33,6 +42,7 @@ late KmTestAccount _account;
     device: device,
     opaque: FakeKmOpaque(),
     deviceKey: const {'protection': 'software'},
+    secretKeyV2: secretKey,
     argon2: cheapArgon2,
   );
   return (signIn: signIn, key: key);
@@ -188,8 +198,18 @@ void main() {
       expect(_paths(server), ['/auth/prelogin']);
     });
 
-    test('a single pass or too many lanes is outside the bounds too', () async {
-      for (final (passes, lanes) in [(1, 4), (11, 4), (3, 0), (3, 17)]) {
+    test('less than 64 MiB stops before any work', () async {
+      final server = await _opaqueServer();
+      server.memoryKib = 64 * 1024 - 1;
+      await expectLater(
+        _signIn(server).signIn.password(_email, _password),
+        throwsA(isA<KmSignInError>().having((e) => e.issue, 'issue', KmSignInIssue.kdfBounds)),
+      );
+      expect(_paths(server), ['/auth/prelogin']);
+    });
+
+    test('too few passes or lanes, or too many, is outside the bounds too', () async {
+      for (final (passes, lanes) in [(2, 4), (11, 4), (3, 3), (3, 17)]) {
         final server = await _opaqueServer();
         server
           ..iterations = passes
@@ -328,9 +348,9 @@ void main() {
   });
 
   group('opening an account that signed in without opening', () {
-    Future<({KmSignIn signIn, KmSignedIn done, FakeKemlockAccountServer server})> external() async {
+    Future<({KmSignIn signIn, KmSignedIn done, FakeKemlockAccountServer server})> external({KmSecretKeyV2? secretKey}) async {
       final server = FakeKemlockAccountServer(userId: _account.userId)..material = _account.material();
-      final (:signIn, :key) = _signIn(server);
+      final (:signIn, :key) = _signIn(server, secretKey: secretKey);
       final answer = KmSignInAnswer.fromJson({
         'status': 'signed_in',
         'tokens': server.issueTokens(FakeKemlockServer.thumbprint(key.publicJwk)),
@@ -344,31 +364,31 @@ void main() {
       expect(done.account, isNull);
     });
 
-    test('a passkey\'s PRF copy opens it, and another output, credential or key version does not', () async {
+    test('a passkey\'s PRF copy opens it with the Secret Key, and another output, credential or key version does not', () async {
       final credential = Uint8List.fromList(List.generate(16, (i) => 200 - i));
       final prf = Uint8List.fromList(List.generate(32, (i) => i));
-      final wrapped = await wrapRootWithPrf(
+      final secretKey = KmSecretKeyV2.generate();
+      final wrapped = await wrapRootWithPrfV2(
         prfOutput: prf,
+        secretKey: secretKey.bytes,
         credentialId: credential,
         accountId: uuidBytes(_account.userId),
         keyVersion: 1,
         rootKey: _account.root,
       );
-      final wrap = KmPrfWrap(wrapped: wrapped, keyVersion: 1);
-      final (:signIn, :done, server: _) = await external();
+      final wrap = KmPrfWrap(wrapped: wrapped, keyVersion: 1, wrapVersion: 2);
+      final (:signIn, :done, server: _) = await external(secretKey: secretKey);
       final opened = await signIn.openWithPrf(done.session, prf, credential, wrap);
       expect(opened!.rootKey, _account.root);
-      await expectLater(
-        signIn.openWithPrf(done.session, Uint8List(32), credential, wrap),
-        throwsA(isA<KmSignInError>().having((e) => e.issue, 'issue', KmSignInIssue.unreadable)),
-      );
-      await expectLater(
-        signIn.openWithPrf(done.session, prf, Uint8List.fromList([1, 2, 3]), wrap),
-        throwsA(isA<KmSignInError>().having((e) => e.issue, 'issue', KmSignInIssue.unreadable)),
+      expect(signIn.accountSecretKey, secretKey);
+      expect(await signIn.openWithPrf(done.session, Uint8List(32), credential, wrap), isNull);
+      expect(
+        await signIn.openWithPrf(done.session, prf, Uint8List.fromList([1, 2, 3]), wrap),
+        isNull,
         reason: 'a copy opens only for the credential that made it',
       );
       expect(
-        await signIn.openWithPrf(done.session, prf, credential, KmPrfWrap(wrapped: wrapped, keyVersion: 2)),
+        await signIn.openWithPrf(done.session, prf, credential, KmPrfWrap(wrapped: wrapped, keyVersion: 2, wrapVersion: 2)),
         isNull,
         reason: 'a copy for another key version is not the account\'s root',
       );
@@ -376,22 +396,172 @@ void main() {
 
     test('a root key from an approval opens it', () async {
       final (:signIn, :done, server: _) = await external();
-      final opened = await signIn.openWithRoot(done.session, _account.root);
+      final opened = await signIn.openWithRoot(done.session, _account.root, keyVersion: 1);
       expect(opened.accountId, _account.userId);
+      // A copy made at another version than the server's keys opens nothing
+      await expectLater(
+        signIn.openWithRoot(done.session, _account.root, keyVersion: 2),
+        throwsA(isA<KmSignInError>().having((e) => e.issue, 'issue', KmSignInIssue.otherKeyVersion)),
+      );
+      expect((await signIn.openApprovedRoot(done.session, _account.root)).accountId, _account.userId);
     });
 
     test('keys that aren\'t the account\'s own are refused: another root key, or a bundle with a changed signature', () async {
       final (:signIn, :done, :server) = await external();
       await expectLater(
-        signIn.openWithRoot(done.session, Uint8List.fromList(List.filled(64, 9))),
+        signIn.openWithRoot(done.session, Uint8List.fromList(List.filled(64, 9)), keyVersion: 1),
         throwsA(isA<KmSignInError>().having((e) => e.issue, 'issue', KmSignInIssue.unreadable)),
       );
       final broken = Uint8List.fromList(_account.signature)..[10] ^= 1;
       server.material = {..._account.material(), 'bundleSignature': b64urlEncode(broken)};
       await expectLater(
-        signIn.openWithRoot(done.session, _account.root),
+        signIn.openWithRoot(done.session, _account.root, keyVersion: 1),
         throwsA(isA<KmSignInError>().having((e) => e.issue, 'issue', KmSignInIssue.unreadable)),
       );
+    });
+  });
+
+  group('first keys whose enrolment is not answered plainly', () {
+    Future<({KmSignIn signIn, KmSession session, FakeKemlockAccountServer server, _Wrapper wrapper})> bare() async {
+      final server = FakeKemlockAccountServer(userId: _account.userId)..noKeys = true;
+      final (:signIn, :key) = _signIn(server);
+      final answer = KmSignInAnswer.fromJson({
+        'status': 'signed_in',
+        'tokens': server.issueTokens(FakeKemlockServer.thumbprint(key.publicJwk)),
+      }, DateTime.now().millisecondsSinceEpoch);
+      final session = _signedIn(await signIn.continueWith(answer, email: _email)).session;
+      return (signIn: signIn, session: session, server: server, wrapper: _Wrapper());
+    }
+
+    bool isEnrol(http.Request request) => request.method == 'POST' && request.url.path.endsWith('/account/keys/enrol');
+
+    test('keeps this device\'s copy where the keys may have been stored', () async {
+      final (:signIn, :session, :server, :wrapper) = await bare();
+      server.respond = (request) async {
+        final answer = await server.handle(request);
+        return isEnrol(request) ? server.problem(408, 'request-timeout') : answer;
+      };
+      final tag = kmTrustTag('main', _account.userId);
+
+      await expectLater(signIn.enrolKeys(session, KmTrust(wrapper: wrapper), tag), throwsA(isA<KmError>()));
+
+      expect(await wrapper.exists(tag), isTrue);
+
+      // The next try reads what became of the first, and makes nothing
+      server.respond = null;
+      expect(await signIn.enrolKeys(session, KmTrust(wrapper: wrapper), tag, newAccount: true), isNull);
+      expect(server.keyEnrolments, hasLength(1));
+      expect(await wrapper.exists(tag), isTrue);
+    });
+
+    test('a second try never takes the key of a first whose copy may still be on its way', () async {
+      final (:signIn, :session, :server, :wrapper) = await bare();
+      final tag = kmTrustTag('main', _account.userId);
+      for (final (status, slug) in [(408, 'request-timeout'), (400, 'invalid-request')]) {
+        server.respond = (request) async => isEnrol(request) ? server.problem(status, slug) : server.handle(request);
+        await expectLater(signIn.enrolKeys(session, KmTrust(wrapper: wrapper), tag, newAccount: true), throwsA(isA<KmError>()));
+      }
+
+      expect(await wrapper.exists(tag), isTrue);
+    });
+
+    test('opens the account where "it has keys" is said of the very keys this device sent', () async {
+      final (:signIn, :session, :server, :wrapper) = await bare();
+      server.respond = (request) async {
+        final answer = await server.handle(request);
+        return isEnrol(request) ? server.problem(409, 'already-exists') : answer;
+      };
+      final tag = kmTrustTag('main', _account.userId);
+
+      final account = await signIn.enrolKeys(session, KmTrust(wrapper: wrapper), tag);
+
+      expect(account?.accountId, _account.userId);
+      expect(await wrapper.exists(tag), isTrue);
+    });
+  });
+
+  group('a trusted copy', () {
+    test('an approval turned down uploads no copy and leaves the old key as it is', () async {
+      final words = List.generate(7776, (i) => 'word$i');
+      final server = FakeKemlockAccountServer(userId: _account.userId)
+        ..material = _account.material()
+        ..approvalWords = words;
+      final (:signIn, :key) = _signIn(server);
+      final answer = KmSignInAnswer.fromJson({
+        'status': 'signed_in',
+        'tokens': server.issueTokens(FakeKemlockServer.thumbprint(key.publicJwk)),
+      }, DateTime.now().millisecondsSinceEpoch);
+      final session = _signedIn(await signIn.continueWith(answer, email: _email)).session;
+      final wrapper = _Wrapper();
+      final trust = KmTrust(wrapper: wrapper);
+      final tag = kmTrustTag('main', _account.userId);
+      await trust.trust(
+        api: signIn.api,
+        server: FakeKemlockServer.url,
+        token: session.tokens.access,
+        tag: tag,
+        rootKey: _account.root,
+        accountId: uuidBytes(_account.userId),
+        deviceId: uuidBytes(session.deviceId),
+        keyVersion: 2,
+      );
+      await expectLater(signIn.openWithTrust(session, trust, tag), throwsA(isA<KmTrustUnreadable>()));
+      int uploads() => server.requests.where((r) => r.method == 'PUT' && r.url.path.endsWith('/devices/key-copy')).length;
+      final (made, stored) = (wrapper.made, server.keyCopy);
+
+      final flow = KmApprovalFlow(signIn, words: words, delay: (_) async {});
+      await flow.start(_email);
+      final asked = server.approvals[flow.requestId]!;
+      asked.sealedKey = await sealBox(
+        asked.publicKey,
+        _account.root,
+        context: SealContext.deviceApproval,
+        aad: approvalAad(_account.userId, asked.id),
+      );
+      asked.status = 'approved';
+      await (await flow.wait() as KmApproved).compare.reject();
+
+      expect(uploads(), 1);
+      expect(server.keyCopy, stored);
+      expect(wrapper.made, made);
+      expect(await wrapper.exists(tag), isTrue);
+    });
+
+    test('opens only keys of the version it was made at', () async {
+      final server = FakeKemlockAccountServer(userId: _account.userId)..material = _account.material();
+      final (:signIn, :key) = _signIn(server);
+      final session = _signedIn(
+        await signIn.continueWith(
+          KmSignInAnswer.fromJson({
+            'status': 'signed_in',
+            'tokens': server.issueTokens(FakeKemlockServer.thumbprint(key.publicJwk)),
+          }, DateTime.now().millisecondsSinceEpoch),
+          email: _email,
+        ),
+      ).session;
+      final trust = KmTrust(wrapper: _Wrapper());
+      final tag = kmTrustTag('main', _account.userId);
+      Future<void> trustAt(int keyVersion) => trust.trust(
+        api: signIn.api,
+        server: FakeKemlockServer.url,
+        token: session.tokens.access,
+        tag: tag,
+        rootKey: _account.root,
+        accountId: uuidBytes(_account.userId),
+        deviceId: uuidBytes(session.deviceId),
+        keyVersion: keyVersion,
+      );
+
+      await trustAt(1);
+      expect((await signIn.openWithTrust(session, trust, tag))!.rootKey, _account.root);
+
+      final replaced = await KmTestAccount.create(_account.userId, root: _account.root, keyVersion: 2);
+      server.material = replaced.material();
+      await expectLater(signIn.openWithTrust(session, trust, tag), throwsA(isA<KmTrustUnreadable>()));
+
+      await trustAt(2);
+      server.material = _account.material();
+      await expectLater(signIn.openWithTrust(session, trust, tag), throwsA(isA<KmTrustUnreadable>()));
     });
   });
 
@@ -406,6 +576,35 @@ void main() {
       expect(again.toJson()['later'], 1);
     });
   });
+}
+
+/// A wrapping key that leaves the bytes as they are.
+class _Wrapper implements KmKeyWrapper {
+  final _tags = <String>{};
+
+  /// How many keys were made, one over another included.
+  var made = 0;
+
+  @override
+  String get protection => 'keystore';
+
+  @override
+  Future<void> create(String tag) async {
+    made++;
+    _tags.add(tag);
+  }
+
+  @override
+  Future<bool> exists(String tag) async => _tags.contains(tag);
+
+  @override
+  Future<Uint8List> wrap(String tag, Uint8List key) async => Uint8List.fromList(key);
+
+  @override
+  Future<Uint8List> unwrap(String tag, Uint8List wrapped) async => Uint8List.fromList(wrapped);
+
+  @override
+  Future<void> delete(String tag) async => _tags.remove(tag);
 }
 
 /// A security key that signs whatever it is asked and gives a PRF output.

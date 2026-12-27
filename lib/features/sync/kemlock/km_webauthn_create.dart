@@ -15,7 +15,9 @@
 /// - [KmPasskeyCreator] is what a client implements: open the address, wait for the callback, and read it.
 /// - [KmWebauthnEnrol] runs the routes: for a security key `POST /account/two-factor/webauthn` (options) then `.../confirm`, for a
 ///   passkey `POST /account/passkeys/options` then `POST /account/passkeys`, with the PRF wrap of the root key when the authenticator
-///   gave a PRF output. The PRF output is wiped as soon as it has wrapped the key.
+///   gave a PRF output. The wrap takes the account's Secret Key too: without one, or on a server that lists no `prf-wrap-2`, no PRF
+///   is asked and the passkey only signs in. The PRF output is wiped as soon as it has wrapped the key, and it is never in the
+///   credential that is sent.
 ///
 /// Pure Dart, no Flutter.
 library;
@@ -25,6 +27,8 @@ import 'dart:typed_data';
 
 import '../../../crypto/account/encoding.dart';
 import '../../../crypto/account/prf_wrap.dart';
+import '../../../crypto/account/secret_key.dart';
+import '../../../crypto/account/secret_key_copy.dart';
 import '../../../crypto/aes_gcm.dart';
 import '../../../crypto/bytes.dart';
 import '../../../crypto/hkdf.dart';
@@ -32,7 +36,11 @@ import '../../../crypto/p256.dart';
 import '../../../models/json.dart';
 import 'km_account.dart';
 import 'km_api.dart';
+import 'km_auth_api.dart' show KmAuthApi;
 import 'km_fresh_proof.dart';
+import 'km_marks.dart';
+import 'km_passkey.dart' show kmPrfCopy;
+import 'km_signin.dart' show KmSecretKeyNotice;
 import 'km_two_step_api.dart';
 
 /// The connector page's path on the server.
@@ -126,10 +134,16 @@ abstract interface class KmPasskeyCreator {
 
 String _text(List<int> bytes) => b64urlEncode(bytes);
 
+/// Where the server's signed options travel beside the options a creator is given.
+const _connector = 'connector';
+
 /// The connector page's address for making a credential from [options] (the server's `PublicKeyCredentialCreationOptions`, binary
 /// values base64url, with or without a `publicKey` wrapper). The request is in the fragment, which no server sees. [prf] false asks for
 /// a security key (`prf=0`), true for a passkey that may open the vault. The page answers [redirect], the app's `kemlock://sso`, sealed
 /// to [key]'s public half (`rk`), without which the page does nothing for that address.
+///
+/// Options the server signed for the page (the `connector` member [KmWebauthnEnrol] adds beside them) are sent exactly as signed, with
+/// their signature (`sig`): the page takes no others, and only for five minutes.
 Uri kmCreationAddress(
   Uri server,
   Map<String, Object?> options,
@@ -140,9 +154,15 @@ Uri kmCreationAddress(
 }) {
   if (server.scheme != 'https' || server.host.isEmpty) throw const KmError(KmProblem.insecure);
   final inner = options['publicKey'] is Map<String, Object?> ? options['publicKey']! as Map<String, Object?> : options;
+  final signed = options[_connector];
+  final (String encoded, String? signature) = switch (signed) {
+    {'options': final String options, 'signature': final String signature} => (options, signature),
+    _ => (_text(utf8.encode(jsonEncode({...inner, 'timeout': 120000}))), null),
+  };
   final fragment = Uri(
     queryParameters: {
-      'options': _text(utf8.encode(jsonEncode({...inner, 'timeout': 120000}))),
+      'options': encoded,
+      'sig': ?signature,
       'state': state,
       'redirect': redirect,
       'rk': key.publicText,
@@ -210,11 +230,55 @@ Future<KmNewCredential?> kmReadCreationAnswer(Uri redirect, String state, KmConn
 /// Adds a security key or an account passkey to the open account, over [connection] and the opened [account] (whose root key a
 /// passkey's PRF output wraps).
 class KmWebauthnEnrol {
-  KmWebauthnEnrol({required this.connection, required this.account, required this.creator});
+  KmWebauthnEnrol({required this.connection, required this.account, required this.creator, this.secretKey, this.marks});
 
   final KmConnection connection;
   final KmAccount account;
+
+  /// The account's Secret Key. Without it a passkey is added with no copy of the root key: an account that has none
+  /// gets one first (a password change that adds it, or `KmAccountChanges.saveSecretKeyCopy` for one with no password).
+  final KmSecretKeyV2? secretKey;
   final KmPasskeyCreator creator;
+
+  /// Where a passkey that got a copy of the root key is noted, so that an older copy of it is not opened later.
+  final KmMarks? marks;
+
+  KmSecretKeyNotice? _secretKeyNotice;
+
+  /// After [addPasskey]: why no copy was made, when the server's sealed copy says [secretKey] may not be the account's, or
+  /// the account's keys were replaced since this vault was opened.
+  KmSecretKeyNotice? get secretKeyNotice => _secretKeyNotice;
+
+  /// Whether a copy of the root key may be made with [key]: the server's sealed copy, when it has one, is of that key,
+  /// and the account's keys are still of this version.
+  Future<bool> _mayCopy(KmSecretKeyV2 key) async {
+    final material = await connection.call((token) => KmAuthApi(connection.api).accountKeys(connection.server, token));
+    if (material.keyVersion != account.keyVersion) {
+      _secretKeyNotice = KmSecretKeyNotice.otherKeyVersion;
+      return false;
+    }
+    final sealed = material.sealedSecretKey;
+    if (sealed == null) return true;
+    final KmSecretKeyV2 copy;
+    try {
+      copy = await openSecretKey(
+        rootKey: account.rootKey,
+        accountId: uuidBytes(account.accountId),
+        keyVersion: account.keyVersion,
+        sealed: sealed,
+      );
+    } on CorruptedException {
+      _secretKeyNotice = KmSecretKeyNotice.copyUnreadable;
+      return false;
+    } on MalformedException {
+      _secretKeyNotice = KmSecretKeyNotice.copyUnreadable;
+      return false;
+    }
+    final same = copy == key;
+    copy.wipeKey();
+    if (!same) _secretKeyNotice = KmSecretKeyNotice.copyDiffers;
+    return same;
+  }
 
   Future<Map<String, Object?>> _call(String method, String route, {Object? body}) async {
     final json = await connection.call(
@@ -228,7 +292,8 @@ class KmWebauthnEnrol {
   Map<String, Object?> _optionsOf(Map<String, Object?> answer) {
     final options = answer['options'];
     if (options is! Map<String, Object?>) throw const KmError(KmProblem.server, message: 'an answer with no options');
-    return options;
+    final signed = answer[_connector];
+    return signed == null ? options : {...options, _connector: signed};
   }
 
   /// Makes a security key and turns it on as a second step. [proof] is the fresh proof, always (the password while no second step is
@@ -246,7 +311,7 @@ class KmWebauthnEnrol {
     final answer = await _call(
       'POST',
       '$factor/confirm',
-      body: {'name': name.trim(), 'credential': made.credential, 'proof': ?await kmProofWire(proof)},
+      body: {'name': name.trim(), 'credential': kmCredentialWithoutPrfResults(made.credential), 'proof': ?await kmProofWire(proof)},
     );
     final keys = answer['keys'];
     return [
@@ -255,34 +320,37 @@ class KmWebauthnEnrol {
     ];
   }
 
-  /// Makes a passkey and stores it. An authenticator that gives a PRF output also stores a wrap of the open account's root key, which
-  /// opens the vault at sign-in; one that doesn't stores a passkey that only proves who is asking. Null when the person dismissed the
+  /// Makes a passkey and stores it. With a [secretKey] and a server that lists `prf-wrap-2`, an authenticator that gives a PRF output
+  /// also stores a wrap of the open account's root key, which opens the vault at sign-in; otherwise the passkey only proves who is
+  /// asking. Null when the person dismissed the
   /// prompt. [proof] is the fresh proof, always, as for [addSecurityKey], and is resolved after the PRF wrap is made, right before the
   /// request; a wrong one leaves the registration alive for five minutes, so a caller may ask again with a new proof.
   Future<KmPasskeyRow?> addPasskey(String name, {KmFreshProof? proof}) async {
     const passkeys = '/account/passkeys';
     final options = _optionsOf(await _call('POST', '$passkeys/options'));
-    final made = await creator.create(options, connection.server, prf: true);
+    final key = secretKey;
+    _secretKeyNotice = null;
+    final copies = key != null && (await connection.api.config(connection.server)).features.contains('prf-wrap-2') && await _mayCopy(key);
+    final made = await creator.create(options, connection.server, prf: copies);
     if (made == null) return null;
     final output = made.prfOutput;
     try {
       Map<String, Object?>? prf;
       final rawId = made.credential['rawId'];
-      if (output != null && output.length == prfOutputLength && rawId is String) {
-        final wrapped = await wrapRootWithPrf(
-          prfOutput: output,
-          credentialId: b64urlDecode(rawId),
-          accountId: uuidBytes(account.accountId),
-          keyVersion: account.keyVersion,
-          rootKey: account.rootKey,
-        );
-        prf = {'wrappedKey': b64urlEncode(wrapped), 'keyVersion': account.keyVersion};
+      if (copies && output != null && output.length == prfOutputLength && rawId is String) {
+        prf = await kmPrfCopy(account: account, prfOutput: output, credentialId: b64urlDecode(rawId), secretKey: key);
       }
       final answer = await _call(
         'POST',
         passkeys,
-        body: {'name': name.trim(), 'credential': made.credential, 'prf': ?prf, 'proof': ?await kmProofWire(proof)},
+        body: {
+          'name': name.trim(),
+          'credential': kmCredentialWithoutPrfResults(made.credential),
+          'prf': ?prf,
+          'proof': ?await kmProofWire(proof),
+        },
       );
+      if (prf != null) await marks?.notePrfWrap2(b64urlDecode(rawId! as String));
       return KmPasskeyRow.fromJson(answer);
     } finally {
       if (output != null) wipe(output);

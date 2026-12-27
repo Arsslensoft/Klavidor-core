@@ -6,6 +6,9 @@
 ///   request.
 /// - The link's key goes into no request, header, error or log: [SendsRecipient] hands the server the access id, and
 ///   the proof of the password when there is one, and nothing else.
+/// - The Send's format comes from the link alone. For a link that says 2 the proof is never the password's own key,
+///   and an answer that names another format shows nothing; a link that doesn't say 2 never answers a Send that asks
+///   for it ([SendsProblem.incompleteLink]).
 /// - A payload that doesn't open under the link's key with this id and kind, or isn't exactly its kind's JSON, or a
 ///   file whose announced length isn't the `KMA1` length of its payload's size, shows nothing ([SendsDoesntOpen]).
 /// - A file's bytes are fetched only on [SendsRecipient.download], which is when the server counts an open, and are
@@ -47,8 +50,8 @@ class SendsFileTooBig implements Exception {
   String toString() => 'The Send file is too big for the app';
 }
 
-/// A Send a recipient opened: what its payload says, and what the server added. It holds the link's key and the
-/// proof of the password, so [dispose] it when the sheet closes.
+/// A Send a recipient opened: what its payload says, and what the server added. It holds the link's key and what
+/// the password made, so [dispose] it when the sheet closes.
 class ReceivedSend {
   ReceivedSend._({
     required this.link,
@@ -58,6 +61,7 @@ class ReceivedSend {
     this.expiresAt,
     this.senderEmail,
     this._proof,
+    this._passwordKey,
   });
 
   final SendLink link;
@@ -73,17 +77,23 @@ class ReceivedSend {
 
   Uint8List? _proof;
 
+  /// A format 2 Send's password key, which its file opens with.
+  Uint8List? _passwordKey;
+
   bool get isFile => payload.kind == sendKindFile;
 
   /// A file over the app's limit, which [SendsRecipient.download] refuses; the sheet offers the browser.
   bool get tooBig => isFile && payload.size! > sendFileLimit;
 
-  /// Zeroes the link's key and the proof. The Send can't be opened or downloaded afterwards.
+  /// Zeroes the link's key, the proof and the password key. The Send can't be opened or downloaded afterwards.
   void dispose() {
     link.wipeKey();
     final proof = _proof;
     if (proof != null) wipe(proof);
     _proof = null;
+    final passwordKey = _passwordKey;
+    if (passwordKey != null) wipe(passwordKey);
+    _passwordKey = null;
   }
 }
 
@@ -115,31 +125,63 @@ class SendsRecipient {
   /// `wrongPassword`, and after too many, `rateLimited`. A Send that is closed is `notFound`, and the server doesn't
   /// say why. A text Send counts an open here; a file Send doesn't, until [download].
   ///
+  /// A link that ends in a part this version doesn't know is `newerLink`, with no request; one that should say `/2`
+  /// and doesn't is `incompleteLink`.
+  ///
   /// The proof of a [password] is made first, once, and kept for the file's download.
   Future<ReceivedSend> open(SendLink link, {String? password}) async {
+    if (link.unknownPart != null) throw const SendsError(SendsProblem.newerLink);
     final client = _client(link);
     Uint8List? proof;
+    Uint8List? passwordKey;
     try {
       if (password != null && password.isNotEmpty) {
-        proof = await sendProof(password, link.key, link.sendId, runner: proofRunner);
+        final made = await sendProof(password, link.key, link.sendId, runner: proofRunner);
+        if (link.format == sendFormatSealed) {
+          passwordKey = made;
+          proof = sendProofV2(made);
+        } else {
+          proof = made;
+        }
       }
-      final access = await KmSendsApi(KmApi(client)).access(link.server, link.accessId, password: proof);
-      final received = await _read(link, access, proof);
+      final KmSendAccess access;
+      try {
+        access = await KmSendsApi(KmApi(client)).access(link.server, link.accessId, password: proof);
+      } on SendsError catch (e) {
+        // A refusal that names no format, such as a wait after too many tries, stays what it is
+        final format = e.format;
+        if (format != null) _checkFormat(link, format);
+        rethrow;
+      }
+      _checkFormat(link, access.format);
+      if (link.format == sendFormatSealed && passwordKey == null) throw const SendsError(SendsProblem.passwordRequired);
+      final received = await _read(link, access, proof, passwordKey);
       proof = null;
+      passwordKey = null;
       return received;
     } finally {
       client.close();
       if (proof != null) wipe(proof);
+      if (passwordKey != null) wipe(passwordKey);
     }
   }
 
-  Future<ReceivedSend> _read(SendLink link, KmSendAccess access, Uint8List? proof) async {
-    final payloadKey = sendPayloadKey(link.key);
+  /// Refuses an answer that names another [format] than the link says.
+  void _checkFormat(SendLink link, int format) {
+    if (format == link.format) return;
+    // A format this version doesn't know, whatever the link says
+    if (format > sendFormatSealed) throw const SendsError(SendsProblem.newerLink);
+    if (link.format == sendFormatSealed) throw const SendsDoesntOpen();
+    throw SendsError(format == sendFormatSealed ? SendsProblem.incompleteLink : SendsProblem.newerLink);
+  }
+
+  Future<ReceivedSend> _read(SendLink link, KmSendAccess access, Uint8List? proof, Uint8List? passwordKey) async {
+    final payloadKey = passwordKey == null ? sendPayloadKey(link.key) : sendPayloadKeyV2(link.key, passwordKey);
     try {
       final SendPayload payload;
       try {
         final plain = await openSendPart(
-          sealLabel: SendLabel.payload,
+          sealLabel: passwordKey == null ? SendLabel.payload : SendLabel.payloadV2,
           key: payloadKey,
           sendId: link.sendId,
           kind: access.kind,
@@ -163,6 +205,7 @@ class SendsRecipient {
         deletionAt: access.deletionAt,
         senderEmail: shownSenderEmail(access.senderEmail),
         proof: proof,
+        passwordKey: passwordKey,
       );
     } finally {
       wipe(payloadKey);
@@ -181,7 +224,7 @@ class SendsRecipient {
       final bytes = await KmSendsApi(KmApi(client))
           .download(send.link.server, send.link.accessId, fileSize: fileSize, password: send._proof);
       try {
-        return await openSendFile(bytes, send.link.key, send.payload.size!);
+        return await openSendFile(bytes, send.link.key, send.payload.size!, passwordKey: send._passwordKey);
       } on MalformedException {
         throw const SendsDoesntOpen();
       } on AttachmentDamagedError {

@@ -65,6 +65,10 @@ jobs:
       - name: Analyze
         run: dart analyze --fatal-infos
 
+      # The guard that decides whether a dependency update merges by itself (offline)
+      - name: Dependency guard tests
+        run: node --test .github/scripts/dependency-guard/guard.test.mjs
+
       # Every finding is an annotation on its line, and only an error fails the check. Only the shell
       # files the change touches are read; with no earlier commit to compare with, every one
       - name: ShellCheck

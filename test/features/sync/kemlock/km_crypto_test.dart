@@ -66,4 +66,29 @@ void main() {
     final tampered = signed.signature.sublist(0)..[0] ^= 1;
     await expectLater(crypto.verifyManifest(signed.bytes, tampered), throwsA(isA<CorruptedException>()));
   });
+
+  test('pads an item\'s JSON with spaces to whole blocks, and a reader passes over them', () {
+    for (final length in [0, 1, 200, 246, 247, 500, 1000]) {
+      final json = {'name': 'é' * length};
+      final padded = kmPaddedJson(json);
+      final plain = utf8.encode(jsonEncode(json));
+
+      expect(padded.length % kmPaddingBlock, 0);
+      expect(padded.length - plain.length, lessThan(kmPaddingBlock));
+      expect(padded.sublist(0, plain.length), plain);
+      expect(padded.sublist(plain.length), everyElement(0x20));
+      expect(jsonDecode(utf8.decode(padded)), json);
+    }
+  });
+
+  test('padding stops at the longest item a server takes, and leaves a longer one as padding would', () {
+    // A JSON string of `length` bytes, its two quotes included
+    int paddedLength(int length) => kmPaddedJson('x' * (length - 2)).length;
+
+    expect(kmMaxItemJson, 1048548);
+    expect(paddedLength(1048320), 1048320);
+    expect(paddedLength(1048321), 1048548);
+    expect(paddedLength(1048548), 1048548);
+    expect(paddedLength(1048549), 1048576);
+  });
 }

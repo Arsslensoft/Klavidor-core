@@ -3,6 +3,7 @@ library;
 
 // The account's own changes (`crates/kemlock-api-kem/src/routes/profile.rs`, `account.rs`): each proves the password again as
 // the end of a fresh OPAQUE login, makes a new record under the new keys, and wraps the same root key again.
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -38,6 +39,8 @@ KmProfile _profile({bool twoStep = false, int secretKeyVersion = 0, int authProt
   authProtocolVersion: authProtocolVersion,
 );
 
+int _strong(String password, List<String> userInputs) => 4;
+
 void main() {
   late List<Seen> seen;
   late List<KmSession> saved;
@@ -46,6 +49,8 @@ void main() {
   late MemoryKmSecretKeyStore pins;
   var preloginSecretKeyVersion = 0;
   var loseAnswer = false;
+  String? refusal;
+  String? waiting;
 
   Future<http.Response> server(http.Request request, Object? body) async {
     final route = '${request.method} ${request.url.path.replaceFirst('/kem/v1', '')}';
@@ -63,15 +68,38 @@ void main() {
         return jsonResponse({'response': b64urlEncode(Uint8List(32)), 'ticket': 'TICKET'});
       case 'PUT /account/password':
         if (loseAnswer) throw http.ClientException('the answer was lost');
+        if (refusal case final slug?) {
+          return jsonResponse({'type': 'urn:kemlock:problem:$slug', 'title': slug, 'status': 403}, 403);
+        }
         return jsonResponse({'tokens': map['signOutOthers'] == true ? _tokens : null});
+      case 'GET /config':
+        return jsonResponse({
+          'server': 'kemlock-server',
+          'serverId': '00000000-0000-4000-8000-000000000001',
+          'domain': 'km.example',
+          'version': '0.6.0',
+          'apiVersions': ['v1'],
+          'features': <String>[],
+          'setup': 'complete',
+        });
       case 'POST /account/email':
+        if (loseAnswer) throw http.ClientException('the answer was lost');
         return jsonResponse({'pendingEmail': map['email'], 'expiresAt': '2026-12-08T10:00:00Z'});
       case 'DELETE /account':
         return http.Response('', 204);
       case 'PATCH /account/profile':
         return jsonResponse({});
       case 'GET /account/profile':
-        return jsonResponse({'userId': kmTestUser, 'email': 'me@example.com', 'twoStep': true, 'mail': true, 'name': 'Me'});
+        return jsonResponse({
+          'userId': kmTestUser,
+          'email': 'me@example.com',
+          'twoStep': true,
+          'mail': true,
+          'name': 'Me',
+          'pendingEmail': ?waiting,
+        });
+      case 'DELETE /account/email':
+        return http.Response('', 204);
       default:
         return http.Response('', 404);
     }
@@ -81,6 +109,8 @@ void main() {
     seen = [];
     saved = [];
     preloginSecretKeyVersion = 0;
+    refusal = null;
+    waiting = null;
     pins = MemoryKmSecretKeyStore();
     record = FakeKmOpaque.record(await deriveMasterKey('old password 12', fakeSalt, runner: cheapArgon2));
     changes = KmAccountChanges(
@@ -104,7 +134,13 @@ void main() {
   test('a new master password proves the old one, registers a record and wraps the same root key', () async {
     final account = testAccount();
 
-    await changes.changePassword(profile: _profile(), account: account, current: 'old password 12', next: 'new password 34');
+    await changes.changePassword(
+      profile: _profile(),
+      account: account,
+      current: 'old password 12',
+      next: 'new password 34',
+      strength: _strong,
+    );
 
     final put = seen.firstWhere((s) => s.method == 'PUT').body! as Map<String, Object?>;
     expect(put['loginState'], 'LS');
@@ -127,7 +163,13 @@ void main() {
   });
 
   test('signing the others out keeps this device\'s new tokens before the call returns', () async {
-    await changes.changePassword(profile: _profile(), account: testAccount(), current: 'old password 12', next: 'new password 34');
+    await changes.changePassword(
+      profile: _profile(),
+      account: testAccount(),
+      current: 'old password 12',
+      next: 'new password 34',
+      strength: _strong,
+    );
     expect(saved.single.tokens.access, 'new-access');
     expect(saved.single.tokens.refresh, 'new-refresh');
 
@@ -137,6 +179,7 @@ void main() {
       account: testAccount(),
       current: 'old password 12',
       next: 'new password 34',
+      strength: _strong,
       signOutOthers: false,
     );
     expect(saved, isEmpty);
@@ -158,7 +201,13 @@ void main() {
       argon2: cheapArgon2,
     );
 
-    await live.changePassword(profile: _profile(), account: testAccount(), current: 'old password 12', next: 'new password 34');
+    await live.changePassword(
+      profile: _profile(),
+      account: testAccount(),
+      current: 'old password 12',
+      next: 'new password 34',
+      strength: _strong,
+    );
     expect(live.connection.session.tokens.access, 'new-access');
     expect(live.connection.session.tokens.refresh, 'new-refresh');
 
@@ -172,14 +221,114 @@ void main() {
     addTearDown(() => loseAnswer = false);
 
     await expectLater(
-      changes.changePassword(profile: _profile(), account: testAccount(), current: 'old password 12', next: 'new password 34'),
+      changes.changePassword(
+        profile: _profile(),
+        account: testAccount(),
+        current: 'old password 12',
+        next: 'new password 34',
+        strength: _strong,
+      ),
       throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.unconfirmed)),
     );
   });
 
+  for (final (status, slug, header) in [
+    (408, 'request-timeout', null),
+    (504, 'request-timeout', null),
+    (500, 'internal', null),
+    (401, 'invalid-dpop-proof', 'DPoP error="invalid_dpop_proof"'),
+    (401, 'unauthorized', 'DPoP error="invalid_token"'),
+    (401, 'session-ended', null),
+    (503, 'account-busy', null),
+  ]) {
+    test('a password change answered $status $slug may have been made', () async {
+      final answered = KmAccountChanges(
+        connection: testConnection((request, body) async {
+          if (request.method != 'PUT') return server(request, body);
+          return http.Response(
+            jsonEncode({'type': 'urn:kemlock:problem:$slug', 'title': slug}),
+            status,
+            headers: {'content-type': 'application/problem+json', 'www-authenticate': ?header},
+          );
+        }, seen),
+        opaque: FakeKmOpaque(),
+        pins: pins,
+        argon2: cheapArgon2,
+      );
+
+      await expectLater(
+        answered.changePassword(
+          profile: _profile(),
+          account: testAccount(),
+          current: 'old password 12',
+          next: 'new password 34',
+          strength: _strong,
+        ),
+        throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.unconfirmed)),
+      );
+      expect(seen.where((s) => s.method == 'PUT'), hasLength(1));
+    });
+  }
+
+  for (final (name, held) in [('are the ones sent', true), ('are not', false), ('can\'t be read', null)]) {
+    test('a password change answered that the account moved on, where the keys $name', () async {
+      String? sent;
+      final moved = KmAccountChanges(
+        connection: testConnection((request, body) async {
+          if (request.method == 'PUT') {
+            sent = (body! as Map<String, Object?>)['wrappedRootKey']! as String;
+            return jsonResponse({'type': 'urn:kemlock:problem:account-changed'}, 409);
+          }
+          if (request.url.path.endsWith('/account/keys')) {
+            if (held == null) return jsonResponse({'type': 'urn:kemlock:problem:account-busy'}, 503);
+            return jsonResponse({'keyVersion': 1, 'wrappedRootKey': held ? sent : b64urlEncode(Uint8List(60))});
+          }
+          return server(request, body);
+        }, seen),
+        opaque: FakeKmOpaque(),
+        pins: pins,
+        argon2: cheapArgon2,
+      );
+      Future<void> change() => moved.changePassword(
+        profile: _profile(),
+        account: testAccount(),
+        current: 'old password 12',
+        next: 'new password 34',
+        strength: _strong,
+      );
+
+      switch (held) {
+        case true:
+          await change();
+        case false:
+          await expectLater(change(), throwsA(isA<KmError>().having((e) => e.problem, 'problem', KmProblem.stale)));
+        case null:
+          await expectLater(change(), throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.unconfirmed)));
+      }
+    });
+  }
+
+  test('an address change with a lost answer leaves the earlier one held too', () async {
+    await pins.pinAddressChange(kmTestServer, 'earlier@example.com', secretKeyVersion: 2, authProtocolVersion: 1);
+    loseAnswer = true;
+    addTearDown(() => loseAnswer = false);
+
+    await expectLater(
+      changes.requestEmailChange(
+        profile: const KmProfile(userId: kmTestUser, email: 'me@example.com', mail: true, pendingEmail: 'earlier@example.com'),
+        account: testAccount(),
+        newEmail: 'new@example.com',
+        current: 'old password 12',
+      ),
+      throwsA(isA<KmError>()),
+    );
+
+    expect(await pins.minSecretKeyVersion(kmTestServer, 'earlier@example.com'), 2);
+  });
+
   test('a wrong current password stops before anything is registered', () async {
     await expectLater(
-      changes.changePassword(profile: _profile(), account: testAccount(), current: 'not it', next: 'new password 34'),
+      changes.changePassword(profile: _profile(), account: testAccount(), current: 'not it', next: 'new password 34', strength: _strong),
       throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.wrongPassword)),
     );
     expect(seen.any((s) => s.path == '/account/credentials/start'), isFalse);
@@ -188,7 +337,13 @@ void main() {
 
   test('an account with a second step needs a fresh proof, which goes with the change', () async {
     await expectLater(
-      changes.changePassword(profile: _profile(twoStep: true), account: testAccount(), current: 'old password 12', next: 'new password 34'),
+      changes.changePassword(
+        profile: _profile(twoStep: true),
+        account: testAccount(),
+        current: 'old password 12',
+        next: 'new password 34',
+        strength: _strong,
+      ),
       throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.proofNeeded)),
     );
     expect(seen, isEmpty);
@@ -198,6 +353,7 @@ void main() {
       account: testAccount(),
       current: 'old password 12',
       next: 'new password 34',
+      strength: _strong,
       proof: ' 123456 ',
     );
     expect((seen.firstWhere((s) => s.method == 'PUT').body! as Map<String, Object?>)['proof'], '123456');
@@ -210,6 +366,7 @@ void main() {
         account: testAccount(),
         current: 'old password 12',
         next: 'new password 34',
+        strength: _strong,
       ),
       throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.secretKeyRequired)),
     );
@@ -219,48 +376,61 @@ void main() {
         account: testAccount(),
         current: 'old password 12',
         next: 'new password 34',
+        strength: _strong,
       ),
       throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.unsupported)),
     );
     expect(seen.where((s) => s.method == 'PUT'), isEmpty);
   });
 
-  test('a prelogin with a lower Secret Key version than the profile says stops before any password-derived value leaves (H1)', () async {
+  test('a proof uses the Secret Key this phone holds, whatever prelogin says', () async {
     final held = KmHeldSecretKey(v1: KmSecretKey.generate());
     preloginSecretKeyVersion = 0;
-
-    await expectLater(
-      changes.changePassword(
-        profile: _profile(secretKeyVersion: 1),
-        account: testAccount(),
-        current: 'old password 12',
-        next: 'new password 34',
-        secretKey: held,
+    record = FakeKmOpaque.record(
+      derive2skdAuthSecret(
+        passwordKey: await deriveMasterKey('old password 12', fakeSalt, runner: cheapArgon2),
+        secretKey: held.v1!.bytes,
+        salt: fakeSalt,
       ),
-      throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.downgrade)),
     );
-    expect(seen.any((s) => s.path == '/auth/opaque/start'), isFalse);
-    expect(seen.any((s) => s.method == 'PUT'), isFalse);
+
+    final proof = await changes.proveCurrent(_profile(secretKeyVersion: 1), 'old password 12', secretKey: held);
+
+    expect(proof.secretKeyVersion, 1);
   });
 
-  test('a profile that says no Secret Key after this phone saw one is a downgrade, in the proof and in the new record (H1)', () async {
+  test('a profile that says no Secret Key after this phone saw one is refused, in the proof and in the new record', () async {
     await pins.pinSecretKeyVersion(kmTestServer, 'me@example.com', 1);
     final held = KmHeldSecretKey(v1: KmSecretKey.generate());
 
-    // The prelogin lies too: the pin refuses it before Argon2id
     await expectLater(
-      changes.proveCurrent(_profile(), 'old password 12', secretKey: held),
-      throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.downgrade)),
+      changes.proveCurrent(_profile(), 'old password 12'),
+      throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.secretKeyRequired)),
     );
     expect(seen.any((s) => s.path == '/auth/opaque/start'), isFalse);
 
-    // A prelogin that is honest and a profile that lies: the new record is refused, nothing is registered
-    preloginSecretKeyVersion = 1;
+    // A profile that lies: the new record is refused, nothing is registered
     await expectLater(
       changes.newCredential(_profile(), testAccount(), 'new password 34', secretKey: held, provedSecretKeyVersion: 1),
       throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.downgrade)),
     );
     expect(seen.any((s) => s.path == '/account/credentials/start'), isFalse);
+  });
+
+  test('a short or weak new password is refused before anything is asked of the server', () async {
+    for (final (next, score) in [('elevenchars', 4), ('new password 34', 2)]) {
+      await expectLater(
+        changes.changePassword(
+          profile: _profile(),
+          account: testAccount(),
+          current: 'old password 12',
+          next: next,
+          strength: (password, userInputs) => score,
+        ),
+        throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.weakPassword)),
+      );
+    }
+    expect(seen, isEmpty);
   });
 
   test('a new record is made at the version the password was proved with, and a profile that says less is refused (H1)', () async {
@@ -318,7 +488,13 @@ void main() {
     );
 
     await expectLater(
-      refusing.changePassword(profile: _profile(), account: testAccount(), current: 'old password 12', next: 'new password 34'),
+      refusing.changePassword(
+        profile: _profile(),
+        account: testAccount(),
+        current: 'old password 12',
+        next: 'new password 34',
+        strength: _strong,
+      ),
       throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.wrongPassword)),
     );
 
@@ -369,6 +545,88 @@ void main() {
     expect(kmCarriesLoginState(null), isFalse);
   });
 
+  test('a change does not put another Secret Key on an account that has one', () async {
+    final held = KmSecretKeyV2.generate();
+    record = FakeKmOpaque.record(
+      derive2skdAuthSecretV3(
+        passwordKey: await deriveMasterKey('old password 12', fakeSalt, runner: cheapArgon2),
+        secretKey: held.bytes,
+        salt: fakeSalt,
+      ),
+    );
+    Future<void> change({int profileVersion = 0}) => changes.changePassword(
+      profile: _profile(secretKeyVersion: profileVersion),
+      account: testAccount(),
+      current: 'old password 12',
+      next: 'old password 12',
+      strength: _strong,
+      secretKey: KmHeldSecretKey(v2: held),
+      newSecretKey: KmSecretKeyV2.generate(),
+    );
+    final refused = throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.otherSecretKey));
+
+    // By the proof alone, whatever the profile says
+    await expectLater(change(), refused);
+    expect(seen.where((s) => s.path == '/account/credentials/start' || s.method == 'PUT'), isEmpty);
+
+    // And before anything is asked, by the profile
+    seen.clear();
+    await expectLater(change(profileVersion: 2), refused);
+    expect(seen, isEmpty);
+  });
+
+  test('a proof the server did not take is said as that, not as a wrong password', () async {
+    refusal = 'proof-refused';
+
+    await expectLater(
+      changes.changePassword(
+        profile: _profile(twoStep: true),
+        account: testAccount(),
+        current: 'old password 12',
+        next: 'new password 34',
+        strength: _strong,
+        proof: '000000',
+      ),
+      throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.proofRefused)),
+    );
+  });
+
+  test('the pins of an address change count at once, also with no answer, and go when it is taken back', () async {
+    final held = KmSecretKeyV2.generate();
+    record = FakeKmOpaque.record(
+      derive2skdAuthSecretV3(
+        passwordKey: await deriveMasterKey('old password 12', fakeSalt, runner: cheapArgon2),
+        secretKey: held.bytes,
+        salt: fakeSalt,
+      ),
+    );
+    loseAnswer = true;
+    addTearDown(() => loseAnswer = false);
+
+    await expectLater(
+      changes.requestEmailChange(
+        profile: _profile(secretKeyVersion: 2),
+        account: testAccount(),
+        newEmail: 'new@example.com',
+        current: 'old password 12',
+        secretKey: KmHeldSecretKey(v2: held),
+      ),
+      throwsA(isA<KmError>()),
+    );
+    expect(await pins.minSecretKeyVersion(kmTestServer, 'new@example.com'), 2);
+
+    waiting = 'new@example.com';
+    await changes.cancelEmailChange();
+    expect(await pins.minSecretKeyVersion(kmTestServer, 'new@example.com'), 0);
+
+    // An address's own pins are never taken off with a change
+    await pins.pinSecretKeyVersion(kmTestServer, 'new@example.com', 1);
+    await pins.pinAddressChange(kmTestServer, 'new@example.com', secretKeyVersion: 2, authProtocolVersion: 2);
+    await pins.dropAddressChangePins(kmTestServer, 'new@example.com');
+    expect(await pins.minSecretKeyVersion(kmTestServer, 'new@example.com'), 1);
+    expect(await pins.minAuthProtocolVersion(kmTestServer, 'new@example.com'), 1);
+  });
+
   test('a new address registers the record under it and waits for its link', () async {
     final change = await changes.requestEmailChange(
       profile: _profile(),
@@ -384,6 +642,27 @@ void main() {
     final post = seen.firstWhere((s) => s.method == 'POST' && s.path == '/account/email').body! as Map<String, Object?>;
     expect(post['email'], 'new@example.com');
     expect(post['ticket'], 'TICKET');
+  });
+
+  test('a new address is held to the proof\'s Secret Key version before its link is opened', () async {
+    final held = KmSecretKeyV2.generate();
+    record = FakeKmOpaque.record(
+      derive2skdAuthSecretV3(
+        passwordKey: await deriveMasterKey('old password 12', fakeSalt, runner: cheapArgon2),
+        secretKey: held.bytes,
+        salt: fakeSalt,
+      ),
+    );
+
+    await changes.requestEmailChange(
+      profile: _profile(secretKeyVersion: 2),
+      account: testAccount(),
+      newEmail: 'new@example.com',
+      current: 'old password 12',
+      secretKey: KmHeldSecretKey(v2: held),
+    );
+
+    expect(await pins.minSecretKeyVersion(kmTestServer, 'new@example.com'), 2);
   });
 
   test('erasing the account sends the password proof and the second step\'s proof', () async {
@@ -425,6 +704,13 @@ void main() {
   test('the name is set, and a failing server is the server\'s error', () async {
     await changes.rename(' Me ');
     expect(seen.single.body, {'name': 'Me'});
-    expect(changes.cancelEmailChange(), throwsA(isA<KmError>()));
+
+    final failing = KmAccountChanges(
+      connection: testConnection((request, body) async => http.Response('', 500), seen, saved: saved),
+      opaque: FakeKmOpaque(),
+      pins: pins,
+      argon2: cheapArgon2,
+    );
+    await expectLater(failing.cancelEmailChange(), throwsA(isA<KmError>()));
   });
 }

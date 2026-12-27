@@ -10,7 +10,6 @@
 library;
 
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as hash;
 
@@ -247,7 +246,7 @@ class KmMoveServer {
       itemId: write.itemId,
       revision: write.revision,
       kind: write.kind,
-      plaintext: Uint8List.fromList(utf8.encode(jsonEncode(write.json))),
+      plaintext: kmPaddedJson(write.json),
     );
     return (
       expected: write.expected,

@@ -36,6 +36,7 @@ import '../spaces/server_spaces.dart' show SpaceSyncError, SpaceSyncIssue;
 import '../spaces/space_bridge.dart';
 import 'attachment_sync.dart';
 import 'kemlock/km_backend.dart' show KmSyncResult;
+import 'kemlock/km_files.dart' show kmAttachmentKey;
 import 'sync.dart';
 import 'sync_crypto.dart';
 import 'sync_merge.dart';
@@ -194,6 +195,7 @@ Future<BridgedRun> runBridged({
   // 2. The file, with what the server space brought. It is given the ids the scope held after the last run, so what was
   // deleted on either side since is deleted in the file too.
   final afterServer = applyScope(local, scope, served.doc);
+  if (files != null) await _shareFiles(files, served.doc, scope, outside: applyScope(local, scope, const Lists()));
   final PersonalRun file;
   try {
     file = await fileStep(
@@ -308,3 +310,21 @@ SyncDoc listsAsDoc(Lists lists) => SyncDoc(
   files: lists.files,
   settings: lists.settings,
 );
+
+/// The file keeps a space's files under their plain ids, and the server space under names of its own: each file the server
+/// space brought is copied to its plain name, when nothing has that name, so the file step can send it. An id that an entry
+/// [outside] the space names is left alone: the plain name is that entry's file's.
+Future<void> _shareFiles(AttachmentSync files, Lists served, String scope, {required Lists outside}) async {
+  final taken = {for (final file in attachmentsOf(outside)) file.id};
+  for (final file in attachmentsOf(served)) {
+    if (file.id.isEmpty || taken.contains(file.id)) continue;
+    try {
+      if (await files.store.exists(files.vaultId, file.id)) continue;
+      final sealed = await files.store.readSealed(files.vaultId, kmAttachmentKey(file.id, scope: scope));
+      if (sealed != null) await files.store.writeSealed(files.vaultId, file.id, sealed);
+    } on Object {
+      // One file: the file step goes on without it
+      continue;
+    }
+  }
+}

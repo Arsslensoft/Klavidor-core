@@ -47,7 +47,7 @@ KeePassFormat? detectKeePass(Uint8List bytes) {
 /// has none. [attachments] false leaves the attachments out, listed as skipped. [runKdf] runs the key derivation
 /// ([runKdfInBackground] by default). [maxArgon2MemoryKiB] is the most memory a database's Argon2 may ask for (512 MiB by default;
 /// a host with less to give passes less, e.g. a browser tab). [maxAesRounds] and [maxContentLength] likewise bound an AES-KDF's
-/// rounds (200 million by default) and the decrypted data, or an XML export (512 MiB), so a hostile file is refused as too heavy or
+/// rounds (100 million by default) and the decrypted data, or an XML export (512 MiB), so a hostile file is refused as too heavy or
 /// too large before the work is done. [emptyPassword] says the database's password is the empty one: it is
 /// then part of the key even though [password] is empty.
 ///

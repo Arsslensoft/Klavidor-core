@@ -120,4 +120,18 @@ void main() {
       expect(note.inSpace('space-2').spaceId, 'space-2');
     });
   });
+
+  test('an attachment’s id is always a name a file can be stored under', () {
+    NoteAttachment read(String id) => NoteAttachment.fromJson({'id': id, 'name': 'a', 'size': 1, 'key': 'k', 'addedAt': 1});
+    for (final id in ['a', 'A-b_9', 'x' * 64]) {
+      expect(read(id).id, id);
+    }
+    for (final id in ['../vault', 'a/b', 'with space', 'é', 'x' * 65]) {
+      final safe = read(id).id;
+      expect(safe, matches(RegExp(r'^x[0-9a-f]{40}$')), reason: id);
+      expect(safe, safeAttachmentId(id), reason: 'the same on every device');
+      expect(safeAttachmentId(safe), safe);
+    }
+    expect(read('').id, '', reason: 'no file stays no file');
+  });
 }

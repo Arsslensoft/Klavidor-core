@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:kemlock_core/crypto/attachment_format.dart';
 import 'package:kemlock_core/crypto/bytes.dart';
+import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_files.dart';
 import 'package:kemlock_core/features/sync/sync_merge.dart';
 import 'package:kemlock_core/models/secure_note.dart';
@@ -31,7 +32,27 @@ const _note = '3f2c9a71-e4b0-4856-8a00-0000000000d1';
 SecureNote _noteWith(List<NoteAttachment> files, {int? updatedAt}) =>
     SecureNote(id: _note, title: 'Photos', addedAt: 1, updatedAt: updatedAt, attachments: files);
 
+const _space = '7b1c3f54-2a10-4a7e-9c38-0000000000a1';
+
+/// A store that can't give one of its files.
+class _BrokenStore extends FakeFileStore {
+  @override
+  Future<Uint8List?> readSealed(String id) async => id == 'broken' ? throw StateError('unreadable') : files[id];
+}
+
 void main() {
+  test('files are taken back only after a write the server refused, not after a time limit or a lost session', () {
+    bool refused(int status, {String? slug, KmProblem problem = KmProblem.server}) =>
+        kmWriteRefused(KmError(problem, status: status, slug: slug));
+
+    expect(refused(409, problem: KmProblem.stale), isTrue);
+    expect(refused(422), isTrue);
+    expect(refused(408, slug: 'request-timeout'), isFalse);
+    expect(refused(503, slug: 'account-busy'), isFalse);
+    expect(refused(401, slug: 'invalid-dpop-proof', problem: KmProblem.auth), isFalse);
+    expect(refused(401, problem: KmProblem.sessionEnded), isFalse);
+  });
+
   test('a 3 MB photo arrives byte for byte on the second phone, which opens it', () async {
     final w = _world();
     final photo = _attachment('photo-1', 3 * 1024 * 1024);
@@ -367,5 +388,99 @@ void main() {
     expect(kmServerFileId(files[0]), isNotNull);
     expect(kmServerFileId(files[1]), isNull);
     expect(kmServerFileId(files[2]), isNull);
+  });
+
+  test('a file the store can’t give is reported, and the run sends the others', () async {
+    final w = _world();
+    final broken = _attachment('broken', 1000);
+    final photo = _attachment('photo-1', 1000);
+    final one = KmPhone(
+      w.server,
+      clock: w.clock,
+      fileStore: _BrokenStore()..files['photo-1'] = photo.sealed,
+      lists: Lists(
+        notes: [
+          _noteWith([broken.file, photo.file]),
+        ],
+      ),
+    );
+
+    final result = await one.run();
+
+    expect(w.server.files.values.single.bytes, photo.sealed);
+    expect(kmUnsentFilesOf(result.state), {'broken'});
+    expect(w.server.items[_note]!.revision, 2);
+  });
+
+  test('a space keeps its files under names of their own', () async {
+    final photo = _attachment('photo-1', 1000);
+    final key = kmAttachmentKey('photo-1', scope: _space);
+    expect(key, startsWith('s_'));
+    expect(kmAttachmentKey('photo-1'), 'photo-1');
+    expect(kmAttachmentKey('photo-1', scope: 'personal'), 'photo-1');
+
+    // A file an earlier version stored under the plain id is taken over, and the plain one stays
+    final store = FakeFileStore()..files['photo-1'] = photo.sealed;
+    expect(await kmReadScopedFile(store, photo.file, scope: _space), photo.sealed);
+    expect(store.files.keys, unorderedEquals(['photo-1', key]));
+
+    // An entry that names another file's id, with another key, gets nothing of it
+    final other = _attachment('photo-1', 1000);
+    final mine = FakeFileStore()..files['photo-1'] = photo.sealed;
+    expect(await kmReadScopedFile(mine, other.file, scope: _space), isNull);
+    expect(mine.files.keys, ['photo-1']);
+
+    // Back to the vault, for an item moved out of the space
+    final moved = FakeFileStore()..files[key] = photo.sealed;
+    expect(await kmCopyScopedFile(moved, photo.file, from: _space, to: null), isTrue);
+    expect(moved.files['photo-1'], photo.sealed);
+    expect(await kmCopyScopedFile(FakeFileStore(), photo.file, from: _space, to: null), isFalse);
+  });
+
+  test('a file fetched for a space’s item is stored under the space’s name for it', () async {
+    final w = _world();
+    final photo = _attachment('photo-1', 1000);
+    final one = KmPhone(
+      w.server,
+      clock: w.clock,
+      fileStore: FakeFileStore()..files['photo-1'] = photo.sealed,
+      lists: Lists(
+        notes: [
+          _noteWith([photo.file]),
+        ],
+      ),
+    );
+    final result = await one.run();
+    // The vault holds a file of the same id, which says nothing of the space's
+    final store = FakeFileStore()..files['photo-1'] = Uint8List(10);
+    final files = KmFiles(store: store, connection: one.connection, server: FakeKemlockServer.url).forScope(_space);
+
+    expect(await files.download(result.doc, itemIdOf: (id) => id), 1);
+
+    expect(store.files[kmAttachmentKey('photo-1', scope: _space)], photo.sealed);
+    expect(store.files['photo-1'], hasLength(10));
+  });
+
+  test('a file under an entry’s plain id that is not its file is fetched again', () async {
+    final w = _world();
+    final photo = _attachment('photo-2', 1000);
+    final one = KmPhone(
+      w.server,
+      clock: w.clock,
+      fileStore: FakeFileStore()..files['photo-2'] = photo.sealed,
+      lists: Lists(
+        notes: [
+          _noteWith([photo.file]),
+        ],
+      ),
+    );
+    final result = await one.run();
+    // A space's file of the same id, under another key, took the plain name before this device had the vault's own
+    final store = FakeFileStore()..files['photo-2'] = _attachment('photo-2', 1000).sealed;
+    final files = KmFiles(store: store, connection: one.connection, server: FakeKemlockServer.url);
+
+    expect(await files.download(result.doc, itemIdOf: (id) => id), 1);
+    expect(store.files['photo-2'], photo.sealed);
+    expect(await files.download(result.doc, itemIdOf: (id) => id), 0);
   });
 }

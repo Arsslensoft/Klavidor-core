@@ -11,6 +11,7 @@ import 'package:kemlock_core/crypto/account/encoding.dart';
 import 'package:kemlock_core/crypto/account/kx1.dart';
 import 'package:kemlock_core/crypto/account/manifest.dart';
 import 'package:kemlock_core/crypto/account/manifest_compare.dart';
+import 'package:kemlock_core/crypto/account/sig1.dart';
 import 'package:kemlock_core/crypto/bytes.dart' show constantTimeEquals;
 import 'package:kemlock_core/features/spaces/server_spaces.dart';
 import 'package:kemlock_core/features/spaces/space_chain.dart';
@@ -22,6 +23,7 @@ import 'package:kemlock_core/features/spaces/space_verify.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_account.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_cache.dart';
+import 'package:kemlock_core/features/sync/kemlock/km_item_signer.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_kinds.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_session.dart';
 import 'package:kemlock_core/features/sync/sync.dart';
@@ -77,6 +79,9 @@ class _StoredItem {
   Uint8List? ciphertext;
   Uint8List? itemKey;
 
+  /// The write signature served with the item, once [_TwoCollectionRig.signStored] made one.
+  Map<String, Object?> signature = const {};
+
   bool get deleted => ciphertext == null;
 
   String get ciphertextHashB64 => deleted ? '' : b64urlEncode(sha256.convert(ciphertext!).bytes);
@@ -93,6 +98,7 @@ class _StoredItem {
     if (itemKey != null) 'itemKey': b64urlEncode(itemKey!),
     'collectionId': collectionId,
     'held': false,
+    ...signature,
   };
 }
 
@@ -110,6 +116,7 @@ class _FakeServer {
   Manifest? manifest;
   Uint8List? manifestSignature;
   String? manifestSigner;
+  int manifestPuts = 0;
   int _seqCounter = 0;
 
   Owner get owner => Owner.space(space);
@@ -199,6 +206,14 @@ class _FakeServer {
         return http.Response('', 404);
       }
       return _json({'manifest': b64urlEncode(current.bytes), 'signature': b64urlEncode(manifestSignature!), 'signer': manifestSigner!});
+    }
+    if (request.method == 'PUT' && path == '/kem/v1/manifests/${owner.toWire()}') {
+      manifestPuts++;
+      final body = jsonDecode(request.body) as Map<String, Object?>;
+      manifest = Manifest.parse(b64urlDecode(body['manifest']! as String));
+      manifestSignature = b64urlDecode(body['signature']! as String);
+      manifestSigner = caller.id;
+      return _json({});
     }
     return http.Response('unexpected ${request.method} $path', 404);
   }
@@ -305,7 +320,13 @@ class _TwoCollectionRig {
 
   Future<void> trustSpace() async {
     final contact = await sync.chainForContact();
-    await sync.rememberAnchor(contact.anchor!);
+    final creator = contact.records.first.entry.by;
+    if (creator == sync.account.accountId) {
+      await sync.rememberAnchor(contact, without: KmUncompared.nobodyToCompare);
+      return;
+    }
+    final bundle = contact.state.member(creator)!.bundle!;
+    await sync.rememberAnchor(contact, bundle: bundle, fingerprint: bundle.fingerprintDigits);
   }
 
   Future<SpaceSyncResult> runSync({int? at}) async {
@@ -318,6 +339,21 @@ class _TwoCollectionRig {
     local = result.doc;
     state = ScopeState(known: result.known, lastSyncAt: nowMs, extra: result.state);
     return result;
+  }
+
+  /// Signs the server's copy of [itemId] as a write of [writer]'s, whose private key is [privateKey].
+  Future<void> signStored(String itemId, Person writer, Uint8List privateKey) async {
+    final stored = server.items[itemId]!;
+    final signed = await KmItemSigner(
+      accountId: writer.id,
+      keyVersion: writer.keyVersion,
+      privateKey: privateKey,
+    ).signed(KmWireItem.fromJson(stored.toJson()), owner: owner.toWire(), collectionId: stored.collectionId);
+    stored.signature = {
+      'writer': signed.writer,
+      'writerKeyVersion': signed.writerKeyVersion,
+      'writeSignature': b64urlEncode(signed.writeSignature!),
+    };
   }
 
   Future<SpaceSealedItem> sealLogin(Login login, {required String collection, required int revision}) async {
@@ -373,7 +409,7 @@ void main() {
     charlieKx1Priv = _seq(96, 47);
     aliceSig1Priv = _seq(64, 53);
     charlieSig1Priv = _seq(64, 71);
-    alice = Person(1, kx1PublicKey: await Kx1.publicKeyOf(aliceKx1Priv));
+    alice = Person(1, kx1PublicKey: await Kx1.publicKeyOf(aliceKx1Priv), sig1PublicKey: await Sig1.publicKeyOf(aliceSig1Priv));
     bob = Person(2, kx1PublicKey: await Kx1.publicKeyOf(bobKx1Priv));
     charlie = Person(3, kx1PublicKey: await Kx1.publicKeyOf(charlieKx1Priv));
     seals = SealRegistry(
@@ -384,14 +420,14 @@ void main() {
     await seals.prepare(keys: [KeyRef.collection(colB)], versions: [1], people: [alice, bob]);
   });
 
-  Future<_TwoCollectionRig> newRig({Person? caller}) async {
+  Future<_TwoCollectionRig> newRig({Person? caller, Person? other}) async {
     final who = caller ?? alice;
     final rig = _TwoCollectionRig(
       space: space,
       collectionA: colA,
       collectionB: colB,
       alice: alice,
-      bob: bob,
+      bob: other ?? bob,
       charlie: charlie,
       caller: who,
       callerKx1Private: who == charlie ? charlieKx1Priv : aliceKx1Priv,
@@ -404,6 +440,156 @@ void main() {
     await rig.trustSpace();
     return rig;
   }
+
+  group('a list whose signer replaced their key', () {
+    /// Puts one login in collection A, listed by [signer].
+    Future<String> listOne(_TwoCollectionRig rig, Person signer) async {
+      final id = kmItemId(uuid(0x401), rig.owner);
+      final sealed = await rig.sealLogin(
+        _login(uuid(0x401), name: 'A', password: 'a'),
+        collection: colA,
+        revision: 1,
+      );
+      rig.server.putSealed(id: id, kind: KmKind.login, collectionId: colA, revision: 1, sealed: sealed);
+      rig.server.setManifest(signer, 1, [ServerItemState.live(itemId: uuidBytes(id), revision: 1, ciphertext: sealed.ciphertext)]);
+      return id;
+    }
+
+    test('is signed again by a member who may write and holds it', () async {
+      final rig = await newRig();
+      final id = await listOne(rig, bob);
+      await rig.runSync();
+      expect(rig.server.manifestSigner, bob.id);
+
+      rig.chain.rekey(bob, bob.withNewKeys());
+      final result = await rig.runSync();
+
+      expect(result.doc.logins, hasLength(1));
+      expect(rig.server.manifestSigner, alice.id);
+      expect(rig.server.manifest!.counter, 2);
+      expect(rig.server.manifest!.entryFor(uuidBytes(id)), isNotNull);
+    });
+
+    test('is not signed by a viewer', () async {
+      final rig = await newRig(caller: charlie);
+      await listOne(rig, bob);
+      await rig.runSync();
+
+      rig.chain.rekey(bob, bob.withNewKeys());
+      await rig.runSync();
+
+      expect(rig.server.manifestSigner, bob.id);
+      expect(rig.server.manifest!.counter, 1);
+    });
+
+    test('is left as it is where the signature is by no key the chain gave the signer', () async {
+      final rig = await newRig();
+      await listOne(rig, bob);
+      await rig.runSync();
+
+      rig.server.manifestSignature = fakeSignature(charlie.bundle.sig1PublicKey, 'manifest', rig.server.manifest!.bytes);
+      await rig.runSync();
+
+      expect(rig.server.manifestSigner, bob.id);
+      expect(rig.server.manifest!.counter, 1);
+    });
+
+    test('is refused by a device that does not hold it', () async {
+      final rig = await newRig();
+      await listOne(rig, bob);
+
+      rig.chain.rekey(bob, bob.withNewKeys());
+
+      await expectLater(
+        rig.runSync(),
+        throwsA(isA<SpaceSyncError>().having((e) => e.manifest, 'manifest', SpaceManifestProblem.badSignature)),
+      );
+      expect(rig.server.manifest!.counter, 1);
+    });
+  });
+
+  group('the list a device holds', () {
+    // Bob may edit only A, so what he lists of B with no signature is held
+    test('vouches for nothing held when its bytes come with a signature of a key another member replaced', () async {
+      final rig = await newRig();
+      rig.chain.grant(alice, colB, 'user:${charlie.id}', CollectionPermission.edit);
+      final id = kmItemId(uuid(0x402), rig.owner);
+      final sealed = await rig.sealLogin(
+        _login(uuid(0x402), name: 'B', password: 'b'),
+        collection: colB,
+        revision: 1,
+      );
+      rig.server.putSealed(id: id, kind: KmKind.login, collectionId: colB, revision: 1, sealed: sealed);
+      rig.server.setManifest(bob, 1, [ServerItemState.live(itemId: uuidBytes(id), revision: 1, ciphertext: sealed.ciphertext)]);
+      expect((await rig.runSync()).doc.logins, isEmpty);
+
+      rig.chain.rekey(charlie, charlie.withNewKeys());
+      rig.server
+        ..manifestSignature = fakeSignature(charlie.bundle.sig1PublicKey, 'manifest', rig.server.manifest!.bytes)
+        ..manifestSigner = charlie.id;
+      final result = await rig.runSync();
+
+      expect(result.doc.logins, isEmpty);
+      expect(rig.cache.items[id]!.heldSince, isNotNull);
+      expect(rig.server.manifestPuts, 0);
+    });
+
+    test('is not signed again because the server names a member who may not write with its bytes', () async {
+      final rig = await newRig();
+      final id = kmItemId(uuid(0x403), rig.owner);
+      final sealed = await rig.sealLogin(
+        _login(uuid(0x403), name: 'A', password: 'a'),
+        collection: colA,
+        revision: 1,
+      );
+      rig.server.putSealed(id: id, kind: KmKind.login, collectionId: colA, revision: 1, sealed: sealed);
+      rig.server.setManifest(bob, 1, [ServerItemState.live(itemId: uuidBytes(id), revision: 1, ciphertext: sealed.ciphertext)]);
+      await rig.runSync();
+
+      rig.server.manifestSigner = charlie.id;
+      await rig.runSync();
+
+      expect(rig.server.manifestPuts, 0);
+    });
+
+    test('is not sent to the server again while the space key waits to be replaced', () async {
+      final rig = await newRig();
+      final id = kmItemId(uuid(0x404), rig.owner);
+      final sealed = await rig.sealLogin(
+        _login(uuid(0x404), name: 'B', password: 'b'),
+        collection: colB,
+        revision: 1,
+      );
+      rig.server.putSealed(id: id, kind: KmKind.login, collectionId: colB, revision: 1, sealed: sealed);
+      final entry = ServerItemState.live(itemId: uuidBytes(id), revision: 1, ciphertext: sealed.ciphertext);
+      rig.server.setManifest(alice, 1, [entry]);
+      await rig.runSync();
+
+      // Bob may not edit B, so Alice would sign this list again
+      rig.server.setManifest(bob, 2, [entry]);
+      rig.chain.remove(alice, charlie, replace: [const KeyRef.space(), KeyRef.collection(colA)]);
+      await rig.runSync();
+
+      expect(rig.server.manifestPuts, 0);
+    });
+
+    test('kept ahead of a run keeps the wish to read again, for a held deletion the newer list vouches for', () async {
+      final rig = await newRig();
+      await rig.runSync();
+      final id = kmItemId(uuid(0x405), rig.owner);
+      rig.server.putTombstone(id: id, kind: KmKind.login, collectionId: colB, revision: 1);
+      final entry = ServerItemState.tombstone(itemId: uuidBytes(id), revision: 1);
+      rig.server.setManifest(bob, 1, [entry]);
+      await rig.runSync();
+      expect(rig.cache.items[id]!.heldSince, isNotNull);
+      expect(rig.cache.cursor, isNotNull);
+
+      rig.server.setManifest(alice, 2, [entry]);
+      await rig.sync.keepList(now: rig.nowMs);
+
+      expect(rig.cache.cursor, isNull);
+    });
+  });
 
   group('a manifest whose last signer has edit on one collection', () {
     test('Bob edits collection A and re-lists unchanged collection B item: both accepted without false positive', () async {
@@ -448,6 +634,8 @@ void main() {
       expect(rig.cache.items[itemA]!.heldSince, isNull);
       expect(rig.cache.items[itemB]!.revision, 1);
       expect(rig.cache.items[itemB]!.heldSince, isNull);
+      // B carries no signature and Bob may not edit it: this device signs the list again for a new one
+      expect(rig.server.manifestSigner, alice.id);
     });
 
     // Alice edits B and signs; Bob, who only views B, edits A and signs above her, listing her B change. This device
@@ -482,6 +670,7 @@ void main() {
         revision: 2,
       );
       rig.server.putSealed(id: itemB, kind: KmKind.login, collectionId: colB, revision: 2, sealed: b2);
+      await rig.signStored(itemB, alice, aliceSig1Priv);
       rig.server.putSealed(id: itemA, kind: KmKind.login, collectionId: colA, revision: 2, sealed: a2);
       rig.server.setManifest(bob, 3, [
         ServerItemState.live(itemId: uuidBytes(itemA), revision: 2, ciphertext: a2.ciphertext),
@@ -514,6 +703,7 @@ void main() {
       );
       rig.server.putSealed(id: itemA, kind: KmKind.login, collectionId: colA, revision: 1, sealed: a1);
       rig.server.putSealed(id: itemB, kind: KmKind.login, collectionId: colB, revision: 1, sealed: b1);
+      await rig.signStored(itemB, alice, aliceSig1Priv);
       rig.server.setManifest(bob, 4, [
         ServerItemState.live(itemId: uuidBytes(itemA), revision: 1, ciphertext: a1.ciphertext),
         ServerItemState.live(itemId: uuidBytes(itemB), revision: 1, ciphertext: b1.ciphertext),
@@ -606,6 +796,69 @@ void main() {
       expect(rig.cache.items[itemB]!.deleted, isTrue);
       expect(rig.cache.items[itemB]!.revision, 3);
       expect(rig.cache.items[itemB]!.heldSince, isNull);
+    });
+
+    // Every member holds B's key, so what opens under it says nothing of who wrote it. Bob may only view B
+    test('an unsigned B item that only a viewer of B lists is held and reported, never dropped', () async {
+      final rig = await newRig();
+      final entryA = uuid(0x30b);
+      final entryB = uuid(0x30c);
+      final itemA = kmItemId(entryA, rig.owner);
+      final itemB = kmItemId(entryB, rig.owner);
+      final a1 = await rig.sealLogin(
+        _login(entryA, name: 'A', password: 'a-v1'),
+        collection: colA,
+        revision: 1,
+      );
+      final b1 = await rig.sealLogin(
+        _login(entryB, name: 'B', password: 'b-v1'),
+        collection: colB,
+        revision: 1,
+      );
+      rig.server.putSealed(id: itemA, kind: KmKind.login, collectionId: colA, revision: 1, sealed: a1);
+      rig.server.putSealed(id: itemB, kind: KmKind.login, collectionId: colB, revision: 1, sealed: b1);
+      rig.server.setManifest(bob, 4, [
+        ServerItemState.live(itemId: uuidBytes(itemA), revision: 1, ciphertext: a1.ciphertext),
+        ServerItemState.live(itemId: uuidBytes(itemB), revision: 1, ciphertext: b1.ciphertext),
+      ]);
+
+      final result = await rig.runSync();
+
+      expect(result.doc.logins.map((l) => l.password), ['a-v1']);
+      expect(result.skipped, 1);
+      expect(rig.cache.items[itemB]!.heldSince, isNotNull);
+      final held = (await rig.sync.heldItems(now: rig.nowMs)).single;
+      expect(held.id, itemB);
+    });
+
+    test('an unsigned change a viewer lists leaves the accepted copy in place', () async {
+      final rig = await newRig();
+      final entryB = uuid(0x30d);
+      final itemB = kmItemId(entryB, rig.owner);
+      final b1 = await rig.sealLogin(
+        _login(entryB, name: 'B', password: 'b-v1'),
+        collection: colB,
+        revision: 1,
+      );
+      rig.server.putSealed(id: itemB, kind: KmKind.login, collectionId: colB, revision: 1, sealed: b1);
+      rig.server.setManifest(alice, 1, [ServerItemState.live(itemId: uuidBytes(itemB), revision: 1, ciphertext: b1.ciphertext)]);
+      await rig.runSync();
+
+      final forged = await rig.sealLogin(
+        _login(entryB, name: 'B', password: 'forged', updatedAt: 2000),
+        collection: colB,
+        revision: 2,
+      );
+      rig.server.putSealed(id: itemB, kind: KmKind.login, collectionId: colB, revision: 2, sealed: forged);
+      rig.server.setManifest(bob, 2, [ServerItemState.live(itemId: uuidBytes(itemB), revision: 2, ciphertext: forged.ciphertext)]);
+
+      for (var run = 0; run < 2; run++) {
+        final result = await rig.runSync();
+
+        expect(result.doc.logins.single.password, 'b-v1');
+        expect(rig.cache.items[itemB]!.revision, 1);
+        expect(rig.cache.items[itemB]!.heldSince, isNotNull);
+      }
     });
   });
 }

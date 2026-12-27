@@ -118,6 +118,36 @@ void main() {
   });
 
   group('an older copy of the vault stops the run before anything is stored', () {
+    test('one sealed again under a replaced key is taken when the list names it, and the newer text is not lost', () async {
+      final w = _world();
+      final (wrapKey, macKey) = (Uint8List(32)..fillRange(0, 32, 5), Uint8List(32)..fillRange(0, 32, 6));
+      final one = KmPhone(
+        w.server,
+        clock: w.clock,
+        crypto: FakeKmCrypto(wrapKey: wrapKey, macKey: macKey),
+        lists: Lists(accounts: [acct(_a)]),
+      );
+      await one.run();
+      one.lists = Lists(
+        accounts: [acct(_a, label: 'v2', updatedAt: w.clock.ms + 1)],
+      );
+      await one.run();
+      // The keys were replaced where the first revision was still the head: it is sealed again under the new key
+      final replaced = FakeKmCrypto(keyVersion: 2, wrapKey: wrapKey, macKey: macKey);
+      final (ciphertext, itemKey) = await _sealed(replaced, _a, 1, 'otp', jsonEncode(acct(_a).toJson()));
+      w.server.write(id: _a, kind: 'otp', revision: 1, ciphertext: ciphertext, itemKey: itemKey, keyVersion: 2);
+      final phone = KmPhone(w.server, clock: w.clock, crypto: replaced, lists: one.lists)
+        ..state = one.state
+        ..stored = one.stored;
+
+      await expectLater(phone.run(), throwsA(_older), reason: 'no list names the older copy yet');
+      await _publish(w.server, replaced);
+      await phone.run();
+
+      expect((w.server.items[_a]!.revision, w.server.items[_a]!.keyVersion), (2, 2));
+      expect(phone.lists.accounts.single.label, 'v2');
+    });
+
     test('revision 3 served where this phone holds 5, and where the manifest says 5', () async {
       final w = _world();
       final one = KmPhone(

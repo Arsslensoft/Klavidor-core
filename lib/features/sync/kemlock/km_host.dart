@@ -27,7 +27,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../../../crypto/account/bundle.dart';
-import '../../../crypto/account/encoding.dart' show MalformedException;
+import '../../../crypto/account/encoding.dart' show MalformedException, Owner, OwnerType;
 import '../../../crypto/account/session.dart';
 import '../../duplicates/duplicate_normalise.dart' show SiteResolver;
 import '../../spaces/space_runs.dart' show SpaceItemsSeen;
@@ -50,6 +50,7 @@ import 'km_move.dart' show kmCopyKey;
 import 'km_push.dart';
 import 'km_reads.dart';
 import 'km_session.dart';
+import 'km_signed_writes.dart';
 import 'km_signin.dart';
 import 'km_sync.dart';
 
@@ -74,6 +75,14 @@ KmCacheStore kmCacheStore(KmVaultValues values, [String key = keyKemlockCache]) 
 
 /// Forgets the account's cache and what a run cut short had noted beside it.
 void kmForgetCache(KmVaultValues values) => [keyKemlockCache, kmSentKey(keyKemlockCache)].forEach(values.remove);
+
+/// The sealed values a sign-out removes. An unfinished replacement of the vault key is not one: its new keys may be the
+/// only ones that open the account, so it waits for the next sign-in.
+final List<String> kmSignOutKeys = List.unmodifiable([keyKemlockSession, keyKemlockAccount, keyKemlockCache, kmSentKey(keyKemlockCache)]);
+
+/// The sealed values that deleting the account, or removing it from this device, removes: a host asks first when
+/// `KmRotation.pending` says one is unfinished.
+final List<String> kmAccountKeys = List.unmodifiable([...kmSignOutKeys, keyKemlockRotation, keyKemlockLeftBehind, keyKemlockSpaceKeys]);
 
 /// Seals a finished sign-in: the session, and the account when the sign-in opened it. A different
 /// account than the one stored drops the old cache, which belongs to another account's items.
@@ -136,6 +145,7 @@ class KmHost implements KemlockBackend {
     this.onAway,
     this.pushToken,
     this.onList,
+    this.confirmHomeChange,
     this.dedupSites,
     this.onHints,
     this.onMatching,
@@ -183,6 +193,10 @@ class KmHost implements KemlockBackend {
   /// app keeps it in the settings; until then the host runs on it from memory.
   final void Function(KemlockTarget next)? onList;
 
+  /// Asked before a list that moves the home or names an address this device doesn't know is taken, and about one such
+  /// list at a time. A sync run doesn't wait for the answer. Without it no such list is ever taken.
+  final Future<bool> Function(KmHomeChange change)? confirmHomeChange;
+
   /// How a website becomes a site for the vault's `cred` tags: the Public Suffix List the cleaner reads sites with. Without
   /// it a host stays whole.
   final Future<SiteResolver> Function()? dedupSites;
@@ -207,6 +221,11 @@ class KmHost implements KemlockBackend {
 
   /// The server list the last accepted `/config` gave, in front of the target's own until the settings hold it.
   KemlockTarget? _learned;
+
+  Future<void>? _asking;
+
+  /// Completes when no list is being asked about or taken.
+  Future<void> get listIdle => _asking ?? Future<void>.value();
 
   KmFailover? _failover;
   String? _failoverKey;
@@ -234,27 +253,72 @@ class KmHost implements KemlockBackend {
   }
 
   /// Takes the account's own vault from a `/config?vault=user:<uuid>` answer as its server list, if
-  /// [acceptServerList] passes it; a list it refuses changes nothing and the old one stays. The list is in use from
-  /// the next run, and [onList] hears of it.
-  Future<void> _learnList(KemlockTarget target, KmConfig config, _SignIn signIn) async {
+  /// [acceptServerList] passes it; a list it refuses changes nothing and the old one stays. One that moves the home or
+  /// adds an address waits for [confirmHomeChange]. The list is in use from the next run, and [onList] hears of it.
+  /// [fromHome] says the home gave the answer, not a replica.
+  Future<void> _learnList(KemlockTarget target, KmConfig config, _SignIn signIn, {required bool fromHome}) async {
     final current = _effective(target);
     for (final vault in config.vaults) {
       if (vault.vault != 'user:${current.accountId}') {
         continue;
       }
       try {
-        final next = await acceptServerList(current, vault);
-        if (next != current) {
-          // The stored session stays with the server that gave it: that is written before anyone hears of the move
-          if (next.home.url != current.home.url) await _noteServer(signIn);
-          _learned = next;
-          onList?.call(next);
+        KmHomeChange? question;
+        final next = await acceptServerList(
+          current,
+          vault,
+          fromHome: fromHome,
+          confirm: (change) async {
+            question = change;
+            return false;
+          },
+        );
+        final change = question;
+        if (change == null) {
+          await _takeList(current, next, signIn);
+        } else {
+          _askAboutList(target, vault, change, signIn, fromHome: fromHome);
         }
       } on Object {
         // A list that fails the checks (KmListRefused) is never half taken: the old one is kept
       }
       return;
     }
+  }
+
+  Future<void> _takeList(KemlockTarget current, KemlockTarget next, _SignIn signIn) async {
+    if (next == current) return;
+    // The stored session stays with the server that gave it: that is written before anyone hears of the move
+    if (next.home.url != current.home.url) await _noteServer(signIn);
+    _learned = next;
+    onList?.call(next);
+  }
+
+  void _askAboutList(KemlockTarget target, KmVaultServers vault, KmHomeChange change, _SignIn signIn, {required bool fromHome}) {
+    final ask = confirmHomeChange;
+    if (ask == null || _asking != null) return;
+    Future<void> asking() async {
+      try {
+        if (!await ask(change)) return;
+        // Signed out, or in again, while the question was open
+        final stored = await values.load(keyKemlockSession);
+        if (stored is! Map<String, Object?> || stored['deviceId'] != signIn.session.deviceId) return;
+        // Only what was asked about: the same change from the list as it is now
+        final current = _effective(target);
+        final next = await acceptServerList(current, vault, fromHome: fromHome, confirm: (now) async => now.key == change.key);
+        await _takeList(current, next, signIn);
+      } on Object {
+        // Asked again at a later run
+      }
+    }
+
+    final running = asking();
+    _asking = running;
+    unawaited(
+      running.whenComplete(() {
+        if (identical(_asking, running)) _asking = null;
+      }),
+    );
   }
 
   /// Reads the account's vault from the `/config` of the server in use after a run that went through, to learn its
@@ -269,7 +333,7 @@ class KmHost implements KemlockBackend {
         firstByte: failoverFirstByte,
         clock: clock,
       ).config(Uri.parse(server.url), vaults: ['user:${target.accountId}']);
-      await _learnList(target, config, signIn);
+      await _learnList(target, config, signIn, fromHome: server.url == _effective(target).home.url);
     } on Object {
       // The run went through; the list is read again at the next
     } finally {
@@ -361,6 +425,33 @@ class KmHost implements KemlockBackend {
   /// counts them with the items this version doesn't read.
   Future<List<KmHeldItem>> heldItems() async => KmScopeSync.heldIn(KmCache.fromJson(await values.load(keyKemlockCache)));
 
+  /// What the held item [id] holds, for the person to judge before [keepHeld]; null when it is not held, is a deletion or
+  /// doesn't open. Read from the sealed cache.
+  Future<KmHeldContent?> heldContent(String id) async =>
+      KmScopeSync.heldContentIn(KmCache.fromJson(await values.load(keyKemlockCache)), id);
+
+  /// The newer versions of items that older ones took the place of after a key replacement, for the person to save again.
+  Future<List<KmLostVersion>> lostVersions() async => KmScopeSync.lostIn(KmCache.fromJson(await values.load(keyKemlockCache)));
+
+  /// Forgets the newer version kept of [id].
+  Future<void> forgetLost(String id) async {
+    final cache = KmCache.fromJson(await values.load(keyKemlockCache));
+    KmScopeSync.forgetLostIn(cache, id);
+    await kmCacheStore(values).write(cache);
+  }
+
+  /// Changes made on other servers that could not be kept since the account's keys were replaced, as the last sync
+  /// read them (`N changes made on <server> could not be kept`), each with the entry this device holds, to be saved
+  /// again. Read from the sealed cache, so it works offline.
+  Future<List<KmNotKept>> notKept() async => KmScopeSync.notKeptIn(KmCache.fromJson(await values.load(keyKemlockCache)));
+
+  /// Dismisses the notices [shown] of [notKept], once the person has seen them.
+  Future<void> forgetNotKept(Iterable<KmNotKept> shown) async {
+    final cache = KmCache.fromJson(await values.load(keyKemlockCache));
+    KmScopeSync.forgetNotKeptIn(cache, shown);
+    await kmCacheStore(values).write(cache);
+  }
+
   /// Takes what the server serves now as the vault's base, after it was restored from a backup and a sync stopped on
   /// older data ([KmSyncError], `older`). Only for the person to choose: it forgets the manifest this phone verified
   /// and what it cached of each item, so the next [sync] reads everything, takes it as it takes a first one, and
@@ -377,18 +468,38 @@ class KmHost implements KemlockBackend {
     }
   }
 
-  /// Keeps the held item [id] (a [KmHeldItem.id]): writes the held copy again, or the one accepted before it, signed
-  /// and listed in the manifest. The next [sync] merges it. Throws what [pushEntry] throws, and a [KmHeldError].
-  Future<void> keepHeld(KemlockTarget target, String id, {int? now, int? lastSyncAt}) {
+  /// Keeps the held item [id] (a [KmHeldItem.id]): writes the held copy again when [seen] is its [KmHeldContent.seen],
+  /// else the copy accepted before it, signed and listed in the manifest. The next [sync] merges it. Throws what
+  /// [pushEntry] throws, and a [KmHeldError].
+  Future<void> keepHeld(KemlockTarget target, String id, {String? seen, int? now, int? lastSyncAt}) {
     final at = now ?? clock().millisecondsSinceEpoch;
-    return _outsideRun(target, (scope) => scope.releaseHeld(id, keep: true, now: at, lastSyncAt: lastSyncAt));
+    return _outsideRun(target, (scope) => scope.releaseHeld(id, keep: true, now: at, lastSyncAt: lastSyncAt, seen: seen));
   }
+
+  /// Keeps many held items in one run ([KmScopeSync.releaseAllHeld]): each id of [shown] with the
+  /// [KmHeldContent.seen] of what the person was shown ([heldContent]), or null for one with nothing to show. Returns the
+  /// ids not kept, which stay held. Throws what [pushEntry] throws.
+  Future<List<String>> keepAllHeld(KemlockTarget target, Map<String, String?> shown, {int? now, int? lastSyncAt}) {
+    final at = now ?? clock().millisecondsSinceEpoch;
+    return _outsideRun(target, (scope) => scope.releaseAllHeld(shown, now: at, lastSyncAt: lastSyncAt));
+  }
+
+  /// Whether the question about the held items also says that unsigned items are not expected in this vault
+  /// ([KmScopeSync.unsignedUnexpectedIn]). Read from the sealed cache.
+  Future<bool> heldUnsignedUnexpected() async => KmScopeSync.unsignedUnexpectedIn(KmCache.fromJson(await values.load(keyKemlockCache)));
 
   /// Deletes the held item [id] with a signed tombstone. The next [sync] removes this phone's copy. Throws what
   /// [keepHeld] throws.
   Future<void> deleteHeld(KemlockTarget target, String id, {int? now, int? lastSyncAt}) {
     final at = now ?? clock().millisecondsSinceEpoch;
     return _outsideRun(target, (scope) => scope.releaseHeld(id, keep: false, now: at, lastSyncAt: lastSyncAt));
+  }
+
+  /// Deletes an item of the vault that doesn't open, over the revision it was listed at (`KmRotationPlan.unreadable`).
+  /// Throws what [pushEntry] throws, and a [KmUnreadableError].
+  Future<void> deleteUnreadable(KemlockTarget target, String id, {required int revision, String? hash, int? now, int? lastSyncAt}) {
+    final at = now ?? clock().millisecondsSinceEpoch;
+    return _outsideRun(target, (scope) => scope.deleteUnreadable(id, revision: revision, hash: hash, now: at, lastSyncAt: lastSyncAt));
   }
 
   /// [action] with the scope engine of the server in use, for a write made outside a run.
@@ -650,7 +761,7 @@ class KmHost implements KemlockBackend {
         firstByte: failoverFirstByte,
         clock: clock,
       ).config(Uri.parse(home.url), vaults: ['user:${target.accountId}']);
-      await _learnList(target, config, signIn);
+      await _learnList(target, config, signIn, fromHome: home.url == _effective(target).home.url);
       await _ensure(failover, home, signIn);
       return true;
     } on KmError catch (e) {
@@ -750,6 +861,42 @@ class KmHost implements KemlockBackend {
     } finally {
       stored.account.wipeSecrets();
     }
+  }
+
+  /// Whether the server takes only signed changes of the account's vault, or of the server space [space]: what the server
+  /// says, or what it said before. A `true` once read is kept sealed on this device and never taken back. Null when the
+  /// server doesn't say and never said yes; a [KmError] when it can't be asked now.
+  Future<bool?> signedWritesRequired(KemlockTarget target, {String? space}) => withAccount(target, (connection, account) async {
+    final owner = _ownerOf(account, space);
+    if ((await _signedWritesKept())[owner] == true) return true;
+    final required = await kmReadSignedWrites(connection, connection.server, owner);
+    if (required == true) await _keepSignedWrites(owner);
+    return required;
+  });
+
+  /// Signs what is still unsigned of the account's vault and asks the server to take only signed changes of it from now
+  /// on ([KmScopeSync.requireSignedWrites]). A device that doesn't sign is refused from then on, so offer it only once
+  /// every device signs. A [KmUnsignedLeft] while something can't be signed, a [KmError] when the server refuses. A space
+  /// has [KmSpaceSync.requireSignedWrites].
+  Future<void> requireSignedWrites(KemlockTarget target, {int? now, int? lastSyncAt}) async {
+    final at = now ?? clock().millisecondsSinceEpoch;
+    final owner = await _outsideRun(target, (scope) async {
+      await scope.requireSignedWrites(now: at, lastSyncAt: lastSyncAt);
+      return scope.crypto.owner.toWire();
+    });
+    await _keepSignedWrites(owner);
+  }
+
+  String _ownerOf(KmAccount account, String? space) =>
+      space == null ? '${OwnerType.user.wireName}:${account.accountId}' : Owner.space(space).toWire();
+
+  Future<Map<String, Object?>> _signedWritesKept() async {
+    final kept = await values.load(keyKemlockSignedWrites);
+    return kept is Map<String, Object?> ? kept : const {};
+  }
+
+  Future<void> _keepSignedWrites(String owner) async {
+    await values.save(keyKemlockSignedWrites, {...await _signedWritesKept(), owner: true});
   }
 
   /// The server in use once this device is signed in there, for a call outside a sync.

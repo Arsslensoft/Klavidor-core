@@ -1,0 +1,33 @@
+{
+  "cases": [
+    {
+      "aad": "6b656d6c6f636b2f76322f726f6f742d777261702f707266bdda801dd9ca989a3590d912df02b7980000000100000010b791ee29423a301057d35e37d2700730",
+      "account_id": "bdda801dd9ca989a3590d912df02b798",
+      "credential_id": "b791ee29423a301057d35e37d2700730",
+      "key_version": 1,
+      "name": "short-credential-id",
+      "prf_output": "c21efead5af8b18f8ea3b2a3b59dbe6ad2e3406b7a7a4d66620a3a35d7837e66",
+      "prf_salt": "22f3a59b4a8c0212d1d1ecd26e0a4ad3676e5e862543c138bee7668602589417",
+      "root_key": "a951052b8a547f89bc1149295db0acd8a3412ccfecae92624c8042a8e4c3fa0c6553e4f3e0427ac68b9dce535abad714a7a1cfe5a48773ee3ee78e4adbbbdcd9",
+      "secret_key": "6d122681c748ca6c937b0beb80f7300d936911c33c75dc7dbc2eb8bd1eaaa7f1",
+      "wrap_key": "e9999d077257e065a4f9d30597aeb0e8667995fd5a65222817538cb6ca7274d6",
+      "wrapped": "8514d472df26587752d0a606eaa75d5763a758887c33803d05c83d4bf37f8eefea0e83dcb9ea9fe1d570678927deda899e81aaef2b4a4c775fef8b16f3210ad8071a1a11b5a2bfd58fcd414ce531dee6ef2e6216176a2a39edb05992"
+    },
+    {
+      "aad": "6b656d6c6f636b2f76322f726f6f742d777261702f7072660c61f0ddfd42f7d12199bdcbde1d04f9000000020000004d2195aa0801ab9a423a465e89ff2868eb9a29b8b0fea48f0d89b184f7bad50b1558b7891895913d61f9c13b3b2b21d4d90e09abe11271571080b0cab65d4d97d0af82b1be27f31037d4f8d404f5",
+      "account_id": "0c61f0ddfd42f7d12199bdcbde1d04f9",
+      "credential_id": "2195aa0801ab9a423a465e89ff2868eb9a29b8b0fea48f0d89b184f7bad50b1558b7891895913d61f9c13b3b2b21d4d90e09abe11271571080b0cab65d4d97d0af82b1be27f31037d4f8d404f5",
+      "key_version": 2,
+      "name": "long-credential-id",
+      "prf_output": "3eb328280639036649dfaf97cf3146f64bd6726c0ab2ca4e80ec763783647204",
+      "prf_salt": "22f3a59b4a8c0212d1d1ecd26e0a4ad3676e5e862543c138bee7668602589417",
+      "root_key": "27deee9fb4010c584f1346f64f59da48dcd35e140a845656ad74248c6c2bcbeb4ce625b2aecb45f8563f29a0f88182741ff550212eddf794cca4984595cd3105",
+      "secret_key": "b2e247ce2fcc8f168f1d194b1b48d4cd9310510ab3a2075a62348039b6bec8de",
+      "wrap_key": "84eced8d7606816b0bd7506ce6e01a52b6e56a41b4a44dd9c7894fceeb6c45aa",
+      "wrapped": "d423766a2b243a6e88a2237e82367f2733ecb85710e183b0e96844facddbcc66a1318c6e3ea56919e1c0a871fbad7e49fbf151fba099c551b9cf8404ac7290d1a30a3a707a1c5418d8432d4938110d6137e7f21ad6c942d7abdc7fdb"
+    }
+  ],
+  "description": "The passkey PRF wrap of the root key, version 2 (docs/crypto.md). prf_salt is SHA-256(\"kemlock/v1/prf-salt\"), the `first` input of the PRF extension. wrap_key = HKDF-SHA256(ikm = prf_output || secret_key, salt = absent, info = \"kemlock/v2/prf-wrap\" || lp(credential_id), L = 32); aad = \"kemlock/v2/root-wrap/prf\" || account_id || u32be(key_version) || lp(credential_id); wrapped = nonce(12) || AES-256-GCM(wrap_key, nonce, root_key, aad) with the 16-byte tag at the end.",
+  "format": "prf-wrap-v2",
+  "version": 1
+}

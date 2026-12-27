@@ -487,6 +487,16 @@ void main() {
     });
   });
 
+  test('every request, with a token or without, says which newer answers this version reads', () async {
+    final seen = <http.Request>[];
+    final api = _api((request) async => _json({'items': <Object?>[], 'cursor': 'c', 'more': false}), seen: seen);
+
+    await api.sync(_server, 'a1');
+    await expectLater(api.config(_server), throwsA(isA<KmError>()));
+
+    expect([for (final request in seen) request.headers['x-kemlock-answers']], ['proof-refused', 'proof-refused']);
+  });
+
   group('the connection', () {
     KmSession session({int expires = 0}) => KmSession(
       userId: 'u',

@@ -1,7 +1,12 @@
 /// Making an account on a Klavidor Server, from a phone or the browser extension (`docs/crypto.md` "Master key" and
 /// "The root key", and the web vault's `registerAccount`): the master key from the password, OPAQUE's registration in
-/// two requests, a new root key wrapped under the password, and the account's key pairs, bundle and sealed private
-/// keys, all sent by `POST /kem/v1/accounts/register/finish`. The password goes nowhere but into the key derivation.
+/// two requests, a new root key wrapped under the password and the account's Secret Key, and the account's key pairs,
+/// bundle and sealed private keys, all sent by `POST /kem/v1/accounts/register/finish`. The password goes nowhere but
+/// into the key derivation, and the Secret Key only into it and into the copy sealed under the root key.
+///
+/// Every new account has a Secret Key, made on the device. The caller makes it, shows the person the Emergency Sheet
+/// and has them type its last group (`KmSecretKeyV2.matchesLastGroup`) before registering, and keeps it once the
+/// registration answered.
 ///
 /// The server's policy decides who may register: with sign-ups closed (`signupsAllowed` false in `GET /config`) only an
 /// address that holds an invitation token registers (a 403 otherwise), and a server that verifies new addresses holds
@@ -21,14 +26,16 @@ import '../../../crypto/account/keys.dart';
 import '../../../crypto/account/kx1.dart';
 import '../../../crypto/account/password_wrap.dart';
 import '../../../crypto/account/private_keys.dart';
+import '../../../crypto/account/secret_key.dart';
+import '../../../crypto/account/secret_key_copy.dart';
 import '../../../crypto/account/sig1.dart';
 import '../../../crypto/bytes.dart';
 import '../../../models/json.dart';
 import 'km_api.dart';
+import 'km_password_rule.dart';
 import 'km_signin.dart' show KmOpaque, OpaqueKmOpaque;
 
-/// The fewest characters of a master password the web vault takes; the phone holds new passwords to the same.
-const kmMasterPasswordMin = 12;
+export 'km_password_rule.dart';
 
 /// Why a registration stopped, as the sheet says it.
 enum KmRegisterIssue {
@@ -40,13 +47,20 @@ enum KmRegisterIssue {
 
   /// The server refused the body (400 or 422): an address it won't take, or a token that is no good.
   refused,
+
+  /// The password is too short or too easy to guess ([kmNewPasswordAllowed]). Nothing was sent.
+  weakPassword,
 }
 
 /// A registration that stopped for a reason the person can act on.
 class KmRegisterError implements Exception {
-  const KmRegisterError(this.issue);
+  const KmRegisterError(this.issue, {this.sent = false});
 
   final KmRegisterIssue issue;
+
+  /// The request that makes the account had gone out. It may have been sent twice, by a browser or a proxy, and this
+  /// answer be to the second: the account may then be this one, so its Secret Key and its sheet are kept.
+  final bool sent;
 
   @override
   String toString() => 'KmRegisterError(${issue.name})';
@@ -94,7 +108,7 @@ Future<Map<String, Object?>> newKmAccountKeys(String accountId, Uint8List root, 
   }
 }
 
-/// Registers an account on [server]. [inviteToken] is the token of an invitation link, which lets an invited address
+/// Registers an account on [server], with [secretKey] as its Secret Key. [strength] scores the password. [inviteToken] is the token of an invitation link, which lets an invited address
 /// register while sign-ups are closed. Throws a [KmRegisterError] for the answers a person can act on, and the server's
 /// [KmError] for the rest.
 Future<KmRegistered> registerKmAccount({
@@ -103,6 +117,8 @@ Future<KmRegistered> registerKmAccount({
   required String email,
   required String name,
   required String password,
+  required KmSecretKeyV2 secretKey,
+  required KmPasswordStrength strength,
   String? inviteToken,
   KmOpaque? opaque,
   Argon2idRunner argon2 = isolateArgon2id,
@@ -113,11 +129,16 @@ Future<KmRegistered> registerKmAccount({
   const settings = Argon2idSettings();
   final salt = randomBytes(Argon2idSettings.saltLength);
   final address = email.trim();
+  if (!kmNewPasswordAllowed(password, strength: strength, userInputs: [address, name.trim(), server.host])) {
+    throw const KmRegisterError(KmRegisterIssue.weakPassword);
+  }
   final masterKey = await deriveMasterKey(password, salt, settings: settings, runner: argon2);
   Uint8List? exportKey;
   Uint8List? root;
+  Uint8List? authSecret;
   try {
-    final first = protocol.registerStart(masterKey);
+    authSecret = derive2skdAuthSecretV3(passwordKey: masterKey, secretKey: secretKey.bytes, salt: salt);
+    final first = protocol.registerStart(authSecret);
     final started = await _guard(
       () => api.call(
         'POST',
@@ -134,13 +155,19 @@ Future<KmRegistered> registerKmAccount({
     final second = protocol.registerFinish(first.state, b64urlDecode(response));
     exportKey = second.exportKey;
     root = newRootKey();
-    final wrapped = await wrapRootWithPassword(
-      masterKey: masterKey,
+    final wrapped = await wrapRootWithPasswordV3(
+      passwordKey: masterKey,
+      secretKey: secretKey.bytes,
       exportKey: exportKey,
       accountId: uuidBytes(userId),
       keyVersion: 1,
       rootKey: root,
     );
+    // A server that doesn't list the feature refuses the member: it keeps no copy, and the person types the key
+    final features = (await api.call('GET', server, '/config', proof: false))?['features'];
+    final sealedSecretKey = features is List<Object?> && features.contains('secret-key')
+        ? await sealSecretKey(rootKey: root, accountId: uuidBytes(userId), keyVersion: 1, secretKey: secretKey)
+        : null;
     final done = await _guard(
       () async => api.call(
         'POST',
@@ -159,12 +186,15 @@ Future<KmRegistered> registerKmAccount({
           },
           ...await newKmAccountKeys(userId, root!, 1),
           'wrappedRootKey': b64urlEncode(wrapped),
+          'secretKeyVersion': 2,
+          if (sealedSecretKey != null) 'sealedSecretKey': b64urlEncode(sealedSecretKey),
           'inviteToken': ?inviteToken,
           // Only when the server named it: an older one refuses a field it doesn't know
           'opaqueEpoch': ?epoch,
         },
         proof: false,
       ),
+      sent: true,
     );
     return (
       userId: (done?['userId'] as String?) ?? userId,
@@ -173,6 +203,7 @@ Future<KmRegistered> registerKmAccount({
     );
   } finally {
     wipe(masterKey);
+    if (authSecret != null) wipe(authSecret);
     if (exportKey != null) wipe(exportKey);
     if (root != null) wipe(root);
   }
@@ -184,7 +215,7 @@ Future<void> resendKmConfirmation(KmApi api, Uri server, String email) async {
   await api.call('POST', server, '/accounts/confirm-email/resend', body: {'email': email.trim()}, proof: false);
 }
 
-Future<T> _guard<T>(Future<T> Function() request) async {
+Future<T> _guard<T>(Future<T> Function() request, {bool sent = false}) async {
   try {
     return await request();
   } on KmError catch (e) {
@@ -195,6 +226,6 @@ Future<T> _guard<T>(Future<T> Function() request) async {
       _ => null,
     };
     if (issue == null || e.problem == KmProblem.rateLimited) rethrow;
-    throw KmRegisterError(issue);
+    throw KmRegisterError(issue, sent: sent);
   }
 }

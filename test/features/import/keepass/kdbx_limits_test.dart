@@ -37,6 +37,18 @@ void main() {
     }
   });
 
+  test('the default limit refuses more than 100 million AES-KDF rounds, in both versions', () async {
+    for (final version in [3, 4]) {
+      final file = await writeKdbx(
+        sampleXml(),
+        composite,
+        options: KdbxOptions(version: version, innerStream: 2, declaredRounds: 100000001),
+      );
+
+      await expectLater(_read(file), _problem(KdbxProblem.tooHeavy), reason: 'version $version');
+    }
+  });
+
   test('rounds within the limit, and the defaults, still open the database', () async {
     final file = await writeKdbx(sampleXml(), composite, options: const KdbxOptions(version: 4, innerStream: 2));
 

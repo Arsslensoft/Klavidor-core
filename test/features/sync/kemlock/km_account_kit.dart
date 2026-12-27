@@ -11,6 +11,8 @@ import 'package:kemlock_core/features/sync/kemlock/km_account.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_session.dart';
 
+import 'km_answers.dart';
+
 final kmTestServer = Uri.parse('https://km.example');
 const kmTestUser = '11111111-1111-4111-8111-111111111111';
 
@@ -27,7 +29,7 @@ KmConnection testConnection(
     final text = request.body;
     final body = text.isEmpty ? null : jsonDecode(text);
     seen.add((method: request.method, path: request.url.path.replaceFirst('/kem/v1', ''), body: body));
-    return handler(request, body);
+    return kmAnsweredAsAsked(request, await handler(request, body));
   });
   return KmConnection(
     api: KmApi(client),

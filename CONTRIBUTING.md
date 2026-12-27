@@ -27,9 +27,10 @@ uses ships it).
 
 ## Pull requests
 
-The `main` ruleset requires a pull request, with no approvals needed, the checks below, and every
-conversation resolved. CodeRabbit reviews each pull request, and the maintainer merges it; the
-maintainer can bypass the ruleset. The required checks are these jobs, under the names GitHub
+The `main` ruleset requires a pull request with the approval of a code owner (`.github/CODEOWNERS`),
+the checks below, and every conversation resolved. CodeRabbit reviews each pull request, and the
+maintainer merges it; the maintainer, who has nobody else to approve their own, can bypass the
+ruleset. The required checks are these jobs, under the names GitHub
 shows:
 
 - **Lint**: `dart format --output=none --set-exit-if-changed .` (the page width is 140, from
@@ -90,11 +91,35 @@ files: the app and the extension pin a commit, which the release's notes give.
 
 ## Dependencies
 
-Dependabot proposes updates every week. It turns on auto-merge for a patch update of any
-dependency, and for a minor update of a development dependency or of a GitHub Action; they merge
-once the required checks pass. A major update, and a minor one of a package the code uses, wait
-for a person. An update of a package the code uses is titled `fix(deps): ...`, so it makes a patch
-release; one of a development tool or an Action is `chore`, and makes none.
+Dependabot proposes updates every week. Every pull request it opens, a major update included, is
+approved and merged by itself once the dependency guard and the required checks pass. An update of a
+package the code uses is titled `fix(deps): ...`, so it makes a patch release; one of a development
+tool or an Action is `chore`, and makes none.
+
+Before approving one, the auto-merge workflow runs the dependency guard
+(`.github/scripts/dependency-guard.mjs`, the copy on `main`), which reads what the pull request
+changes and runs none of it. It holds the pull request, with a comment that says why, when a
+package, an Action, an image or a toolchain version it brings in, the indirect ones included, is
+younger than 14 days (7 for a test or lint tool, 3 for the fix a GitHub advisory names), is reported
+as malware or has an advisory the version in use does not have, brings a new install script or build
+script, or does not match what the registry serves, and when the guard cannot check it. An npm or
+pub package also has to come from the publisher of the version in use (Gradle's libraries have no
+publisher to compare, and crates are cargo-vet's to judge), and an Action's commit has to be on the
+tag it names and on a release branch. Where a registry gives no date, the wait counts from the day
+the guard first sees a version, which it notes in the locked issue "Dependency guard: first
+sightings".
+
+Every day it looks at every open bot pull request again: it tries what was only too young, and takes
+back the approval of one that it now holds. The rest waits for the maintainer. A release runs the
+guard again over the lockfiles before it builds anything: malware anywhere stops it, and so does a
+known vulnerability in what ships, unless `osv-scanner.toml` sets it aside. One in a build or test
+tool, an Action or an older Gradle entry is a warning in the log.
+
+The guard compares a pub package's publisher with the one recorded in
+`.github/dependency-publishers.json`. One that is not recorded there is noted when the guard first
+sees it, and waits like a new version. After adding a package, or once you have looked at a new
+publisher, record them with `node .github/scripts/dependency-guard.mjs --record-publishers` and
+commit the file.
 
 This package's constraints match the app's, so that the app's lockfile resolves one version of each
 package. When you change a dependency here, check that the app and the extension still resolve.

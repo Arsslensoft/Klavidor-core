@@ -36,10 +36,12 @@
   packageRules: [
     {
       // Whole updates: CI sets Node up from the version alone.
-      // .github/workflows/dependabot-auto-merge.yml approves and merges what carries automerge.
+      // .github/workflows/dependabot-auto-merge.yml approves and merges what carries automerge, once
+      // the dependency guard has seen it for 14 days: so proposed once a month.
       matchDepNames: ['node'],
       groupName: 'Node.js',
       addLabels: ['automerge'],
+      schedule: ['* * 1 * *'],
     },
     {
       // The checks' Dart is the one in the app's Flutter (CONTRIBUTING.md), so it moves with the

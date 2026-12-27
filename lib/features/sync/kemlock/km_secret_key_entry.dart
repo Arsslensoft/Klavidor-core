@@ -1,11 +1,11 @@
-/// Entering and showing an account's Secret Key (`docs/resilience-spec.md`, Pillars 1.5 and 1.6; the QR payload is the
-/// one `KmEmergencySheet.toQrUri` already writes, so no format changes).
+/// Entering and showing an account's Secret Key (`docs/resilience-spec.md`, Pillars 1.5 and 1.6).
 ///
 /// An account that uses 2SKD holds a client Secret Key the server never sees: `KL1-...` (128 bits, `secretKeyVersion` 1)
 /// or `KL2-...` (256 bits, version 2). A new device needs it, with the password, to sign in. The person gets it from the
-/// Emergency Sheet, which has it printed and as a QR code (`kemlock-sk://v1?server=...&email=...&sk=KL1-...`), so it is
-/// typed or scanned. [parseKmSecretKeyEntry] reads either, whichever version, from typed text or a scanned QR, and says
-/// what is wrong with it. [KmEmergencySheetText] makes the sheet's text and QR payload for either version.
+/// Emergency Sheet, which has it printed and as a QR code (`klavidor-setup:1?server=...&email=...&key=KL2-...`), so it is
+/// typed, pasted or scanned. [parseKmSecretKeyEntry] reads a key on its own, a scanned QR (also the `kemlock-sk://` one
+/// of earlier sheets) or the pasted text of a whole sheet, and says what is wrong with it. [KmEmergencySheetText] makes
+/// the sheet's text and QR payload for either version.
 ///
 /// Pure Dart, no Flutter.
 library;
@@ -83,14 +83,65 @@ class KmSecretKeyEntry {
   }
 }
 
-/// Reads [raw] as a typed Secret Key (`KL1-...` or `KL2-...`, any case, with or without dashes and spaces) or a scanned
-/// `kemlock-sk://v1?...&sk=...` QR payload. When [expectedVersion] is given (the account's `secretKeyVersion`), a key of
+/// The start of the QR text of a sheet. The `1` is the version of the text.
+const _setupPrefix = 'klavidor-setup:1?';
+
+/// A formatted key inside a longer text: `KL2-` and 11 groups of 5, or `KL1-` and its four groups of 6 and one of 5.
+final _keyInText = RegExp(r'KL2(?:-[0-9A-Z]{5}){11}(?![0-9A-Z])|KL1(?:-[0-9A-Z]{6}){4}-[0-9A-Z]{5}(?![0-9A-Z])', caseSensitive: false);
+
+/// What a sheet's QR text says, or null when [text] is not one.
+({String server, String email, String key})? _setup(String text) {
+  if (!text.toLowerCase().startsWith(_setupPrefix)) return null;
+  final values = <String, String>{};
+  try {
+    for (final part in text.substring(_setupPrefix.length).split('&')) {
+      final at = part.indexOf('=');
+      if (at > 0) values[part.substring(0, at)] = Uri.decodeComponent(part.substring(at + 1));
+    }
+  } on ArgumentError {
+    return null;
+  }
+  final server = values['server'];
+  final email = values['email'];
+  final key = values['key'];
+  if (server == null || email == null || key == null) return null;
+  return (server: server, email: email, key: key);
+}
+
+/// The key, server and address in the pasted text of a whole sheet, or null when it holds none.
+({String? server, String? email, String key})? _sheet(String text) {
+  final line = RegExp(r'klavidor-setup:1\?\S+', caseSensitive: false).firstMatch(text)?.group(0);
+  if (line != null) {
+    final setup = _setup(line);
+    if (setup != null) return (server: setup.server, email: setup.email, key: setup.key);
+  }
+  final key = _keyInText.firstMatch(text)?.group(0);
+  if (key == null) return null;
+  String? after(String name) => RegExp('^\\s*$name:\\s*(\\S+)', multiLine: true).firstMatch(text)?.group(1);
+  return (server: after('Server'), email: after('Account'), key: key);
+}
+
+/// Reads [raw] as a typed Secret Key (`KL1-...` or `KL2-...`, any case, with or without dashes and spaces), a scanned
+/// QR payload of a sheet (`klavidor-setup:1?...&key=...`, or `kemlock-sk://v1?...&sk=...`) or a sheet's pasted text. When [expectedVersion] is given (the account's `secretKeyVersion`), a key of
 /// another version is refused with [KmSecretKeyEntryProblem.version]. Throws a [KmSecretKeyEntryError].
 KmSecretKeyEntry parseKmSecretKeyEntry(String raw, {int? expectedVersion}) {
   var text = raw.trim();
   String? serverUrl;
   String? email;
-  if (text.toLowerCase().startsWith('kemlock-sk://')) {
+  if (text.toLowerCase().startsWith(_setupPrefix)) {
+    // The line has no spaces of its own: what follows it was pasted along
+    final setup = _setup(text.split(RegExp(r'\s')).first);
+    if (setup == null) throw const KmSecretKeyEntryError(KmSecretKeyEntryProblem.format);
+    serverUrl = setup.server;
+    email = setup.email;
+    text = setup.key.trim();
+  } else if (text.contains('\n')) {
+    final sheet = _sheet(text);
+    if (sheet == null) throw const KmSecretKeyEntryError(KmSecretKeyEntryProblem.format);
+    serverUrl = sheet.server;
+    email = sheet.email;
+    text = sheet.key;
+  } else if (text.toLowerCase().startsWith('kemlock-sk://')) {
     final uri = Uri.tryParse(text);
     final sk = uri?.queryParameters['sk'];
     if (uri == null || sk == null) throw const KmSecretKeyEntryError(KmSecretKeyEntryProblem.format);
@@ -128,12 +179,13 @@ class KmEmergencySheetText {
   final String formattedSecretKey;
   final DateTime createdAt;
 
-  /// The QR payload: `kemlock-sk://v1?server=...&email=...&sk=KL1-...`, the one `KmEmergencySheet.toQrUri` writes.
-  Uri toQrUri() => Uri(
-    scheme: 'kemlock-sk',
-    host: 'v1',
-    queryParameters: {'server': serverUrl, 'email': email.trim().toLowerCase(), 'sk': formattedSecretKey},
-  );
+  /// The QR payload, which is also a line a person can paste: `klavidor-setup:1?server=...&email=...&key=KL2-...`.
+  String get qrText =>
+      '${_setupPrefix}server=${Uri.encodeComponent(serverUrl)}&email=${Uri.encodeComponent(email.trim().toLowerCase())}'
+      '&key=$formattedSecretKey';
+
+  /// [qrText] as a [Uri].
+  Uri toQrUri() => Uri.parse(qrText);
 
   /// Plain text for saving or printing offline.
   String toPrintableText() {
@@ -143,7 +195,9 @@ class KmEmergencySheetText {
       '             KLAVIDOR EMERGENCY SHEET               ',
       '====================================================',
       'Keep this sheet in a safe offline place.',
-      'Klavidor Server NEVER stores your Secret Key.',
+      'A new device needs this Secret Key with your master password.',
+      'Without the Secret Key AND without a signed-in device or a Recovery',
+      'Kit, nobody can open the vault, us included.',
       '',
       'Server:     $serverUrl',
       'Account:    ${email.trim()}',
@@ -152,6 +206,9 @@ class KmEmergencySheetText {
       '',
       'Master Password (write down if needed):',
       '____________________________________________________',
+      '',
+      'To set up a device, scan the QR code or paste this line:',
+      qrText,
       '====================================================',
     ].join('\n');
   }

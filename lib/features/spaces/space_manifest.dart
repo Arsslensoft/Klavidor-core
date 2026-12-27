@@ -158,12 +158,11 @@ final class SpaceManifestCheck {
 /// A device behind a replacement that stopped refuses the space as older data until a member who holds the manifest signs
 /// the next one.
 ///
-/// The signer's rights are not checked item by item. The last signer can't be blamed for an item: it re-lists every
-/// item of the space, so an item that changed since this device last synced may be another member's honest write (this
-/// device skipped a manifest, or is new), or the tombstone of a collection deleted since. Holding those would leave them
-/// out of the manifest this device signs next and fail the space as older data for everyone. What this leaves open: the
-/// server alone enforces edit rights per collection on each write. A real fix needs a signed writer on each entry, which
-/// is a change of the manifest format.
+/// The signer's rights are not checked item by item here: the last signer can't be blamed for an item, since it re-lists
+/// every item of the space, and an item that changed since this device last synced may be another member's write. So a
+/// listing alone takes nothing: the run takes a new or changed item only with the write signature of a member who may
+/// write it, or, for what was written before writes were signed, from a manifest signed by a member with edit on its
+/// collection (`KmSpaceSync`). Anything else is held and shown.
 Future<SpaceManifestCheck> checkSpaceManifest({
   required SpaceState state,
   required Owner owner,

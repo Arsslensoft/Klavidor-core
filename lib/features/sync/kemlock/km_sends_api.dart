@@ -26,6 +26,12 @@ enum SendsProblem {
   /// 401 `send-wrong-password`.
   wrongPassword,
 
+  /// The Send's password protects its contents, and the link doesn't say so: it was cut short.
+  incompleteLink,
+
+  /// The link was made by a newer version of Klavidor.
+  newerLink,
+
   /// 403 `send-policy`: a policy of one of the owner's spaces forbids it; [SendsError.detail] says which.
   policy,
 
@@ -34,6 +40,12 @@ enum SendsProblem {
 
   /// 403 `storage-disabled`, 413 `storage-limit-reached` or `storage-limit-exceeded`: the account's storage.
   storage,
+
+  /// 403 `send-limit-reached`: the account has as many Sends as the server allows.
+  sendLimit,
+
+  /// 507 `server-storage-low`: the server's disk is nearly full, and it takes nothing new.
+  serverStorage,
 
   /// 404: no such Send, or one that is closed. The server doesn't say which.
   notFound,
@@ -53,7 +65,7 @@ enum SendsProblem {
 
 /// A Send request the server refused for one of the [SendsProblem]s.
 class SendsError implements Exception {
-  const SendsError(this.problem, {this.detail, this.maxSize, this.retryAfter, this.status = 0});
+  const SendsError(this.problem, {this.detail, this.maxSize, this.retryAfter, this.format, this.status = 0});
 
   final SendsProblem problem;
 
@@ -65,6 +77,9 @@ class SendsError implements Exception {
 
   /// For [SendsProblem.rateLimited]: seconds to wait.
   final int? retryAfter;
+
+  /// For the password refusals: the Send's format as the server says it, when it does.
+  final int? format;
   final int status;
 
   @override
@@ -76,15 +91,19 @@ Exception sendsFailure(KmError error) {
   final status = error.status;
   switch (error.slug) {
     case 'send-password-required':
-      return SendsError(SendsProblem.passwordRequired, status: status);
+      return SendsError(SendsProblem.passwordRequired, format: error.sendFormat, status: status);
     case 'send-wrong-password':
-      return SendsError(SendsProblem.wrongPassword, status: status);
+      return SendsError(SendsProblem.wrongPassword, format: error.sendFormat, status: status);
     case 'send-policy':
       return SendsError(SendsProblem.policy, detail: error.message, status: status);
     case 'file-too-large':
       return SendsError(SendsProblem.fileTooLarge, maxSize: error.maxSize, status: status);
     case 'storage-disabled' || 'storage-limit-reached' || 'storage-limit-exceeded':
       return SendsError(SendsProblem.storage, detail: error.message, status: status);
+    case 'send-limit-reached':
+      return SendsError(SendsProblem.sendLimit, detail: error.message, status: status);
+    case 'server-storage-low':
+      return SendsError(SendsProblem.serverStorage, detail: error.message, status: status);
     case 'already-exists':
       return SendsError(SendsProblem.taken, status: status);
     case 'already-uploaded':
@@ -122,6 +141,9 @@ sealed class KmListedSend {
   /// A file Send's file, null for a text.
   KmSendFile? get file;
   bool get hasPassword;
+
+  /// The server's word for how the password is used: 1, or 2 when it protects the contents too.
+  int get format;
   int? get maxAccess;
   int get accessCount;
   bool get hideEmail;
@@ -214,6 +236,7 @@ class KmSend implements KmListedSend {
     required this.deletionAt,
     required this.createdAt,
     required this.revisedAt,
+    this.format = sendFormatPlain,
     this.file,
     this.maxAccess,
     this.expiresAt,
@@ -241,6 +264,7 @@ class KmSend implements KmListedSend {
       payload: reader.bytes('payload', minimum: sendMinimumSealedLength),
       file: sendFile,
       hasPassword: reader.boolean('hasPassword'),
+      format: reader.optionalInteger('format') ?? sendFormatPlain,
       maxAccess: reader.optionalInteger('maxAccess'),
       accessCount: reader.integer('accessCount'),
       hideEmail: reader.boolean('hideEmail'),
@@ -276,6 +300,8 @@ class KmSend implements KmListedSend {
   @override
   final bool hasPassword;
   @override
+  final int format;
+  @override
   final int? maxAccess;
   @override
   final int accessCount;
@@ -303,6 +329,7 @@ class KmSendAccess {
     required this.kind,
     required this.payload,
     required this.deletionAt,
+    this.format = sendFormatPlain,
     this.fileSize,
     this.expiresAt,
     this.senderEmail,
@@ -318,7 +345,9 @@ class KmSendAccess {
     final expiresAt = json['expiresAt'];
     final deletionAt = json['deletionAt'];
     final email = json['senderEmail'];
+    final format = json['format'];
     if (id is! String || kind is! String || payload is! String) throw const FormatException('an access names its id, kind and payload');
+    if (format != null && format is! int) throw const FormatException('format is an integer');
     if (fileSize != null && fileSize is! int) throw const FormatException('fileSize is an integer');
     if (expiresAt != null && expiresAt is! int) throw const FormatException('expiresAt is an integer');
     if (deletionAt is! int) throw const FormatException('deletionAt is an integer');
@@ -330,6 +359,7 @@ class KmSendAccess {
         id: id,
         kind: kind,
         payload: sealed,
+        format: (format as int?) ?? sendFormatPlain,
         fileSize: fileSize as int?,
         expiresAt: _time(expiresAt as int?),
         deletionAt: _time(deletionAt)!,
@@ -344,6 +374,9 @@ class KmSendAccess {
   final String id;
   final String kind;
   final Uint8List payload;
+
+  /// The server's word for how the password is used; the link decides, and this only has to agree.
+  final int format;
 
   /// A file Send's `KMA1` length.
   final int? fileSize;
@@ -381,6 +414,7 @@ class KmNewSend {
     this.disabled = false,
     this.expiresAt,
     this.password,
+    this.format = sendFormatPlain,
   });
 
   /// The Send's id, a hyphenated version 4 UUID the client chose.
@@ -401,6 +435,9 @@ class KmNewSend {
   /// The password proof, 32 bytes, or null for no password.
   final Uint8List? password;
 
+  /// Sent when it isn't [sendFormatPlain], to a server that lists `send-2`.
+  final int format;
+
   Map<String, Object?> toJson() => {
     'id': id,
     'kind': kind,
@@ -414,6 +451,7 @@ class KmNewSend {
     'expiresAt': ?_seconds(expiresAt),
     'deletionAt': _seconds(deletionAt),
     if (password != null) 'password': sendProofText(password!),
+    if (format != sendFormatPlain) 'format': format,
   };
 }
 
@@ -429,6 +467,7 @@ class KmSendUpdate {
     this.expiresAt,
     this.password,
     this.removePassword = false,
+    this.format,
     this.keyVersion,
   }) : assert(password == null || !removePassword, 'a new password or none, not both');
 
@@ -448,6 +487,9 @@ class KmSendUpdate {
   /// Takes the password away.
   final bool removePassword;
 
+  /// For a format 2 Send whose password changes (2) or goes (1); else null.
+  final int? format;
+
   /// The account's key version [meta] is sealed for; the server refuses a change for an older one, as a rotation makes.
   final int? keyVersion;
 
@@ -461,6 +503,7 @@ class KmSendUpdate {
     'deletionAt': _seconds(deletionAt),
     if (password != null) 'password': sendProofText(password!),
     if (removePassword) 'removePassword': true,
+    'format': ?format,
     'keyVersion': ?keyVersion,
   };
 }
@@ -487,17 +530,55 @@ class KmSendsApi {
     return KmSend.fromJson(_json(answer));
   });
 
-  /// `GET /sends`: the account's Sends, newest first. A Send that can't be read, a `sealedKey` that isn't base64url
-  /// included, is a `server` [KmError], so the page shows none rather than half. A row whose `sealedKey` is base64url of
-  /// another length than [sendSealedKeyLength] is a Send an older server made: it is left out, not an error.
+  /// The Sends asked for in one page of the list.
+  static const listPageSize = 100;
+
+  /// The most pages one list is read in: a server that goes on past them doesn't end it.
+  static const _maxListPages = 1000;
+
+  /// `GET /sends?limit=&after=`: every Send of the account, newest first, read a page at a time (`{sends, next}`, in the
+  /// server's order) until `next` is null. A list that doesn't end there (a cursor that comes again, or too many pages) is
+  /// a `server` [KmError], so that a part is never shown as the whole. A server without pages ignores the query and answers
+  /// the whole list at once. A Send that can't be read, a `sealedKey` that isn't base64url included, is a `server`
+  /// [KmError], so the screen shows none rather than half. A row whose `sealedKey` is base64url of another length than
+  /// [sendSealedKeyLength] is a Send an older server made: it is left out, not an error.
   Future<List<KmSend>> list(Uri server, String token) => _owner(() async {
-    final answer = await api.callBytes('GET', server, '/sends', token: token, maxBytes: KmApi.maxPageBytes);
-    final json = _json(answer);
-    if (json is! List<Object?>) throw const FormatException('the list of Sends is a list');
-    return [
-      for (final send in json)
-        if (!_hasOtherKeyLength(send)) KmSend.fromJson(send),
-    ];
+    final sends = <KmSend>[];
+    // The ids earlier pages gave: a Send a page repeats is listed once
+    final listed = <String>{};
+    void take(List<Object?> rows) {
+      final of = [
+        for (final row in rows)
+          if (!_hasOtherKeyLength(row)) KmSend.fromJson(row),
+      ];
+      sends.addAll(of.where((send) => !listed.contains(send.id)));
+      listed.addAll([for (final send in of) send.id]);
+    }
+
+    final asked = <String>{};
+    String? after;
+    var ended = false;
+    for (var page = 0; page < _maxListPages; page++) {
+      final answer = await api.callValue('GET', server, '/sends', token: token, query: {'limit': '$listPageSize', 'after': ?after});
+      if (answer is List<Object?>) {
+        take(answer);
+        ended = true;
+        break;
+      }
+      if (answer is! Map<String, Object?>) throw const FormatException('the list of Sends is a list or a page');
+      final rows = answer['sends'];
+      final next = answer['next'];
+      if (rows is! List<Object?> || (next != null && next is! String)) throw const FormatException('a page of Sends');
+      take(rows);
+      if (next is! String) {
+        ended = true;
+        break;
+      }
+      if (!asked.add(next)) break;
+      after = next;
+    }
+    if (!ended) throw const KmError(KmProblem.server, message: 'the list of Sends does not end');
+    return sends..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   });
 
   /// `GET /sends/{id}`.

@@ -106,9 +106,10 @@ class AttachmentSync {
     final listed = {for (final entry in await webDav.listFolder(dav)) entry.name: entry.size};
     final names = {...listed.keys};
     for (final file in files) {
+      if (file.id.isEmpty) continue;
       final name = syncedFileName(file.id);
       if (names.contains(name) && !await _cutShort(file, listed[name], scope: scope)) continue;
-      final Uint8List? sealed = await store.readSealed(vaultId, storageKey(file.id, scope: scope));
+      final sealed = await _held(file.id, scope: scope);
       // Not on this phone either: another phone has it to upload
       if (sealed == null) continue;
       if (failed != null && failed.isNotEmpty) {
@@ -131,6 +132,15 @@ class AttachmentSync {
     return names;
   }
 
+  /// The stored file of [id], or null when this phone lacks it or can't read it: one file never ends a run.
+  Future<Uint8List?> _held(String id, {String? scope}) async {
+    try {
+      return await store.readSealed(vaultId, storageKey(id, scope: scope));
+    } on Object {
+      return null;
+    }
+  }
+
   /// Whether the folder's copy of [file], [size] bytes long as the listing says, is shorter than the file is: an upload that was
   /// cut short (a server that keeps the part it got), which would never be written again. Only a copy of this phone that is
   /// the size the entry says counts as the truth, so an entry that names a wrong size never makes the file go up on every run.
@@ -138,7 +148,7 @@ class AttachmentSync {
     if (size == null || file.size < 0 || file.size > attachmentReadLimit) return false;
     final whole = kma1Length(file.size);
     if (size >= whole) return false;
-    final sealed = await store.readSealed(vaultId, storageKey(file.id, scope: scope));
+    final sealed = await _held(file.id, scope: scope);
     return sealed != null && sealed.length == whole;
   }
 

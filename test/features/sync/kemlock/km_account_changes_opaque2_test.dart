@@ -103,6 +103,8 @@ const _tokens = {
   'deviceId': '22222222-2222-4222-8222-222222222222',
 };
 
+int _strong(String password, List<String> userInputs) => 4;
+
 void main() {
   final vector = readServerCases('opaque2.json').first;
   final kx1Public = fromHex(vector['server_kx1_public']! as String);
@@ -167,11 +169,12 @@ void main() {
     }
   }
 
-  KmAccountChanges changesFor({Uint8List? pinned}) => KmAccountChanges(
+  // This device holds the server's identity key from before, unless a test says otherwise
+  KmAccountChanges changesFor({Uint8List? pinned, bool noPin = false}) => KmAccountChanges(
     connection: testConnection(server, seen),
     opaque: FakeKmOpaque(),
     opaque2: opaque2,
-    pinnedOpaque2ServerKey: pinned,
+    pinnedOpaque2ServerKey: noPin ? null : pinned ?? identityKey,
     argon2: argon2,
   );
 
@@ -193,7 +196,13 @@ void main() {
     final account = testAccount();
     final changes = changesFor();
 
-    await changes.changePassword(profile: _profile(), account: account, current: 'old password 12', next: 'new password 34');
+    await changes.changePassword(
+      profile: _profile(),
+      account: account,
+      current: 'old password 12',
+      next: 'new password 34',
+      strength: _strong,
+    );
 
     expect(asked('/auth/opaque/start'), isFalse, reason: 'an opaque2 account does not log in over opaque1');
     expect(opaque2.logins.single.epoch, epoch);
@@ -209,7 +218,13 @@ void main() {
 
   test('the new record is registered at the active epoch, found as sign-up finds it, and wraps the same root key', () async {
     final account = testAccount();
-    await changesFor().changePassword(profile: _profile(), account: account, current: 'old password 12', next: 'new password 34');
+    await changesFor().changePassword(
+      profile: _profile(),
+      account: account,
+      current: 'old password 12',
+      next: 'new password 34',
+      strength: _strong,
+    );
 
     final probes = seen.where((s) => s.path == '/auth/prelogin').map((s) => (s.body! as Map<String, Object?>)['email']! as String).toList();
     expect(probes.first, 'me@example.com');
@@ -248,6 +263,7 @@ void main() {
       account: account,
       current: 'old password 12',
       next: 'new password 34',
+      strength: _strong,
       secretKey: KmHeldSecretKey(v2: sk2),
     );
 
@@ -280,6 +296,7 @@ void main() {
         account: testAccount(),
         current: 'old password 12',
         next: 'x' * 12,
+        strength: _strong,
       ),
       throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.secretKeyRequired)),
     );
@@ -289,7 +306,13 @@ void main() {
 
   test('a wrong current password stops before anything is registered', () async {
     await expectLater(
-      changesFor().changePassword(profile: _profile(), account: testAccount(), current: 'not it', next: 'new password 34'),
+      changesFor().changePassword(
+        profile: _profile(),
+        account: testAccount(),
+        current: 'not it',
+        next: 'new password 34',
+        strength: _strong,
+      ),
       throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.wrongPassword)),
     );
     expect(asked('/account/credentials/start'), isFalse);
@@ -305,8 +328,13 @@ void main() {
       expect(seen.where((s) => s.method == 'PUT' || s.method == 'DELETE'), isEmpty);
     }
 
-    Future<void> change() =>
-        changesFor().changePassword(profile: _profile(), account: testAccount(), current: 'old password 12', next: 'new password 34');
+    Future<void> change() => changesFor().changePassword(
+      profile: _profile(),
+      account: testAccount(),
+      current: 'old password 12',
+      next: 'new password 34',
+      strength: _strong,
+    );
 
     test('answering with opaque1 for an opaque2 account', () async {
       reportedProtocol = 1;
@@ -326,9 +354,13 @@ void main() {
     test('an identity key other than the one this phone pinned', () async {
       final other = Uint8List.fromList(identityKey)..[3] ^= 1;
       await refused(
-        () =>
-            changesFor(pinned: other)
-                .changePassword(profile: _profile(), account: testAccount(), current: 'old password 12', next: 'new password 34'),
+        () => changesFor(pinned: other).changePassword(
+          profile: _profile(),
+          account: testAccount(),
+          current: 'old password 12',
+          next: 'new password 34',
+          strength: _strong,
+        ),
       );
     });
 
@@ -347,27 +379,62 @@ void main() {
       );
 
       await refused(
-        () => changes.changePassword(profile: _profile(), account: testAccount(), current: 'old password 12', next: 'new password 34'),
+        () => changes.changePassword(
+          profile: _profile(),
+          account: testAccount(),
+          current: 'old password 12',
+          next: 'new password 34',
+          strength: _strong,
+        ),
       );
       expect(asked, kmTestServer);
     });
 
     test('an identity key that does not vouch for the key it signed', () async {
-      advertisedIdentity = Uint8List.fromList(identityKey)..[3] ^= 1;
-      await refused(change);
+      final other = Uint8List.fromList(identityKey)..[3] ^= 1;
+      advertisedIdentity = other;
+      await refused(
+        () => changesFor(pinned: other).changePassword(
+          profile: _profile(),
+          account: testAccount(),
+          current: 'old password 12',
+          next: 'new password 34',
+          strength: _strong,
+        ),
+      );
     });
   });
 
+  test('with no identity key held from before, the one the server names is not taken', () async {
+    await expectLater(
+      changesFor(
+        noPin: true,
+      ).changePassword(profile: _profile(), account: testAccount(), current: 'old password 12', next: 'new password 34', strength: _strong),
+      throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.serverKeyUnknown)),
+    );
+    expect(argon2Calls, 0);
+    expect(opaque2.logins, isEmpty);
+    expect(asked('/kem/v2/auth/login/start'), isFalse);
+    expect(seen.where((s) => s.method == 'PUT'), isEmpty);
+  });
+
   test('a pinned identity key that the server advertises is the one the signature is checked against', () async {
-    await changesFor(pinned: identityKey)
-        .changePassword(profile: _profile(), account: testAccount(), current: 'old password 12', next: 'new password 34');
+    await changesFor(
+      pinned: identityKey,
+    ).changePassword(profile: _profile(), account: testAccount(), current: 'old password 12', next: 'new password 34', strength: _strong);
     expect(seen.any((s) => s.method == 'PUT'), isTrue);
   });
 
   test('a registration answer that does not open changes nothing', () async {
     registrationResponse = Uint8List(60);
     await expectLater(
-      changesFor().changePassword(profile: _profile(), account: testAccount(), current: 'old password 12', next: 'new password 34'),
+      changesFor().changePassword(
+        profile: _profile(),
+        account: testAccount(),
+        current: 'old password 12',
+        next: 'new password 34',
+        strength: _strong,
+      ),
       throwsA(isA<KmError>().having((e) => e.message, 'message', contains('did not verify'))),
     );
     expect(seen.where((s) => s.method == 'PUT'), isEmpty);
@@ -413,6 +480,7 @@ void main() {
         account: testAccount(),
         current: 'old password 12',
         next: 'new password 34',
+        strength: _strong,
       ),
       throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.proofNeeded)),
     );
@@ -426,6 +494,7 @@ void main() {
         account: testAccount(),
         current: 'old password 12',
         next: 'new password 34',
+        strength: _strong,
       ),
       throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.unsupported)),
     );

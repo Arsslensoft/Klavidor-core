@@ -18,6 +18,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as hash;
 
 import '../bytes.dart';
+import 'ed25519_scalar.dart';
 import 'encoding.dart';
 import 'kx1.dart';
 import 'sig1.dart';
@@ -61,7 +62,7 @@ final class KeyBundle {
   );
 
   /// Reads the bytes of a `v1` (3,621 B) or `v2` (4,261 B) bundle. A wrong label or length, or
-  /// trailing bytes, are a [MalformedException].
+  /// trailing bytes, or a signing key whose Ed25519 half is not a canonical key of full order, are a [MalformedException].
   factory KeyBundle.parse(List<int> bytes) {
     final reader = ByteReader(bytes);
     final prefix1 = label(_bundleV1Label);
@@ -80,6 +81,9 @@ final class KeyBundle {
     final kx1PublicKey = reader.read(Kx1.publicKeyLength, 'the kx1 public key');
     final sigPublicKey = reader.read(suite.publicKeyLength, suite == SigSuite.sig1 ? 'the sig1 public key' : 'the sig2 public key');
     reader.finish();
+    if (!isStrictEd25519Point(Uint8List.sublistView(sigPublicKey, sigPublicKey.length - 32))) {
+      throw const MalformedException('the Ed25519 key is not a canonical key of full order');
+    }
     return KeyBundle(
       accountId: accountId,
       keyVersion: keyVersion,

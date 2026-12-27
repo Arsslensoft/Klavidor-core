@@ -94,7 +94,7 @@ const _frozen = <String, List<String>>{
 
   // The Secret Key's QR payload and the sign-in callback
   'lib/crypto/account/emergency_sheet.dart': ["'$_lower-sk'", "'$_lower-sk://'"],
-  'lib/features/sync/kemlock/km_secret_key_entry.dart': ["'$_lower-sk'", "'$_lower-sk://'"],
+  'lib/features/sync/kemlock/km_secret_key_entry.dart': ["'$_lower-sk://'"],
   'lib/features/sync/kemlock/km_sso.dart': ["redirect.scheme != '$_lower'"],
   'lib/features/sync/kemlock/km_webauthn_create.dart': ["'$_lower://sso'", "'$_lower-webauthn-result-v1'"],
 

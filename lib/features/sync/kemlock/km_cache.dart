@@ -21,12 +21,59 @@ import '../../../models/json.dart';
 import '../../../models/vault_entry.dart' show changeStamp, maxClockSkewMs;
 import '../removal_guard.dart' show LostRun;
 import '../sync_merge.dart' show tombstoneTtlMs;
+import 'km_signed_writes.dart' show kmSignedOnlyKey;
 
 /// The revision and ciphertext hash (empty for a tombstone) of a write this phone sent.
 typedef KmSent = ({int revision, String hash});
 
 /// The key of a held item's extra that keeps the copy this phone had accepted before it ([KmCachedItem.toJson]).
 const kmAcceptedKey = 'accepted';
+
+/// The key of a held item's extra that says why it is held ([KmHeldWhy] by name).
+const kmHeldWhyKey = 'heldWhy';
+
+/// The key of a held item's extra that says no write signature of its copy was verified: once the owner takes signed
+/// writes only, a listing alone doesn't take it.
+const kmHeldUnsignedKey = 'heldUnsigned';
+
+/// The key of a held item's extra that says it carries no signature in a vault where that is not expected: a signed list,
+/// a signed write or an earlier list was there when it was judged.
+const kmHeldUnexpectedKey = 'heldUnexpected';
+
+/// The key of an item's extra that keeps the newer copy an older one took the place of after a key replacement, for the
+/// person to save again or forget ([KmLostVersion]).
+const kmLostKey = 'lostVersion';
+
+/// Why an item is held.
+enum KmHeldWhy {
+  /// It carries no signature.
+  noSignature,
+
+  /// Its signature can't be checked, or doesn't match.
+  badSignature,
+
+  /// Signed by someone who may not, or may no longer, change it.
+  notEditor,
+
+  /// Older than what this device has, or than what a signed list showed.
+  olderRevision,
+
+  /// The signed list of the vault or space doesn't have it.
+  notListed;
+
+  static KmHeldWhy of(Object? name) => values.asNameMap()[name] ?? notListed;
+}
+
+/// A newer version of an item that an older one took the place of after a key replacement: what it held.
+typedef KmLostVersion = ({String id, String kind, int revision, String? name, Map<String, Object?> entry});
+
+/// The name a list shows for [json], or null.
+String? kmEntryName(Map<String, Object?>? json) {
+  for (final member in const ['name', 'title', 'issuer', 'label', 'rpName', 'rpId']) {
+    if (json?[member] case final String text when text.isNotEmpty) return text;
+  }
+  return null;
+}
 
 /// The key of a cached item's extra that says the server no longer has it at all ([KmCachedItem.forgotten]).
 const kmForgottenKey = 'forgotten';
@@ -37,6 +84,13 @@ const kmOwnerKey = 'foreignOwner';
 
 /// The key of the cache's extra that holds [KmCache.restoredDeletions].
 const kmRestoredDeletionsKey = 'restoredDeletions';
+
+/// The key of the cache's extra that keeps what reads said could not be kept, one entry as served for each server that
+/// accepted such changes, until the person has seen it ([kmNotKeptSeenKey]).
+const kmNotKeptKey = 'notKept';
+
+/// The key of the cache's extra that keeps, by server id, what the person has seen of [kmNotKeptKey].
+const kmNotKeptSeenKey = 'notKeptSeen';
 
 /// The key of the cache's extra that says the items it holds back were judged by their write signatures. Without it they
 /// are from a version that checked none.
@@ -156,7 +210,9 @@ class KmCachedItem {
           entryId: entryId,
           deletedAt: deletedAt,
           opaque: opaque,
-          extra: extra.containsKey(kmAcceptedKey) ? ({...extra}..remove(kmAcceptedKey)) : extra,
+          extra: {
+            ...extra,
+          }..removeWhere((key, _) => key == kmAcceptedKey || key == kmHeldWhyKey || key == kmHeldUnsignedKey || key == kmHeldUnexpectedKey),
         );
 
   /// The same item with [extra] as its other keys.
@@ -223,9 +279,10 @@ class KmCache {
     DeletedItems? deleted,
     List<LostRun>? lost,
     this.knew,
-    this.extra = const {},
+    Map<String, Object?>? extra,
     Map<String, List<KmSent>>? sent,
   }) : items = items ?? {},
+       extra = extra ?? {},
        sent = sent ?? {},
        staged = staged ?? {},
        deleted = deleted ?? DeletedItems(),
@@ -378,8 +435,17 @@ class KmCache {
         if (value.deleted && !value.foreign && value.heldSince == null) key: value.deletedAt ?? now,
     };
     final older = work.deleted.expired(DateTime.fromMillisecondsSinceEpoch(now));
-    if (deletions.isEmpty && older.length == 0) return null;
-    return KmCache(deleted: older, extra: {if (deletions.isNotEmpty) kmRestoredDeletionsKey: deletions});
+    // A restored server doesn't take back that the vault is signed-only
+    final signedOnly = extra[kmSignedOnlyKey];
+    // Nor what the person has not seen yet
+    final notices = {
+      for (final key in const [kmNotKeptKey, kmNotKeptSeenKey]) key: ?extra[key],
+    };
+    if (deletions.isEmpty && older.length == 0 && signedOnly != true && !notices.containsKey(kmNotKeptKey)) return null;
+    return KmCache(
+      deleted: older,
+      extra: {if (deletions.isNotEmpty) kmRestoredDeletionsKey: deletions, kmSignedOnlyKey: ?signedOnly, ...notices},
+    );
   }
 
   /// The ids of the live items this version reads ([knows]) that the cache holds as opaque because the version that stored it
