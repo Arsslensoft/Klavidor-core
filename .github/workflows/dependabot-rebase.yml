@@ -4,8 +4,9 @@
 # this asks Dependabot to rebase the ones that are behind.
 #
 # Dependabot takes commands only from people who can write to the repository, so the comment is the
-# maintainer's, made with DEPENDABOT_APPROVE_TOKEN (dependabot-auto-merge.yml), here the Actions
-# secret. "Update branch" is no substitute: it adds a commit of whoever pressed it, which
+# maintainer's, made with DEPENDABOT_APPROVE_TOKEN (dependabot-auto-merge.yml), read here in the
+# automation environment, which admits main alone.
+# "Update branch" is no substitute: it adds a commit of whoever pressed it, which
 # dependabot-auto-merge.yml then leaves for the code owner.
 #
 # Only pull requests Dependabot opened and auto-merge is on for are touched. Nothing is checked out.
@@ -29,6 +30,7 @@ jobs:
     name: Ask for a rebase
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    environment: automation
     permissions:
       contents: read
       pull-requests: read
@@ -52,7 +54,7 @@ jobs:
             echo "#$number is $behind commit(s) behind main"
             if [ "$behind" -eq 0 ]; then continue; fi
             if [ -z "$COMMENT_TOKEN" ]; then
-              echo "::error title=Dependabot rebase::DEPENDABOT_APPROVE_TOKEN is not set as an Actions secret; comment \"@dependabot rebase\" on #$number by hand"
+              echo "::error title=Dependabot rebase::DEPENDABOT_APPROVE_TOKEN is not set in the automation environment; comment \"@dependabot rebase\" on #$number by hand"
               exit 1
             fi
             GH_TOKEN="$COMMENT_TOKEN" gh pr comment "$number" --body "@dependabot rebase"
