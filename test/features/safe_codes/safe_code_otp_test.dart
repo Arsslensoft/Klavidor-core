@@ -158,5 +158,37 @@ void main() {
       final withFrag = parseSafeCodeUri('otpauth://totp/Test:Fam?secret=$rfcSecret&period=300&kemlock=safe_code#frag');
       expect(withFrag?.name, 'Fam');
     });
+
+    test('rejects duplicate parameters, unsupported wordlists, and sanitizes BiDi/control characters', () {
+      // Duplicate query keys (last-wins vs first-wins smuggling) must be rejected.
+      expect(parseSafeCodeUri('otpauth://totp/Test:Mom?secret=$rfcSecret&secret=$rfcSecret&period=300&kemlock=safe_code'), isNull);
+      expect(parseSafeCodeUri('otpauth://totp/Test:Mom?secret=$rfcSecret&period=30&period=300&kemlock=safe_code'), isNull);
+      expect(parseSafeCodeUri('otpauth://totp/Test:Mom?secret=$rfcSecret&period=300&kemlock=safe_code&wordlist=unknown_fr'), isNull);
+      expect(isSafeCodeLinkCandidate('otpauth://totp/Test:Mom?secret=$rfcSecret&algorithm=SHA256&kemlock=safe_code'), isTrue);
+      expect(isSafeCodeLinkCandidate('otpauth://totp/GitHub:alice?secret=$rfcSecret&period=30'), isFalse);
+
+      // Control and BiDi override/isolate characters are stripped; surrogate pairs stay intact on truncation.
+      final spoofed = Uri.encodeComponent('Mom\u202E\r\n\u2066Alert');
+      final parsed = parseSafeCodeUri('otpauth://totp/Klavidor:$spoofed?secret=$rfcSecret&period=300&kemlock=safe_code')!;
+      expect(parsed.name, 'MomAlert');
+
+      final emojis = Uri.encodeComponent('😀' * 140);
+      final truncated = parseSafeCodeUri('otpauth://totp/Klavidor:$emojis?secret=$rfcSecret&period=300&kemlock=safe_code')!;
+      expect(truncated.name.runes.length, 128);
+      expect(truncated.name, '😀' * 128);
+    });
+
+    test('buildSafeCodeUri enforces bounds and never embeds raw secret in FormatException', () {
+      const badSecret = 'SUPERSECRET!BAD';
+      const invalidSecret = SafeCode(id: '1', name: 'Fam', secret: badSecret, period: 300, addedAt: 0);
+      expect(
+        () => buildSafeCodeUri(invalidSecret),
+        throwsA(isA<FormatException>().having((e) => e.toString(), 'toString', isNot(contains(badSecret)))),
+      );
+      const shortSecret = SafeCode(id: '2', name: 'Fam', secret: 'AA', period: 300, addedAt: 0);
+      expect(() => buildSafeCodeUri(shortSecret), throwsFormatException);
+      final badPeriod = SafeCode(id: '3', name: 'Fam', secret: rfcSecret, period: 5, addedAt: 0);
+      expect(() => buildSafeCodeUri(badPeriod), throwsFormatException);
+    });
   });
 }

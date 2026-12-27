@@ -219,7 +219,19 @@ final _edgeSpace = RegExp(r'^\s+|\s+$');
 final _totpScheme = RegExp(r'^[Oo][Tt][Pp][Aa][Uu][Tt][Hh]://[Tt][Oo][Tt][Pp]/([^?#]+)\?([^#]+)$');
 final _secretPattern = RegExp(r'^[2-7A-Za-z]+=*$');
 final _positiveInt = RegExp(r'^[1-9]\d{0,5}$');
-final _wordlistId = RegExp(r'^[A-Za-z0-9_-]{1,32}$');
+final _unsafeNameChars = RegExp(r'[\x00-\x1F\x7F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]');
+final _kemlockSafeCodeParam = RegExp(r'(?:^|[?&])kemlock=safe_code(?:&|#|$)', caseSensitive: false);
+
+/// Wordlist identifiers currently supported by all Kemlock clients.
+const supportedSafeCodeWordlists = <String>{safeCodeDefaultWordlist};
+
+String _sanitizeSafeCodeName(String raw, {required String fallback}) {
+  final cleaned = raw.replaceAll(_unsafeNameChars, '').trim();
+  if (cleaned.isEmpty) return fallback;
+  final runes = cleaned.runes;
+  if (runes.length <= _maxSafeCodeNameLength) return cleaned;
+  return String.fromCharCodes(runes.take(_maxSafeCodeNameLength)).trim();
+}
 
 /// Builds a standard `otpauth://totp/` link carrying optional Kemlock Safe Code
 /// parameters (`kemlock=safe_code&wordlist=...`).
@@ -227,11 +239,23 @@ final _wordlistId = RegExp(r'^[A-Za-z0-9_-]{1,32}$');
 /// Third-party authenticators ignore the extra parameters and import the 6-digit
 /// TOTP cleanly, while Kemlock recognizes the link as a [SafeCode].
 String buildSafeCodeUri(SafeCode code, {String issuer = safeCodeDefaultIssuer}) {
-  if (code.period <= 0) throw const FormatException('Safe Code period must be positive');
-  final secret = base32Encode(base32Decode(code.secret));
-  final label = code.name.trim().isEmpty ? 'Safe Code' : code.name.trim();
-  final safeIssuer = issuer.trim().isEmpty ? safeCodeDefaultIssuer : issuer.trim();
-  final wordlist = _wordlistId.hasMatch(code.wordlist) ? code.wordlist : safeCodeDefaultWordlist;
+  if (code.period < safeCodeMinPeriod || code.period > safeCodeMaxPeriod) {
+    throw const FormatException('Safe Code period out of range');
+  }
+  final Uint8List decoded;
+  try {
+    decoded = base32Decode(code.secret);
+  } on FormatException {
+    // Never embed the raw secret in FormatException.source.
+    throw const FormatException('Invalid Safe Code secret');
+  }
+  if (decoded.length < _minSafeCodeSecretBytes || decoded.length > _maxSafeCodeSecretBytes) {
+    throw const FormatException('Invalid Safe Code secret length');
+  }
+  final secret = base32Encode(decoded);
+  final label = _sanitizeSafeCodeName(code.name, fallback: 'Safe Code');
+  final safeIssuer = _sanitizeSafeCodeName(issuer, fallback: safeCodeDefaultIssuer);
+  final wordlist = supportedSafeCodeWordlists.contains(code.wordlist) ? code.wordlist : safeCodeDefaultWordlist;
   final e = Uri.encodeComponent;
   return 'otpauth://totp/${e(safeIssuer)}:${e(label)}'
       '?issuer=${e(safeIssuer)}'
@@ -243,8 +267,12 @@ String buildSafeCodeUri(SafeCode code, {String issuer = safeCodeDefaultIssuer}) 
       '&wordlist=${e(wordlist)}';
 }
 
-/// Whether [uri] is a Kemlock Safe Code `otpauth://totp/` link.
+/// Whether [uri] is a valid Kemlock Safe Code `otpauth://totp/` link.
 bool isSafeCodeUri(String uri) => parseSafeCodeUri(uri) != null;
+
+/// Whether [uri] explicitly declares `kemlock=safe_code` (even if malformed),
+/// so callers do not silently fall through to regular 2FA account import.
+bool isSafeCodeLinkCandidate(String uri) => _kemlockSafeCodeParam.hasMatch(uri.trim());
 
 /// Parses a Kemlock Safe Code `otpauth://totp/` link into a new [SafeCode]
 /// (with `id: ''` and `addedAt: 0`), or returns null if [uri] is not a valid
@@ -265,6 +293,8 @@ SafeCode? parseSafeCodeUri(String uri) {
       final eq = pair.indexOf('=');
       if (eq <= 0) return null;
       final key = pair.substring(0, eq).toLowerCase();
+      // Reject duplicate keys to prevent last-wins vs first-wins parser differentials.
+      if (params.containsKey(key)) return null;
       final value = Uri.decodeComponent(pair.substring(eq + 1));
       params[key] = value;
     }
@@ -291,7 +321,14 @@ SafeCode? parseSafeCodeUri(String uri) {
     }
 
     final rawWordlist = params['wordlist']?.trim();
-    final wordlist = rawWordlist != null && _wordlistId.hasMatch(rawWordlist) ? rawWordlist : safeCodeDefaultWordlist;
+    final String wordlist;
+    if (rawWordlist == null || rawWordlist.isEmpty) {
+      wordlist = safeCodeDefaultWordlist;
+    } else if (supportedSafeCodeWordlists.contains(rawWordlist)) {
+      wordlist = rawWordlist;
+    } else {
+      return null;
+    }
 
     final decodedPath = Uri.decodeComponent(path);
     final colon = decodedPath.indexOf(':');
@@ -304,8 +341,8 @@ SafeCode? parseSafeCodeUri(String uri) {
       rawName = decodedPath.trim();
     }
     final fallbackName = params['issuer']?.trim() ?? '';
-    final chosenName = rawName.isNotEmpty ? rawName : (fallbackName.isNotEmpty ? fallbackName : 'Safe Code');
-    final name = chosenName.length > _maxSafeCodeNameLength ? chosenName.substring(0, _maxSafeCodeNameLength) : chosenName;
+    final chosenName = rawName.isNotEmpty ? rawName : fallbackName;
+    final name = _sanitizeSafeCodeName(chosenName, fallback: 'Safe Code');
 
     return SafeCode(id: '', name: name, secret: secret, period: period, wordlist: wordlist, addedAt: 0);
   } on FormatException {
