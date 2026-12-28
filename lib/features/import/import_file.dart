@@ -191,11 +191,10 @@ List<ImportSkip> leftOutSkips(List<String> leftOut, List<ImportSkip> listed) {
 ({String text, List<String> leftOut})? _foreignArchive(Uint8List bytes) {
   final Archive archive;
   try {
-    archive = ZipDecoder().decodeBytes(bytes);
-  } catch (_) {
+    archive = decodeSafeZipArchive(bytes, maxEntries: archiveEntryLimit);
+  } on ExportArchiveError {
     return null;
   }
-  if (archive.isEmpty || archive.length > archiveEntryLimit) return null;
   String baseName(ArchiveFile file) => file.name.split('/').last;
   final files = [
     for (final file in archive)

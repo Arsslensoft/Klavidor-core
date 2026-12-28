@@ -114,6 +114,24 @@ void main() {
       expect(() => foreignArchiveText(many), _problem(ImportProblem.archive));
       expect(foreignArchiveText(_zip({for (var i = 0; i < 8; i++) 'file$i.csv': 'a,b\n1,2\n'})), isNotNull);
     });
+
+    test('refuses a foreign ZIP containing a Unix symlink entry without decompressing it (KC-H01)', () {
+      final zip = _zip({'export.data': '{"accounts":[]}', 'link': 'target' * 1000});
+      final data = ByteData.sublistView(zip);
+      final encoded = utf8.encode('link');
+      for (var at = 0; at + 46 <= zip.length; at++) {
+        if (data.getUint32(at, Endian.little) != 0x02014b50) continue;
+        final nameLength = data.getUint16(at + 28, Endian.little);
+        if (nameLength == encoded.length && utf8.decode(zip.sublist(at + 46, at + 46 + nameLength)) == 'link') {
+          data.setUint16(at + 4, (3 << 8) | 20, Endian.little);
+          data.setUint32(at + 38, 0xa1ff << 16, Endian.little);
+          break;
+        }
+      }
+
+      expect(foreignArchiveText(zip), isNull);
+      expect(() => openImportFile(zip), _problem(ImportProblem.archive));
+    });
   });
 
   group('readImport of the new sources', () {

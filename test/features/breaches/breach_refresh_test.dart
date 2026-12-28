@@ -81,6 +81,7 @@ void main() {
       expect(request.body, isEmpty);
       expect(request.headers.keys.map((key) => key.toLowerCase()), ['user-agent']);
       expect(request.headers['User-Agent'], 'Klavidor/1.1.0');
+      expect(request.followRedirects, isFalse);
     }
   });
 

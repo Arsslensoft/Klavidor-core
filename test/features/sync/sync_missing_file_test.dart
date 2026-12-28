@@ -112,4 +112,31 @@ void main() {
 
     expect(server.files.containsKey(_path), isTrue);
   });
+
+  test('readWebDavOnce rejects a rolled-back seq and records the new seenSeq (KC-M01)', () async {
+    final first = await syncScope(webDav, target, Lists(accounts: [_acct('a')]), const [], now: 1000);
+    final oldCiphertext = server.files[_path]!;
+    final second = await syncScope(webDav, target, Lists(accounts: [_acct('a'), _acct('b')]), first.known, now: 2000, seen: first.seq);
+    expect(second.seq, greaterThan(first.seq!));
+
+    // Fresh readWebDavOnce picks up the higher seq in returned state
+    final read = await readWebDavOnce(webDav, target, const Lists(), const ScopeState(known: []), 3000);
+    expect(seenSeq(read.state), second.seq);
+
+    // Rolling the WebDAV file back to the older ciphertext must fail with SyncFileProblem.older
+    server.files[_path] = oldCiphertext;
+    await expectLater(
+      readWebDavOnce(webDav, target, Lists(accounts: [_acct('a'), _acct('b')]), ScopeState(known: read.known, extra: read.state), 4000),
+      throwsA(isA<SyncFileError>().having((e) => e.problem, 'problem', SyncFileProblem.older)),
+    );
+
+    // Replaying an uncounted (seq == null) file once a counted seq was seen must fail closed
+    server.files[_path] = (text: await encryptSyncFile(SyncDoc(accounts: [_acct('a')]), unb64(target.key)), etag: '"v99"');
+    await expectLater(
+      readWebDavOnce(webDav, target, Lists(accounts: [_acct('a'), _acct('b')]), ScopeState(known: read.known, extra: read.state), 5000),
+      throwsA(
+        isA<SyncFileError>().having((e) => e.problem, 'problem', SyncFileProblem.missing).having((e) => e.uncounted, 'uncounted', isTrue),
+      ),
+    );
+  });
 }

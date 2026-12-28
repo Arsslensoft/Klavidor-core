@@ -118,6 +118,21 @@ void main() {
       expect(() => check('https://192.168.0.1'), _fails(PasskeyFailure.security));
       expect(() => check('https://[::1]'), _fails(PasskeyFailure.security));
       expect(() => check('https://example.com', '1.2.3.4'), _fails(PasskeyFailure.security));
+      // KC-L02: non-dotted-quad IPv4 forms and all-numeric final labels
+      expect(() => check('https://2130706433'), _fails(PasskeyFailure.security));
+      expect(() => check('https://127.1'), _fails(PasskeyFailure.security));
+      expect(() => check('https://0x7f000001'), _fails(PasskeyFailure.security));
+      expect(() => check('https://0x7f.0.0.1'), _fails(PasskeyFailure.security));
+      expect(() => check('https://0x7f.0x0.0x0.0x1'), _fails(PasskeyFailure.security));
+      expect(() => check('https://a.123'), _fails(PasskeyFailure.security));
+    });
+
+    test('rejects origins carrying userInfo, path, query, or fragment (KC-L02)', () {
+      expect(() => check('https://user:pass@example.com'), _fails(PasskeyFailure.security));
+      expect(() => check('https://example.com/login'), _fails(PasskeyFailure.security));
+      expect(() => check('https://example.com/'), _fails(PasskeyFailure.security));
+      expect(() => check('https://example.com?a=1'), _fails(PasskeyFailure.security));
+      expect(() => check('https://example.com#top'), _fails(PasskeyFailure.security));
     });
 
     test('is a plain domain', () {

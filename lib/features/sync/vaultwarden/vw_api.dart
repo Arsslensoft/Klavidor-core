@@ -397,12 +397,12 @@ class VwApi {
         throw const VwError(VwProblem.network);
       }
       if (res.statusCode != 200) {
-        await res.stream.drain<void>().catchError((Object _) {});
+        unawaited(res.stream.listen(null, onError: (Object _) {}).cancel());
         throw VwError(res.statusCode == 401 ? VwProblem.signedOut : VwProblem.server, status: res.statusCode);
       }
       final declared = res.contentLength;
       if (declared != null && declared > maxBytes) {
-        await res.stream.drain<void>().catchError((Object _) {});
+        unawaited(res.stream.listen(null, onError: (Object _) {}).cancel());
         throw const VwError(VwProblem.server, message: 'The attachment is larger than it should be');
       }
       final out = BytesBuilder(copy: false);

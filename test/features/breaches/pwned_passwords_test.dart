@@ -56,6 +56,7 @@ void main() {
 
     expect(service.requests.single.headers['Add-Padding'], 'true');
     expect(service.requests.single.headers['User-Agent'], 'Klavidor/1.1.0');
+    expect(service.requests.single.followRedirects, isFalse);
   });
 
   test('hashes the password as typed, in UTF-8', () async {

@@ -285,6 +285,13 @@ List<String> _withFileIds(List<String> known, List<String> takenIds, List<String
 Future<PersonalRun> readWebDavOnce(WebDav webDav, SyncTarget target, Lists local, ScopeState state, int now) async {
   final remote = await webDav.readFile(target.dav, target.file);
   final remoteDoc = remote == null ? null : await decryptSyncFile(remote.text, unb64(target.key));
+  final seen = seenSeq(state.extra);
+  if (seen != null && remoteDoc != null && remoteDoc.seq == null) {
+    throw const SyncFileError(SyncFileProblem.missing, uncounted: true);
+  }
+  if (remoteDoc?.seq != null && seen != null && remoteDoc!.seq! < seen) {
+    throw const SyncFileError(SyncFileProblem.older);
+  }
   final merged = mergeScope(
     await combineKeyCopies(local, remoteDoc, now: now),
     state.known,
@@ -292,7 +299,7 @@ Future<PersonalRun> readWebDavOnce(WebDav webDav, SyncTarget target, Lists local
     now: now,
     deletedAt: state.deletedAt,
   );
-  return (doc: merged.doc, known: merged.known, state: state.extra, missing: const <NoteAttachment>[]);
+  return (doc: merged.doc, known: merged.known, state: withSeenSeq(state.extra, remoteDoc?.seq ?? seen), missing: const <NoteAttachment>[]);
 }
 
 /// [lists] as a document that deletes nothing: what a run that learned nothing from the server returns, so applying it changes nothing.

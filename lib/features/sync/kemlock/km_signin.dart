@@ -1494,8 +1494,12 @@ class KmSignIn {
     }
   }
 
-  /// Whether the server's profile says the account has no password; false when it can't be asked.
+  /// Whether the server's profile says the account has no password; false when local pins or held keys
+  /// prove the account has a password, or when the server can't be asked.
   Future<bool> _hasNoPassword(KmSession session) async {
+    if (minSecretKeyVersion > 0 || minAuthProtocolVersion > 1 || secretKey != null || _heldKeyFor(session.userId) != null) {
+      return false;
+    }
     try {
       final profile = await api.call('GET', server, '/account/profile', token: session.tokens.access);
       return profile?['hasPassword'] == false;

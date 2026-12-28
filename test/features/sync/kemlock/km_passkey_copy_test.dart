@@ -124,8 +124,11 @@ FakeKemlockAccountServer _server(Map<String, Object?> copy) {
 Future<KmSignedIn> _signIn(
   FakeKemlockAccountServer server, {
   KmMarks? marks,
+  KmSecretKey? secretKey,
   KmSecretKeyV2? held,
   String? heldFor,
+  int minSecretKeyVersion = 0,
+  int minAuthProtocolVersion = 1,
   KmPasskeyPrompts? prompts,
 }) async {
   final signIn = KmSignIn(
@@ -134,8 +137,11 @@ Future<KmSignedIn> _signIn(
     device: const KmDeviceInfo(name: 'Klavidor on Pixel 9', kind: 'kemlock-android'),
     opaque: FakeKmOpaque(),
     deviceKey: const {'protection': 'software'},
+    secretKey: secretKey,
     secretKeyV2: held,
     secretKeyAccountId: heldFor,
+    minSecretKeyVersion: minSecretKeyVersion,
+    minAuthProtocolVersion: minAuthProtocolVersion,
     marks: marks,
     argon2: cheapArgon2,
   );
@@ -347,6 +353,28 @@ void main() {
       expect(prompts.offered, isFalse);
       expect(step.account, isNull);
       expect(step.passkeyNotice, KmPasskeyNotice.fingerprintNotChecked);
+    });
+
+    test('KC-N05: ignores untrusted server hasPassword: false when local pins or held keys prove a password', () async {
+      final cases = <String, Future<KmSignedIn> Function(FakeKemlockAccountServer, _Prompts)>{
+        'minSecretKeyVersion > 0': (s, p) => _signIn(s, marks: MemoryKmMarks(), minSecretKeyVersion: 2, prompts: p),
+        'minAuthProtocolVersion > 1': (s, p) => _signIn(s, marks: MemoryKmMarks(), minAuthProtocolVersion: 2, prompts: p),
+        'secretKey != null': (s, p) => _signIn(s, marks: MemoryKmMarks(), secretKey: KmSecretKey.generate(), prompts: p),
+        'held secretKeyV2 for account': (s, p) =>
+            _signIn(s, marks: MemoryKmMarks(), held: KmSecretKeyV2.generate(), heldFor: _userId, prompts: p),
+      };
+
+      for (final MapEntry(:key, :value) in cases.entries) {
+        // Compromised server lies with hasPassword: false
+        final server = _server(await _oldCopy())..profile = {'hasPassword': false};
+        final prompts = _Prompts(nothing: true);
+
+        final step = await value(server, prompts);
+
+        expect(prompts.offered, isFalse, reason: key);
+        expect(step.account, isNull, reason: key);
+        expect(step.passkeyNotice, KmPasskeyNotice.fingerprintNotChecked, reason: key);
+      }
     });
 
     test('a refusal the person takes back is followed by the comparison', () async {

@@ -76,20 +76,35 @@ String _userVerification(Object? value) => switch (value) {
 
 final _ipv4 = RegExp(r'^\d{1,3}(\.\d{1,3}){3}$');
 final _domain = RegExp(r'^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$');
+final _allNumeric = RegExp(r'^\d+$');
+final _hexIpv4 = RegExp(r'^0x[0-9a-f]+$');
 
 /// The host of [origin], lowercase with no trailing dot, when it is an origin a passkey may be used from: https, or
 /// http on `localhost` (and the names under it); anything else throws a `security` failure. An address, which WebAuthn
 /// has no relying party for, is refused too.
 String passkeyHost(String origin) {
   final uri = Uri.tryParse(origin);
-  if (uri == null || !uri.hasAuthority || uri.host.isEmpty) throw const PasskeyRequestError(PasskeyFailure.security, 'no origin');
+  if (uri == null ||
+      !uri.hasAuthority ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      uri.path.isNotEmpty ||
+      uri.hasQuery ||
+      uri.hasFragment) {
+    throw const PasskeyRequestError(PasskeyFailure.security, 'no origin');
+  }
   var host = uri.host.toLowerCase();
   if (host.endsWith('.')) host = host.substring(0, host.length - 1);
   final local = host == 'localhost' || host.endsWith('.localhost');
   if (uri.scheme != 'https' && !(uri.scheme == 'http' && local)) {
     throw const PasskeyRequestError(PasskeyFailure.security, 'not a secure origin');
   }
-  if (host.contains(':') || _ipv4.hasMatch(host) || !_domain.hasMatch(host)) {
+  final lastLabel = host.contains('.') ? host.substring(host.lastIndexOf('.') + 1) : host;
+  if (host.contains(':') ||
+      _ipv4.hasMatch(host) ||
+      !_domain.hasMatch(host) ||
+      _allNumeric.hasMatch(lastLabel) ||
+      _hexIpv4.hasMatch(lastLabel)) {
     throw const PasskeyRequestError(PasskeyFailure.security, 'not a domain');
   }
   return host;

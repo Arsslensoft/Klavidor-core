@@ -333,6 +333,8 @@ class KmScopeSync {
     required this.loadCache,
     required this.saveCache,
     this.saveSent,
+    this.loadSignedOnly,
+    this.saveSignedOnly,
     this.files,
     this.anchors,
     this.dedup,
@@ -361,6 +363,12 @@ class KmScopeSync {
   /// Notes what a batch is about to send in a value of its own ([KmCacheStore.writeSent]). Null: it goes into the cache.
   final Future<void> Function(Map<String, List<KmSent>> sent)? saveSent;
 
+  /// Whether this owner is persistently pinned to signed-only writes (e.g. from [keyKemlockSignedWrites]), surviving sign-out.
+  final Future<bool> Function()? loadSignedOnly;
+
+  /// Persists that this owner requires signed-only writes whenever observed (e.g. to [keyKemlockSignedWrites]).
+  final Future<void> Function()? saveSignedOnly;
+
   /// The vault's attached files, synced beside their notes' items; without them, notes sync without their files.
   final KmFiles? files;
 
@@ -368,8 +376,19 @@ class KmScopeSync {
   final KmAnchors? anchors;
 
   /// Optional item kinds to exclude from `/kem/v1/sync` responses (e.g. `['agent-receipt-batch']` on extensions).
+  /// Enforced client-side in `_pull` as well as requested from the server; excluded kinds are preserved across
+  /// full-sync `_forget`, and `KmKind.agentReceiptBatch` is kept outside account manifest comparison/signing
+  /// (`KmCachedItem.outsideManifest`) so clients with and without `excludeKinds` agree on the manifest.
   final List<String> excludeKinds;
   final DateTime Function() clock;
+
+  Future<KmCache> _loadCache() async {
+    final cache = await loadCache();
+    if (cache.extra[kmSignedOnlyKey] != true && await (loadSignedOnly?.call() ?? Future.value(false))) {
+      cache.extra[kmSignedOnlyKey] = true;
+    }
+    return cache;
+  }
 
   KmApi get _api => connection.api;
 
@@ -417,7 +436,7 @@ class KmScopeSync {
     if (!kmKnowsKind(entry.kind) || entry.json['id'] is! String || kmEntryId(entry).isEmpty) {
       throw ArgumentError.value(entry.kind, 'entry', 'not an entry of a kind this version knows, or with no id');
     }
-    final stored = await loadCache();
+    final stored = await _loadCache();
     final work = stored.copy();
     await _readAndCheck(work, stored, min(now, lastSyncAt ?? now), now);
 
@@ -682,7 +701,7 @@ class KmScopeSync {
     final dedup = this.dedup;
     _matching = dedup == null ? null : await KmMatching.open(connection, server, dedup, crypto.owner.toWire());
     try {
-      final stored = await loadCache();
+      final stored = await _loadCache();
       final work = stored.copy();
       final seenAt = min(now, lastSyncAt ?? now);
       await _readAndCheck(work, stored, seenAt, now);
@@ -706,7 +725,7 @@ class KmScopeSync {
     final dedup = this.dedup;
     _matching = dedup == null ? null : await KmMatching.open(connection, server, dedup, crypto.owner.toWire());
     try {
-      final stored = await loadCache();
+      final stored = await _loadCache();
       final work = stored.copy()..cursor = null;
       final seenAt = min(now, lastSyncAt ?? now);
       final pulled = <String, KmWireItem>{};
@@ -751,6 +770,7 @@ class KmScopeSync {
       if (left.isNotEmpty) throw KmUnsignedLeft(left..sort((a, b) => a.id.compareTo(b.id)));
       await kmRequireSignedWrites(connection, server, crypto.owner.toWire());
       work.extra[kmSignedOnlyKey] = true;
+      await saveSignedOnly?.call();
       await saveCache(work);
     } finally {
       _matching?.dispose();
@@ -762,7 +782,7 @@ class KmScopeSync {
   /// the manifest. It reads the whole vault first and writes nothing unless the server still serves that revision live
   /// and it still doesn't open ([KmUnreadableError]). Throws what [pushEntry] throws otherwise.
   Future<void> deleteUnreadable(String id, {required int revision, required int now, String? hash, int? lastSyncAt}) async {
-    final stored = await loadCache();
+    final stored = await _loadCache();
     final work = stored.copy()..cursor = null;
     final served = <String, KmWireItem>{};
     await _readAndCheck(work, stored, min(now, lastSyncAt ?? now), now, into: served);
@@ -806,7 +826,7 @@ class KmScopeSync {
   }
 
   Future<KmSyncResult> _runWith(Lists local, ScopeState state, {required int now, RemovalChoice? choice}) async {
-    final stored = await loadCache();
+    final stored = await _loadCache();
     final work = stored.copy();
     // A deletion first seen now happened after the last sync that didn't see it
     final seenAt = min(now, state.lastSyncAt ?? now);
@@ -1046,6 +1066,9 @@ class KmScopeSync {
   /// writes nothing. [into] gets each item of the vault as served; [stored] is the cache as last stored. What a run would
   /// hold back is held in [work] ([KmCachedItem.heldSince]). Throws what a run throws here.
   Future<KmReading> read(KmCache work, KmCache stored, {required int now, required Map<String, KmWireItem> into}) async {
+    if (work.extra[kmSignedOnlyKey] != true && await (loadSignedOnly?.call() ?? Future.value(false))) {
+      work.extra[kmSignedOnlyKey] = true;
+    }
     final (:siblings, healed: _) = await _readAndCheck(work, stored, now, now, into: into);
     return (siblings: siblings, listed: _judged.listed, served: _judged.served);
   }
@@ -1122,7 +1145,9 @@ class KmScopeSync {
         return siblings;
       }
       guard.check(page, since: since);
+      final excluded = excludeKinds.isEmpty ? const <String>{} : excludeKinds.toSet();
       for (final item in page.items) {
+        if (excluded.contains(item.kind)) continue;
         if (item.owner == crypto.owner.toWire()) pulled[item.id] = item;
         await _apply(work, item, seenAt, now, reopen);
       }
@@ -1140,11 +1165,13 @@ class KmScopeSync {
   /// After a read of the whole vault: a live item the answer lacks. On a device away as long as the server keeps a
   /// deletion, it was deleted and the deletion dropped: it becomes a deletion here, dated as one first seen now. On any
   /// other it was never deleted (a server restored from a backup): its cached copy goes, so what this device holds is
-  /// sent again. Either way a manifest that still lists it reports it missing.
+  /// sent again. Either way a manifest that still lists it reports it missing. Items whose kind is in [excludeKinds]
+  /// were intentionally omitted from the response and are preserved as cached.
   void _forget(KmCache work, Map<String, KmWireItem> pulled, int seenAt, int now) {
+    final excluded = excludeKinds.isEmpty ? const <String>{} : excludeKinds.toSet();
     for (final id in [...work.items.keys]) {
       final item = work.items[id]!;
-      if (item.deleted || item.foreign || pulled.containsKey(id)) continue;
+      if (item.deleted || item.foreign || excluded.contains(item.kind) || pulled.containsKey(id)) continue;
       if (item.entryId == null || item.heldSince != null || now - seenAt < tombstoneTtlMs) {
         work.items.remove(id);
         continue;
@@ -1303,9 +1330,10 @@ class KmScopeSync {
   ) async {
     final write = <String>{};
     final resolve = <String, List<KmMergedVersion>>{};
+    final excluded = excludeKinds.isEmpty ? const <String>{} : excludeKinds.toSet();
     for (final set in sets) {
       final head = work.items[set.itemId];
-      if (head == null || !head.applied) {
+      if (head == null || !head.applied || excluded.contains(head.kind)) {
         continue;
       }
       final unsigned = await _unsignedVersions(work, set.versions, now);
@@ -1344,7 +1372,9 @@ class KmScopeSync {
         for (final (index, version) in live.indexed)
           if (verdicts[index] != KmWriteVerdict.signed) version,
       ]);
-    if (unsigned.isEmpty || !await kmSignedOnly(work, connection, server, crypto.owner.toWire(), now)) return const {};
+    if (unsigned.isEmpty || !await kmSignedOnly(work, connection, server, crypto.owner.toWire(), now, onSignedOnly: saveSignedOnly)) {
+      return const {};
+    }
     return unsigned;
   }
 
@@ -1504,7 +1534,9 @@ class KmScopeSync {
     for (final MapEntry(:key, :value) in (await _checkWrites(check)).entries) {
       if (value != KmWriteVerdict.signed) found[key] = value;
     }
-    if (found.isEmpty || !await kmSignedOnly(work, connection, server, crypto.owner.toWire(), now)) return const {};
+    if (found.isEmpty || !await kmSignedOnly(work, connection, server, crypto.owner.toWire(), now, onSignedOnly: saveSignedOnly)) {
+      return const {};
+    }
     return found;
   }
 

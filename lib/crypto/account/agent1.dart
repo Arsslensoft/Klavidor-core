@@ -250,11 +250,7 @@ final class HybridEnvelope {
 /// and evicted. Call [lock] when locking the app or ending a biometric window
 /// to zeroize every cached key immediately.
 final class Agent1ExpandedKeyCache {
-  Agent1ExpandedKeyCache({
-    this.maxEntries = defaultMaxEntries,
-    this.idleTtl,
-    this.clock = DateTime.now,
-  }) {
+  Agent1ExpandedKeyCache({this.maxEntries = defaultMaxEntries, this.idleTtl, this.clock = DateTime.now}) {
     if (maxEntries < 1) throw ArgumentError.value(maxEntries, 'maxEntries', 'must be >= 1');
     if (idleTtl != null && idleTtl!.isNegative) {
       throw ArgumentError.value(idleTtl, 'idleTtl', 'must not be negative');
@@ -268,6 +264,7 @@ final class Agent1ExpandedKeyCache {
   final Duration? idleTtl;
   final DateTime Function() clock;
   final _entries = <({String kind, String id}), _CachedKeyEntry>{};
+  int _lockGeneration = 0;
 
   /// Number of currently cached (non-expired) expanded keys.
   int get length {
@@ -309,13 +306,14 @@ final class Agent1ExpandedKeyCache {
   }
 
   /// Expands and caches a 64-byte signing private key under [keyId], returning its public key.
-  Future<Uint8List> unlockSigningKey({
-    required String keyId,
-    required SigSuite suite,
-    required Uint8List privateKey,
-  }) async {
+  Future<Uint8List> unlockSigningKey({required String keyId, required SigSuite suite, required Uint8List privateKey}) async {
     purgeExpired();
+    final gen = _lockGeneration;
     final expanded = await ExpandedSigPrivateKey.expand(privateKey, suite: suite);
+    if (_lockGeneration != gen) {
+      expanded.dispose();
+      throw StateError('signing key "$keyId" unlock aborted because cache was locked');
+    }
     final k = (kind: 'sig', id: keyId);
     _entries.remove(k)?.dispose();
     _evictIfFull();
@@ -324,12 +322,14 @@ final class Agent1ExpandedKeyCache {
   }
 
   /// Expands and caches a 96-byte `kx1` private key under [keyId], returning its public key.
-  Future<Uint8List> unlockKxKey({
-    required String keyId,
-    required Uint8List privateKey,
-  }) async {
+  Future<Uint8List> unlockKxKey({required String keyId, required Uint8List privateKey}) async {
     purgeExpired();
+    final gen = _lockGeneration;
     final expanded = await ExpandedKx1PrivateKey.expand(privateKey);
+    if (_lockGeneration != gen) {
+      expanded.dispose();
+      throw StateError('kx1 key "$keyId" unlock aborted because cache was locked');
+    }
     final k = (kind: 'kx', id: keyId);
     _entries.remove(k)?.dispose();
     _evictIfFull();
@@ -369,6 +369,7 @@ final class Agent1ExpandedKeyCache {
 
   /// Zeroizes and clears every cached expanded key.
   void lock() {
+    _lockGeneration++;
     for (final entry in _entries.values) {
       entry.dispose();
     }
@@ -427,8 +428,7 @@ Future<Uint8List> encodeSignedEnvelopeExpanded({
   return _frameSignedEnvelope(signingKey.suite, sig, body);
 }
 
-Uint8List _frameSignedEnvelope(SigSuite suite, Uint8List sig, List<int> body) =>
-    concatBytes([u8(suite.toWireByte()), lp(sig), lp(body)]);
+Uint8List _frameSignedEnvelope(SigSuite suite, Uint8List sig, List<int> body) => concatBytes([u8(suite.toWireByte()), lp(sig), lp(body)]);
 
 /// Verifies [envelope] under [publicKey] and [context], enforcing exact suite
 /// equality and returning `(suite, body)`.
@@ -551,13 +551,8 @@ int _compareBytes(List<int> a, List<int> b) {
   return a.length - b.length;
 }
 
-Uint8List _hybridKeyAad(
-  List<int> accountId,
-  List<int> runnerId,
-  List<int> requestId,
-  List<int> approverId,
-  List<int> bodyHash,
-) => concatBytes([accountId, runnerId, requestId, approverId, bodyHash]);
+Uint8List _hybridKeyAad(List<int> accountId, List<int> runnerId, List<int> requestId, List<int> approverId, List<int> bodyHash) =>
+    concatBytes([accountId, runnerId, requestId, approverId, bodyHash]);
 
 Uint8List _bodyAad(String prefix, List<int> accountId, List<int> runnerId, List<int> requestId) =>
     concatBytes([label(prefix), accountId, runnerId, requestId]);

@@ -58,8 +58,15 @@ class FakeFileStore implements KmFileStore {
 /// One phone of the account: its entries, what its last run kept, its sealed cache (kept as JSON, as the
 /// vault keeps it), and a Klavidor Server sync over the shared fake server.
 class KmPhone {
-  KmPhone(this.server, {required this.clock, FakeKmCrypto? crypto, this.lists = const Lists(), this.fileStore, this.anchors})
-    : crypto = crypto ?? kmDefaultCrypto() {
+  KmPhone(
+    this.server, {
+    required this.clock,
+    FakeKmCrypto? crypto,
+    this.lists = const Lists(),
+    this.fileStore,
+    this.anchors,
+    this.excludeKinds = const [],
+  }) : crypto = crypto ?? kmDefaultCrypto() {
     final token = server.issueTokens('jkt')['accessToken']! as String;
     final session = KmSession(
       userId: server.userId,
@@ -74,6 +81,7 @@ class KmPhone {
       crypto: this.crypto,
       files: fileStore == null ? null : KmFiles(store: fileStore!, connection: connection, server: FakeKemlockServer.url),
       anchors: anchors,
+      excludeKinds: excludeKinds,
       loadCache: () async => KmCache.fromJson(stored == null ? null : jsonDecode(jsonEncode(stored))),
       saveCache: (cache) async {
         // Not the note of what a batch is about to send, which on a first run holds no item
@@ -93,6 +101,9 @@ class KmPhone {
 
   /// The anchors of this phone's vault, carried to the server and back, when the run carries them.
   final KmAnchors? anchors;
+
+  /// Optional item kinds excluded from `/kem/v1/sync`.
+  final List<String> excludeKinds;
   late final KmApi api;
   late final KmConnection connection;
   late final KmScopeSync scope;

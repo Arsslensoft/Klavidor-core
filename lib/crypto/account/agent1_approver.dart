@@ -552,18 +552,26 @@ final class AgentVaultEnvelope {
   }
 
   /// Verifies an `"agent-vault-state"` signed envelope against an active enrolled
-  /// phone in [approvers].
+  /// phone in [approvers], binding it to the outer `kem1` item metadata
+  /// ([expectedItemId], [expectedKind], and [expectedRevision]).
   static Future<AgentVaultEnvelope> verify({
     required ApproverSetBody approvers,
     required List<int> signed,
+    required List<int> expectedItemId,
+    required String expectedKind,
+    required int expectedRevision,
   }) async {
+    requireLength(expectedItemId, 16, 'expectedItemId');
     final (suite: outerSuite, :signature, body: bodyBytes) = decodeSignedEnvelope(signed);
     final env = AgentVaultEnvelope.decode(bodyBytes);
     if (outerSuite != env.sigSuite ||
         env.approverEpoch < 1 ||
         env.itemRevision < 1 ||
-        !constantTimeEquals(env.accountId, approvers.accountId)) {
-      throw const CorruptedException('vault envelope suite, epoch, revision, or account mismatch');
+        !constantTimeEquals(env.accountId, approvers.accountId) ||
+        !constantTimeEquals(env.itemId, expectedItemId) ||
+        env.kind != expectedKind ||
+        env.itemRevision != expectedRevision) {
+      throw const CorruptedException('vault envelope suite, epoch, revision, account, itemId, or kind mismatch');
     }
     final signer = approvers.findActive(env.approverId);
     if (signer == null) {
@@ -711,9 +719,7 @@ final class AgentStateManifest {
       if (a is! String) throw const MalformedException('revokedApproverIds must be strings');
       revokedApprovers.add(a);
     }
-    final items = <String, AgentStateItemDigest>{
-      for (final e in rawItems.entries) e.key: AgentStateItemDigest.fromJson(e.value),
-    };
+    final items = <String, AgentStateItemDigest>{for (final e in rawItems.entries) e.key: AgentStateItemDigest.fromJson(e.value)};
     final counters = <String, int>{};
     if (m['historyCounters'] case final rawCounters?) {
       if (rawCounters is! Map<String, Object?>) throw const MalformedException('historyCounters must be an object');
@@ -814,8 +820,7 @@ final class AgentStateManifest {
       if (nextItem == null || nextItem.minRevision < entry.value.minRevision) {
         throw CorruptedException('item ${entry.key} rolled back below minRevision ${entry.value.minRevision}');
       }
-      if (nextItem.minRevision == entry.value.minRevision &&
-          !constantTimeEquals(nextItem.innerJsonSha256, entry.value.innerJsonSha256)) {
+      if (nextItem.minRevision == entry.value.minRevision && !constantTimeEquals(nextItem.innerJsonSha256, entry.value.innerJsonSha256)) {
         throw CorruptedException('item ${entry.key} digest tampered at revision ${entry.value.minRevision}');
       }
     }
@@ -886,9 +891,7 @@ final class CapabilityManifestBody {
 
   Uint8List encode() {
     if (approverEpoch < 1 || manifestSeq < 1 || manifestJson.length > 120000) {
-      throw MalformedException(
-        'invalid CapabilityManifestBody epoch $approverEpoch, seq $manifestSeq, or length ${manifestJson.length}',
-      );
+      throw MalformedException('invalid CapabilityManifestBody epoch $approverEpoch, seq $manifestSeq, or length ${manifestJson.length}');
     }
     final out = BytesBuilder(copy: false)
       ..addByte(agent1ProtocolVersion)

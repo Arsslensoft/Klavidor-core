@@ -11,6 +11,7 @@ import 'package:kemlock_core/crypto/account/encoding.dart';
 import 'package:kemlock_core/crypto/account/kx1.dart';
 import 'package:kemlock_core/crypto/account/sig1.dart';
 import 'package:kemlock_core/crypto/account/sig2.dart';
+import 'package:kemlock_core/crypto/agent1_worker_stub.dart' as worker_stub;
 import 'package:kemlock_core/crypto/ml_dsa.dart';
 import 'package:kemlock_core/crypto/ml_kem.dart';
 import 'package:test/test.dart';
@@ -33,15 +34,7 @@ List<Map<String, Object?>> _cases(String name, String expectedFormat) =>
 
 Uint8List _filled(int len, int byte) => Uint8List(len)..fillRange(0, len, byte);
 
-Future<
-  ({
-    ApproverEntry entry,
-    Uint8List approverSk,
-    Uint8List leaseSk,
-    Uint8List kxSk,
-  })
->
-_makePhone(int idByte, String labelText) async {
+Future<({ApproverEntry entry, Uint8List approverSk, Uint8List leaseSk, Uint8List kxSk})> _makePhone(int idByte, String labelText) async {
   final approverSk = _filled(64, idByte);
   final leaseSk = _filled(64, (idByte + 100) & 0xff);
   final kxSk = _filled(96, (idByte + 50) & 0xff);
@@ -313,10 +306,7 @@ void main() {
         fromHex(c['profile_run']! as String),
       );
 
-      expect(
-        wysiwysTotpDigest(parentRequestId: requestId, signInHost: 'GitHub.com'),
-        fromHex(c['totp_code']! as String),
-      );
+      expect(wysiwysTotpDigest(parentRequestId: requestId, signInHost: 'GitHub.com'), fromHex(c['totp_code']! as String));
 
       expect(
         wysiwysPasskeyDigest(originExact: 'https://github.com', rpId: 'github.com', challenge: utf8.encode('chal-123')),
@@ -365,7 +355,14 @@ void main() {
       final manifestBody = fromHex(c['manifest_body']! as String);
       final manifestBox = fromHex(c['manifest_box']! as String);
 
-      final verifiedEnv = await AgentVaultEnvelope.verify(approvers: set1, signed: envSigned);
+      final expectedEnv = AgentVaultEnvelope.decode(envBody);
+      final verifiedEnv = await AgentVaultEnvelope.verify(
+        approvers: set1,
+        signed: envSigned,
+        expectedItemId: expectedEnv.itemId,
+        expectedKind: expectedEnv.kind,
+        expectedRevision: expectedEnv.itemRevision,
+      );
       expect(verifiedEnv.encode(), envBody);
       expect(verifiedEnv.kind, 'agent-grant');
       expect(verifiedEnv.itemRevision, 3);
@@ -533,10 +530,7 @@ void main() {
       expect(r1.receiptHash(), receipt1Hash);
       expect(r2.receiptHash(), receipt2Hash);
 
-      final verifiedBatch = await verifyReceiptBatch(
-        approverSigPk: set1.active.single.approverSigPk,
-        signedBatch: batchSigned,
-      );
+      final verifiedBatch = await verifyReceiptBatch(approverSigPk: set1.active.single.approverSigPk, signedBatch: batchSigned);
       expect(verifiedBatch, [r1, r2]);
     });
   });
@@ -647,23 +641,11 @@ void main() {
         approverSetSigned: signed3,
       );
       expect(
-        await openApproverSetBox(
-          runnerKxSk: runnerKxSk,
-          accountId: accountId,
-          runnerId: runnerId,
-          approverEpoch: 3,
-          boxBytes: box3,
-        ),
+        await openApproverSetBox(runnerKxSk: runnerKxSk, accountId: accountId, runnerId: runnerId, approverEpoch: 3, boxBytes: box3),
         signed3,
       );
       await expectLater(
-        openApproverSetBox(
-          runnerKxSk: runnerKxSk,
-          accountId: accountId,
-          runnerId: runnerId,
-          approverEpoch: 4,
-          boxBytes: box3,
-        ),
+        openApproverSetBox(runnerKxSk: runnerKxSk, accountId: accountId, runnerId: runnerId, approverEpoch: 4, boxBytes: box3),
         throwsA(isA<CorruptedException>()),
       );
 
@@ -730,16 +712,75 @@ void main() {
         innerJson: utf8.encode('{"handle":"github-release"}'),
       );
       final signed = await env.sign(p1.approverSk);
-      expect(await AgentVaultEnvelope.verify(approvers: set1, signed: signed), env);
+      expect(
+        await AgentVaultEnvelope.verify(
+          approvers: set1,
+          signed: signed,
+          expectedItemId: itemId,
+          expectedKind: 'agent-grant',
+          expectedRevision: 2,
+        ),
+        env,
+      );
+
+      // KC-N03: transplanting a valid signed envelope into another itemId, kind, or revision MUST fail.
+      await expectLater(
+        AgentVaultEnvelope.verify(
+          approvers: set1,
+          signed: signed,
+          expectedItemId: _filled(16, 0x0A),
+          expectedKind: 'agent-grant',
+          expectedRevision: 2,
+        ),
+        throwsA(isA<CorruptedException>()),
+      );
+      await expectLater(
+        AgentVaultEnvelope.verify(
+          approvers: set1,
+          signed: signed,
+          expectedItemId: itemId,
+          expectedKind: 'agent-profile',
+          expectedRevision: 2,
+        ),
+        throwsA(isA<CorruptedException>()),
+      );
+      await expectLater(
+        AgentVaultEnvelope.verify(
+          approvers: set1,
+          signed: signed,
+          expectedItemId: itemId,
+          expectedKind: 'agent-grant',
+          expectedRevision: 3,
+        ),
+        throwsA(isA<CorruptedException>()),
+      );
 
       // JSON {envelopeB64u, sigB64u} wrapper round-trips cleanly.
       final kem1Json = AgentVaultEnvelope.toKem1Json(signed);
-      expect(await AgentVaultEnvelope.verify(approvers: set1, signed: AgentVaultEnvelope.fromKem1Json(kem1Json)), env);
+      expect(
+        await AgentVaultEnvelope.verify(
+          approvers: set1,
+          signed: AgentVaultEnvelope.fromKem1Json(kem1Json),
+          expectedItemId: itemId,
+          expectedKind: 'agent-grant',
+          expectedRevision: 2,
+        ),
+        env,
+      );
 
       // Forged by rogue/extension account signing key MUST fail.
       final rogueSk = _filled(64, 0x99);
       final forged = await env.sign(rogueSk);
-      await expectLater(AgentVaultEnvelope.verify(approvers: set1, signed: forged), throwsA(isA<CorruptedException>()));
+      await expectLater(
+        AgentVaultEnvelope.verify(
+          approvers: set1,
+          signed: forged,
+          expectedItemId: itemId,
+          expectedKind: 'agent-grant',
+          expectedRevision: 2,
+        ),
+        throwsA(isA<CorruptedException>()),
+      );
 
       // AgentStateManifest anti-rollback & tombstone checks.
       final revokedRunner = uuidText(_filled(16, 0xB1));
@@ -751,16 +792,25 @@ void main() {
         items: {uuidText(itemId): AgentStateItemDigest(minRevision: 2, innerJsonSha256: AgentStateManifest.digestInnerJson(env.innerJson))},
         historyCounters: const {'first-time:github-release': 3},
       );
+      final mItemId = _filled(16, 0xAA);
       final mEnv = manifest1.toEnvelope(
         sigSuite: SigSuite.sig2,
         accountId: accountId,
-        itemId: _filled(16, 0xAA),
+        itemId: mItemId,
         itemRevision: 1,
         approverId: p1.entry.approverId,
         approverEpoch: 1,
       );
       final mSigned = await mEnv.sign(p1.approverSk);
-      final mVerified = AgentStateManifest.fromVerifiedEnvelope(await AgentVaultEnvelope.verify(approvers: set1, signed: mSigned));
+      final mVerified = AgentStateManifest.fromVerifiedEnvelope(
+        await AgentVaultEnvelope.verify(
+          approvers: set1,
+          signed: mSigned,
+          expectedItemId: mItemId,
+          expectedKind: 'agent-state-manifest',
+          expectedRevision: 1,
+        ),
+      );
       mVerified.verifyItem(env);
 
       // Rolled-back stateSeq fails.
@@ -1240,10 +1290,7 @@ void main() {
         reasonCode: 0,
         issuedAt: 1800000100,
       );
-      await expectLater(
-        badUnpause.seal(signingKey: p1.leaseSk, runnerKxPk: rKxPk),
-        throwsA(isA<MalformedException>()),
-      );
+      await expectLater(badUnpause.seal(signingKey: p1.leaseSk, runnerKxPk: rKxPk), throwsA(isA<MalformedException>()));
 
       // AgentUnpause with biometric approver_sig succeeds, and timestamp rollback fails!
       final goodUnpause = RunnerControlBody(
@@ -1378,10 +1425,7 @@ void main() {
         selfReportedRunId: 'r2',
         actionDigest: Uint8List(32),
       );
-      expect(
-        () => signReceiptBatch(approverSigKey: _filled(64, 1), receipts: [r1, r2Broken]),
-        throwsA(isA<MalformedException>()),
-      );
+      expect(() => signReceiptBatch(approverSigKey: _filled(64, 1), receipts: [r1, r2Broken]), throwsA(isA<MalformedException>()));
     });
   });
 
@@ -1534,7 +1578,16 @@ void main() {
         innerJson: utf8.encode('{"handle":"worker-test"}'),
       );
       final vSigned = await worker.signVaultEnvelope(approverSigKeyId: 'approver', envelope: vEnv);
-      expect(await AgentVaultEnvelope.verify(approvers: set1, signed: vSigned), vEnv);
+      expect(
+        await AgentVaultEnvelope.verify(
+          approvers: set1,
+          signed: vSigned,
+          expectedItemId: vEnv.itemId,
+          expectedKind: vEnv.kind,
+          expectedRevision: vEnv.itemRevision,
+        ),
+        vEnv,
+      );
 
       final manifest = CapabilityManifestBody(
         sigSuite: SigSuite.sig2,
@@ -1546,11 +1599,7 @@ void main() {
         issuedAt: 1800000070,
         manifestJson: utf8.encode('{"agents":[]}'),
       );
-      final mBox = await worker.sealCapabilityManifest(
-        approverSigKeyId: 'approver',
-        manifest: manifest,
-        runnerKxPk: runnerKxPk,
-      );
+      final mBox = await worker.sealCapabilityManifest(approverSigKeyId: 'approver', manifest: manifest, runnerKxPk: runnerKxPk);
       expect(
         await CapabilityManifestBody.openBox(
           runnerKxSk: runnerKxSk,
@@ -1633,11 +1682,7 @@ void main() {
 
     test('Agent1ExpandedKeyCache enforces LRU maxEntries and idleTtl eviction', () async {
       var now = DateTime.utc(2026, 12, 27, 12, 0, 0);
-      final cache = Agent1ExpandedKeyCache(
-        maxEntries: 2,
-        idleTtl: const Duration(seconds: 30),
-        clock: () => now,
-      );
+      final cache = Agent1ExpandedKeyCache(maxEntries: 2, idleTtl: const Duration(seconds: 30), clock: () => now);
       addTearDown(cache.lock);
 
       await cache.unlockSigningKey(keyId: 'k1', suite: SigSuite.sig1, privateKey: _filled(64, 0x01));
@@ -1712,10 +1757,7 @@ void main() {
       expect(MlKem1024.decapsulateExpanded(enc1024.cipherText, expKem1024Seed), ssDirect);
       expect(MlKem1024.decapsulateExpanded(enc1024.cipherText, expKem1024Sk), ssDirect);
       final tamperedCt = copyBytes(enc1024.cipherText)..[10] ^= 0x01;
-      expect(
-        MlKem1024.decapsulateExpanded(tamperedCt, expKem1024Seed),
-        MlKem1024.decapsulate(tamperedCt, kemKp1024.secretKey),
-      );
+      expect(MlKem1024.decapsulateExpanded(tamperedCt, expKem1024Seed), MlKem1024.decapsulate(tamperedCt, kemKp1024.secretKey));
       expect(() => MlKem768.decapsulateExpanded(enc1024.cipherText, expKem1024Seed), throwsArgumentError);
       expKem1024Seed.dispose();
       expKem1024Sk.dispose();
@@ -1725,10 +1767,7 @@ void main() {
       final kemKp768 = MlKem768.keygen(kemSeed768);
       final expKem768 = MlKem768.expandSeed(kemSeed768);
       final enc768 = MlKem768.encapsulate(kemKp768.publicKey, _filled(32, 0x44));
-      expect(
-        MlKem768.decapsulateExpanded(enc768.cipherText, expKem768),
-        MlKem768.decapsulate(enc768.cipherText, kemKp768.secretKey),
-      );
+      expect(MlKem768.decapsulateExpanded(enc768.cipherText, expKem768), MlKem768.decapsulate(enc768.cipherText, kemKp768.secretKey));
       expKem768.dispose();
 
       // ExpandedKx1PrivateKey parity.
@@ -2077,6 +2116,37 @@ void main() {
         ),
         throwsA(isA<CorruptedException>()),
       );
+    });
+
+    test('KC-N04: lock() / dispose() during async unlockSigningKey / unlockKxKey disposes and does not retain key', () async {
+      final sig = await Sig2.generate();
+      final kx = await Kx1.generate();
+
+      // 1. Agent1ExpandedKeyCache.lock() racing with unlockSigningKey
+      final cache = Agent1ExpandedKeyCache();
+      final pendingSig = cache.unlockSigningKey(keyId: 'k-sig', suite: SigSuite.sig2, privateKey: sig.privateKey);
+      cache.lock();
+      await expectLater(pendingSig, throwsStateError);
+      expect(cache.hasSigningKey('k-sig'), isFalse);
+      expect(cache.length, 0);
+
+      // 2. Agent1ExpandedKeyCache.lock() racing with unlockKxKey
+      final pendingKx = cache.unlockKxKey(keyId: 'k-kx', privateKey: kx.privateKey);
+      cache.lock();
+      await expectLater(pendingKx, throwsStateError);
+      expect(cache.hasKxKey('k-kx'), isFalse);
+      expect(cache.length, 0);
+
+      // 3. Inline stub worker dispose() racing with unlockSigningKey / unlockKxKey
+      final stub1 = worker_stub.Agent1CryptoWorker();
+      final pendingStubSig = stub1.unlockSigningKey(keyId: 's-sig', privateKey: sig.privateKey);
+      await stub1.dispose();
+      await expectLater(pendingStubSig, throwsStateError);
+
+      final stub2 = worker_stub.Agent1CryptoWorker();
+      final pendingStubKx = stub2.unlockKxKey(keyId: 's-kx', privateKey: kx.privateKey);
+      await stub2.dispose();
+      await expectLater(pendingStubKx, throwsStateError);
     });
   });
 }

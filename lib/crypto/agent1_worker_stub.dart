@@ -16,10 +16,8 @@ import 'account/sig2.dart';
 /// Persistent worker executing `agent1` PQ crypto with an in-memory expanded key
 /// cache. On platforms without isolates (dart2wasm) this runs inline.
 final class Agent1CryptoWorker {
-  Agent1CryptoWorker({
-    int maxEntries = Agent1ExpandedKeyCache.defaultMaxEntries,
-    Duration? idleTtl,
-  }) : _cache = Agent1ExpandedKeyCache(maxEntries: maxEntries, idleTtl: idleTtl);
+  Agent1CryptoWorker({int maxEntries = Agent1ExpandedKeyCache.defaultMaxEntries, Duration? idleTtl})
+    : _cache = Agent1ExpandedKeyCache(maxEntries: maxEntries, idleTtl: idleTtl);
 
   final Agent1ExpandedKeyCache _cache;
   bool _disposed = false;
@@ -34,19 +32,19 @@ final class Agent1CryptoWorker {
   }
 
   /// Expands and caches a 64-byte signing private key under [keyId], returning its public key.
-  Future<Uint8List> unlockSigningKey({
-    required String keyId,
-    SigSuite suite = SigSuite.sig2,
-    required Uint8List privateKey,
-  }) async {
+  Future<Uint8List> unlockSigningKey({required String keyId, SigSuite suite = SigSuite.sig2, required Uint8List privateKey}) async {
     _checkAlive();
-    return _cache.unlockSigningKey(keyId: keyId, suite: suite, privateKey: privateKey);
+    final pk = await _cache.unlockSigningKey(keyId: keyId, suite: suite, privateKey: privateKey);
+    _checkAlive();
+    return pk;
   }
 
   /// Expands and caches a 96-byte `kx1` private key under [keyId], returning its public key.
   Future<Uint8List> unlockKxKey({required String keyId, required Uint8List privateKey}) async {
     _checkAlive();
-    return _cache.unlockKxKey(keyId: keyId, privateKey: privateKey);
+    final pk = await _cache.unlockKxKey(keyId: keyId, privateKey: privateKey);
+    _checkAlive();
+    return pk;
   }
 
   /// Evicts and zeroizes one cached key by [keyId].
@@ -67,12 +65,7 @@ final class Agent1CryptoWorker {
   }
 
   /// Signs [message] under [context] using the cached expanded signing key [keyId].
-  Future<Uint8List> sign({
-    required String keyId,
-    required String context,
-    required List<int> message,
-    Uint8List? randomness,
-  }) async {
+  Future<Uint8List> sign({required String keyId, required String context, required List<int> message, Uint8List? randomness}) async {
     _checkAlive();
     return _cache.requireSigningKey(keyId).sign(message, context: context, randomness: randomness);
   }
@@ -100,12 +93,7 @@ final class Agent1CryptoWorker {
   }
 
   /// Opens [box] using the cached expanded `kx1` private key [keyId].
-  Future<Uint8List> openBox({
-    required String keyId,
-    required String context,
-    List<int> aad = const [],
-    required Uint8List box,
-  }) async {
+  Future<Uint8List> openBox({required String keyId, required String context, List<int> aad = const [], required Uint8List box}) async {
     _checkAlive();
     return sb.openBoxExpanded(box, _cache.requireKxKey(keyId), context: context, aad: aad);
   }
@@ -157,11 +145,7 @@ final class Agent1CryptoWorker {
     Uint8List? sigRandomness,
   }) async {
     _checkAlive();
-    return control.sealExpanded(
-      signingKey: _cache.requireSigningKey(signingKeyId),
-      runnerKxPk: runnerKxPk,
-      sigRandomness: sigRandomness,
-    );
+    return control.sealExpanded(signingKey: _cache.requireSigningKey(signingKeyId), runnerKxPk: runnerKxPk, sigRandomness: sigRandomness);
   }
 
   /// Opens and verifies an `AgentNotice` using the cached expanded approver `kx1` key.
@@ -220,11 +204,7 @@ final class Agent1CryptoWorker {
     Uint8List? randomness,
   }) async {
     _checkAlive();
-    return signReceiptBatchExpanded(
-      approverSigKey: _cache.requireSigningKey(approverSigKeyId),
-      receipts: receipts,
-      randomness: randomness,
-    );
+    return signReceiptBatchExpanded(approverSigKey: _cache.requireSigningKey(approverSigKeyId), receipts: receipts, randomness: randomness);
   }
 
   /// Generates a complete split approver key bundle (`approver_sig`, `lease_sig`, `approver_kx`).
@@ -277,12 +257,7 @@ final class Agent1CryptoWorker {
     Uint8List? randomness,
   }) async {
     _checkAlive();
-    return a1.signEnrollCandidate(
-      entry: entry,
-      candidateApproverSk: candidateApproverSk,
-      kEnroll: kEnroll,
-      randomness: randomness,
-    );
+    return a1.signEnrollCandidate(entry: entry, candidateApproverSk: candidateApproverSk, kEnroll: kEnroll, randomness: randomness);
   }
 
   /// Phone 1 verifies Phone 2's enrollment blob (`agent1/enroll-phone`).
@@ -311,11 +286,6 @@ final class Agent1CryptoWorker {
     required List<int> kPairRunner,
   }) async {
     _checkAlive();
-    return RunnerPairCommitBody.verifyWithMac(
-      bodyBytes: bodyBytes,
-      runnerSig: runnerSig,
-      runnerMac: runnerMac,
-      kPairRunner: kPairRunner,
-    );
+    return RunnerPairCommitBody.verifyWithMac(bodyBytes: bodyBytes, runnerSig: runnerSig, runnerMac: runnerMac, kPairRunner: kPairRunner);
   }
 }

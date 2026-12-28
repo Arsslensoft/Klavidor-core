@@ -65,5 +65,34 @@ void main() {
       final fits = VwApi(MockClient((request) async => http.Response('{"object":"config","version":"2026.6.0"}', 200)));
       expect((await fits.config(_server))['version'], '2026.6.0');
     });
+
+    test('downloadAttachment cancels the response stream instead of draining on error or oversize Content-Length (KC-L03)', () async {
+      for (final (status, contentLength) in [(500, null), (200, 1024 * 1024)]) {
+        var chunksYielded = 0;
+        var cancelled = false;
+        Stream<List<int>> infinite() async* {
+          try {
+            while (true) {
+              chunksYielded++;
+              yield Uint8List(4096);
+              await Future<void>.delayed(const Duration(milliseconds: 5));
+            }
+          } finally {
+            cancelled = true;
+          }
+        }
+
+        final api = VwApi(
+          MockClient.streaming((request, _) async => http.StreamedResponse(infinite(), status, contentLength: contentLength)),
+        );
+        await expectLater(
+          api.downloadAttachment(_server, _server.replace(path: '/attachments/1'), maxBytes: 1024),
+          _problem(VwProblem.server),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(cancelled, isTrue);
+        expect(chunksYielded, lessThanOrEqualTo(2));
+      }
+    });
   });
 }
