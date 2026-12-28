@@ -88,6 +88,46 @@ void main() {
     expect(server.files.containsKey(_path), isTrue);
   });
 
+  test('one read lets a file that lost its count in only when the caller asked, and reads an old copy again', () async {
+    final first = await syncScope(webDav, target, Lists(accounts: [_acct('a')]), const [], now: 1000);
+    final read = await readWebDavOnce(webDav, target, const Lists(), const ScopeState(known: []), 2000);
+    final kept = ScopeState(known: read.known, extra: read.state);
+    final current = server.files[_path]!;
+
+    // Served once as an older copy, then as it is
+    server.put(_path, await encryptSyncFile(SyncDoc(accounts: [_acct('a'), _acct('c')]), unb64(target.key)));
+    final old = server.files[_path]!;
+    server.respond = (request) async {
+      final answer = await server.handle(request);
+      server
+        ..files[_path] = current
+        ..respond = null;
+      return answer;
+    };
+    final caughtUp = await readWebDavOnce(webDav, target, const Lists(), kept, 3000);
+    expect(seenSeq(caughtUp.state), first.seq);
+
+    server.files[_path] = old;
+    final again = await readWebDavOnce(webDav, target, Lists(accounts: [_acct('a')]), kept, 4000, allowMissingFile: true);
+    expect(again.doc.accounts.map((a) => a.id), ['a', 'c']);
+    expect(seenSeq(again.state), first.seq);
+
+    final joining = await runBridged(
+      webDav: webDav,
+      target: target,
+      scope: 'space',
+      local: const Lists(),
+      state: kept,
+      now: 5000,
+      writeFile: false,
+      allowMissingFile: true,
+      server: (lists, state) async =>
+          (doc: listsAsDoc(lists), known: const <String>[], state: state.extra, skipped: 0, takenIds: const <String>[]),
+    );
+    expect(joining.failure, isNull);
+    expect(server.files[_path], old);
+  });
+
   test('a moved space keeps knowing an entry its server refuses as taken while the file holds it', () async {
     await syncScope(webDav, target, Lists(accounts: [_acct('c')]), const [], now: 1000);
 
