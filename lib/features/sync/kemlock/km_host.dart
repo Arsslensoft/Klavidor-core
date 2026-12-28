@@ -214,7 +214,7 @@ class KmHost implements KemlockBackend {
 
   /// Optional item kinds excluded from `/kem/v1/sync` (e.g. `[KmKind.agentReceiptBatch]` on browser extensions).
   /// Enforced client-side as well as requested from the server; excluded kinds are preserved across full-sync
-  /// forgetting, and `KmKind.agentReceiptBatch` is excluded from account manifest comparison and signing.
+  /// forgetting. No manifest entry is signed for `KmKind.agentReceiptBatch` (`kmManifestExcludedKinds`).
   final List<String> excludeKinds;
 
   final _clients = <http.Client>[];

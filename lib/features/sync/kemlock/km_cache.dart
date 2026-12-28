@@ -24,9 +24,12 @@ import '../sync_merge.dart' show tombstoneTtlMs;
 import 'km_kinds.dart' show KmKind;
 import 'km_signed_writes.dart' show kmKeepSignedWrites, kmReadKeptSignedWrites, kmSignedOnlyKey;
 
-/// Item kinds kept outside the account's signed [Manifest] (checkpoint-signed audit batches
-/// that non-mobile clients may exclude via `excludeKinds`), so every client verifies and signs
-/// the same manifest without false `ItemVerdict.missing` errors.
+/// Item kinds a device signs no [Manifest] entry for: checkpoint-signed audit batches, which non-mobile clients may
+/// exclude via `excludeKinds`.
+///
+/// An older version lists every item it holds, these kinds too. A device that holds a listed one compares it as any item.
+/// One that excludes the kind can't tell such an entry from a withheld item, as a manifest names no kind, and reports it
+/// missing: nothing may write these kinds before the older versions are gone.
 const kmManifestExcludedKinds = {KmKind.agentReceiptBatch};
 
 /// The revision and ciphertext hash (empty for a tombstone) of a write this phone sent.
@@ -186,7 +189,7 @@ class KmCachedItem {
   /// An item of another owner than the vault's.
   bool get foreign => extra.containsKey(kmOwnerKey);
 
-  /// Whether this vault's manifest has nothing to say of the item: it is [forgotten], [foreign],
+  /// Whether this device signs no manifest entry of its own for the item: it is [forgotten], [foreign],
   /// or a kind kept outside the account manifest ([kmManifestExcludedKinds]).
   bool get outsideManifest => forgotten || foreign || kmManifestExcludedKinds.contains(kind);
 

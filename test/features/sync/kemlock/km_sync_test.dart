@@ -8,7 +8,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:kemlock_core/crypto/account/encoding.dart';
 import 'package:kemlock_core/crypto/account/legacy_ids.dart';
+import 'package:kemlock_core/crypto/account/manifest.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_kinds.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_sync.dart';
@@ -1180,6 +1182,59 @@ void main() {
       await browser.run();
       await mobile.run();
       expect(mobile.lists.logins.single.password, 'updated');
+    });
+
+    test('a batch that an older version listed is compared as any item, and not missed once it is listed no more', () async {
+      final w = _world();
+      final phone = KmPhone(
+        w.server,
+        clock: w.clock,
+        lists: Lists(accounts: [acct(_a)]),
+      );
+      await phone.run();
+
+      final sealedBatch = await phone.crypto.sealItem(
+        itemId: _c,
+        revision: 1,
+        kind: KmKind.agentReceiptBatch,
+        plaintext: Uint8List.fromList(utf8.encode('{"batch":1}')),
+      );
+      w.server.write(id: _c, kind: KmKind.agentReceiptBatch, revision: 1, ciphertext: sealedBatch.ciphertext, itemKey: sealedBatch.itemKey);
+
+      // An older version lists every item it holds, this kind too
+      Future<void> listAsOlder(int batchRevision) async {
+        final listed = Manifest.parse(b64urlDecode(w.server.manifest!['manifest']!));
+        final signed = await phone.crypto.signManifest(
+          Manifest(
+            owner: phone.crypto.owner,
+            counter: listed.counter + 1,
+            entries: [
+              for (final entry in listed.entries)
+                if (uuidText(entry.itemId) != _c) entry,
+              ManifestEntry.forItem(itemId: uuidBytes(_c), revision: batchRevision, ciphertext: sealedBatch.ciphertext),
+            ],
+          ),
+        );
+        w.server.manifest = {'manifest': b64urlEncode(signed.bytes), 'signature': b64urlEncode(signed.signature)};
+        w.server.manifestCounter = listed.counter + 1;
+      }
+
+      await listAsOlder(1);
+      await phone.run();
+      expect(phone.cache.items[_c]?.kind, KmKind.agentReceiptBatch);
+      expect(phone.cache.items[_c]?.heldSince, isNull);
+
+      // This version's next list leaves the batch out, which is no fault
+      phone.lists = Lists(accounts: [acct(_a)], logins: [login(_b)]);
+      await phone.run();
+      final signed = Manifest.parse(b64urlDecode(w.server.manifest!['manifest']!));
+      expect(signed.entryFor(uuidBytes(_c)), isNull);
+      await phone.run();
+      expect(phone.lists.logins.single.id, _b);
+
+      // Listed at a revision the server doesn't serve: older data, as for any item
+      await listAsOlder(2);
+      await expectLater(phone.run(), throwsA(isA<KmSyncError>().having((e) => e.issue, 'issue', KmSyncIssue.older)));
     });
 
     test('full-sync _forget preserves cached items whose kind is in excludeKinds', () async {

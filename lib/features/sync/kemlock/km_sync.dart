@@ -377,8 +377,8 @@ class KmScopeSync {
 
   /// Optional item kinds to exclude from `/kem/v1/sync` responses (e.g. `['agent-receipt-batch']` on extensions).
   /// Enforced client-side in `_pull` as well as requested from the server; excluded kinds are preserved across
-  /// full-sync `_forget`, and `KmKind.agentReceiptBatch` is kept outside account manifest comparison/signing
-  /// (`KmCachedItem.outsideManifest`) so clients with and without `excludeKinds` agree on the manifest.
+  /// full-sync `_forget`. No manifest entry is signed for `KmKind.agentReceiptBatch` (`kmManifestExcludedKinds`), and one
+  /// is compared only where the manifest lists it.
   final List<String> excludeKinds;
   final DateTime Function() clock;
 
@@ -1437,7 +1437,8 @@ class KmScopeSync {
     _judged = (listed: current, served: candidate);
     final answer = [
       for (final MapEntry(:key, :value) in work.items.entries)
-        if (!value.outsideManifest)
+        // A kind kept apart is compared only where the list names it, as an older version's does
+        if (!value.outsideManifest || (!value.forgotten && !value.foreign && current.entryFor(uuidBytes(key)) != null))
           ServerItemState(
             itemId: uuidBytes(key),
             revision: value.revision,
