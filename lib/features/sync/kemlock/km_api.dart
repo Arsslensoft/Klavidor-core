@@ -1029,27 +1029,26 @@ class KmApi {
   /// What changed since [since], the cursor of the last page read, or everything when null. Null when
   /// nothing did (304). A cursor the server no longer trusts throws a `fullSync` [KmError].
   ///
+  /// When [excludeKinds] is non-empty (for example `['agent-receipt-batch']` on browser extensions), it is sent
+  /// as the comma-separated `excludeKinds` query parameter so the server omits those item kinds.
+  ///
   /// The cursor holds one vector per owner and grows about 43 bytes with each space, so a long one goes in a
   /// `POST /kem/v1/sync` body, `{since, limit}`, which answers as the `GET` does. A server that has no such route
   /// (a 404 or 405) is asked with the `GET` again.
   // server: to confirm
   // `/config`'s `features` has no name for the POST route yet. When it has one, gate on it instead of the cursor's
   // length, so the `GET` stays for a server that doesn't list it.
-  Future<KmSyncPage?> sync(Uri server, String token, {String? since, int limit = batchSize}) async {
+  Future<KmSyncPage?> sync(Uri server, String token, {String? since, int limit = batchSize, Iterable<String>? excludeKinds}) async {
+    final excluded = _formatExcludeKinds(excludeKinds);
     http.Response? res;
     if (since != null && since.length > postCursorLength) {
-      final posted = await _send(
-        'POST',
-        _api(server, '/sync'),
-        token: token,
-        json: {'since': since, 'limit': limit},
-        maxBytes: maxPageBytes,
-      );
+      final postUrl = excluded == null ? _api(server, '/sync') : _api(server, '/sync').replace(queryParameters: {'excludeKinds': excluded});
+      final posted = await _send('POST', postUrl, token: token, json: {'since': since, 'limit': limit}, maxBytes: maxPageBytes);
       if (posted.statusCode != 404 && posted.statusCode != 405) res = posted;
     }
     res ??= await _send(
       'GET',
-      _api(server, '/sync').replace(queryParameters: {'since': ?since, 'limit': '$limit'}),
+      _api(server, '/sync').replace(queryParameters: {'since': ?since, 'limit': '$limit', 'excludeKinds': ?excluded}),
       token: token,
       maxBytes: maxPageBytes,
     );
@@ -1759,4 +1758,17 @@ class KmConnection {
 /// No first byte came within [KmApi.firstByte].
 class _NoFirstByte implements Exception {
   const _NoFirstByte();
+}
+
+/// Validates and joins [excludeKinds] as a comma-separated query parameter value,
+/// or returns null when absent/empty.
+String? _formatExcludeKinds(Iterable<String>? excludeKinds) {
+  if (excludeKinds == null) return null;
+  final seen = <String>{};
+  final out = <String>[];
+  for (final kind in excludeKinds) {
+    if (!isValidKind(kind)) throw ArgumentError.value(kind, 'excludeKinds', 'must be 1 to 64 bytes of [a-z0-9_-]');
+    if (seen.add(kind)) out.add(kind);
+  }
+  return out.isEmpty ? null : out.join(',');
 }

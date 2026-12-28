@@ -93,6 +93,18 @@ abstract final class KmKind {
   /// Marks the WebDAV copy of a moved space as closed by its Owner: written once, and read by existence like [bridgeOpen].
   // server: to confirm
   static const bridgeClosed = 'space-bridge-closed';
+
+  /// `agent1` phone-signed vault item kinds (`docs/agent-access.md` §7.1).
+  /// Non-mobile clients (such as browser extensions) may exclude [agentReceiptBatch]
+  /// via `GET /kem/v1/sync?excludeKinds=agent-receipt-batch`.
+  static const agentApproverSet = 'agent-approver-set';
+  static const agentStateManifest = 'agent-state-manifest';
+  static const agentRunner = 'agent-runner';
+  static const agentIdentity = 'agent-identity';
+  static const agentGrant = 'agent-grant';
+  static const agentProfile = 'agent-profile';
+  static const agentInboxLogin = 'agent-inbox-login';
+  static const agentReceiptBatch = 'agent-receipt-batch';
 }
 
 /// The ids the two bridge markers have in the sync's own id scheme: `kmItemId` of one under the space's owner is the item's

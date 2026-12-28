@@ -118,6 +118,14 @@ void main() {
       ]) {
         expect(normaliseWebsite(input), isNull, reason: input);
       }
+      // KC-L01: reject over-limit label count (>127) and >63-rune non-ASCII labels before punycodeEncode
+      expect(normaliseWebsite('${List.filled(128, 'a').join('.')}.example'), isNull);
+      expect(normaliseWebsite('${'ü' * 64}.example'), isNull);
+      expect(normaliseWebsite('https://${'ü' * 64}'), isNull);
+      // Giant non-ASCII label must return null immediately without quadratic punycode work
+      final watch = Stopwatch()..start();
+      expect(normaliseWebsite('${'ü' * 50000}.example'), isNull);
+      expect(watch.elapsedMilliseconds, lessThan(200));
     });
   });
 }

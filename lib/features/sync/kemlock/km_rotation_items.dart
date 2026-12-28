@@ -17,6 +17,7 @@ import 'km_host.dart';
 import 'km_kinds.dart';
 import 'km_rotation_types.dart';
 import 'km_session.dart';
+import 'km_signed_writes.dart';
 import 'km_sync.dart';
 import 'km_unreadable.dart';
 
@@ -74,7 +75,8 @@ typedef KmRotationJudged = ({
 /// Reads the whole vault of [account] and checks it against its signed list, as a sync does. Throws
 /// [KmRotationError] where a sync would stop.
 Future<KmRotationVault> kmReadRotationVault(KmConnection connection, KmVaultValues values, KmAccount account, {required int now}) async {
-  final stored = await kmCacheStore(values).read();
+  final owner = 'user:${account.accountId}';
+  final stored = await kmCacheStore(values, keyKemlockCache, owner).read();
   final work = stored.copy()..cursor = null;
   final items = <String, KmWireItem>{};
   final session = account.openSession();
@@ -85,6 +87,8 @@ Future<KmRotationVault> kmReadRotationVault(KmConnection connection, KmVaultValu
       crypto: account.itemCrypto(session),
       loadCache: () async => stored,
       saveCache: (cache) async {},
+      loadSignedOnly: () => kmReadKeptSignedWrites(values.load, owner),
+      saveSignedOnly: () => kmKeepSignedWrites(values.load, values.save, owner),
     );
     final reading = await sync.read(work, stored, now: now, into: items);
     return KmRotationVault(

@@ -21,7 +21,16 @@ import '../../../models/json.dart';
 import '../../../models/vault_entry.dart' show changeStamp, maxClockSkewMs;
 import '../removal_guard.dart' show LostRun;
 import '../sync_merge.dart' show tombstoneTtlMs;
-import 'km_signed_writes.dart' show kmSignedOnlyKey;
+import 'km_kinds.dart' show KmKind;
+import 'km_signed_writes.dart' show kmKeepSignedWrites, kmReadKeptSignedWrites, kmSignedOnlyKey;
+
+/// Item kinds a device signs no [Manifest] entry for: checkpoint-signed audit batches, which non-mobile clients may
+/// exclude via `excludeKinds`.
+///
+/// An older version lists every item it holds, these kinds too. A device that holds a listed one compares it as any item.
+/// One that excludes the kind can't tell such an entry from a withheld item, as a manifest names no kind, and reports it
+/// missing: nothing may write these kinds before the older versions are gone.
+const kmManifestExcludedKinds = {KmKind.agentReceiptBatch};
 
 /// The revision and ciphertext hash (empty for a tombstone) of a write this phone sent.
 typedef KmSent = ({int revision, String hash});
@@ -180,8 +189,9 @@ class KmCachedItem {
   /// An item of another owner than the vault's.
   bool get foreign => extra.containsKey(kmOwnerKey);
 
-  /// Whether this vault's manifest has nothing to say of the item: it is [forgotten] or [foreign].
-  bool get outsideManifest => forgotten || foreign;
+  /// Whether this device signs no manifest entry of its own for the item: it is [forgotten], [foreign],
+  /// or a kind kept outside the account manifest ([kmManifestExcludedKinds]).
+  bool get outsideManifest => forgotten || foreign || kmManifestExcludedKinds.contains(kind);
 
   /// Whether the entry takes part in the merge: live, readable and listed.
   bool get applied => !deleted && !opaque && heldSince == null && entry != null;
@@ -496,7 +506,7 @@ String kmSentKey(String cacheKey) => cacheKey.replaceFirst('_kemlock_', '_kemloc
 /// its own: the cache holds every item, and writing it again before each batch stalls the screen of a large vault. One is made
 /// for each run, and knows what of the note is that run's.
 class KmCacheStore {
-  KmCacheStore(this.key, {required this.load, required this.save, this.flush});
+  KmCacheStore(this.key, {required this.load, required this.save, this.flush, this.owner});
 
   final String key;
   final Future<Object?> Function(String key) load;
@@ -505,12 +515,19 @@ class KmCacheStore {
   /// Waits for what was saved to reach the storage, and throws when it didn't. Null where [save] does both.
   final Future<void> Function()? flush;
 
+  /// Wire-form owner (`user:<uuid>` or `space:<uuid>`) whose persistent `signed-writes` pin is
+  /// seeded into [KmCache.extra] on [read] and persisted back on [write].
+  final String? owner;
+
   /// What this run read from the note or added to it. Null when it did neither: it starts the cache over, note and all.
   Map<String, List<KmSent>>? _own;
 
   /// The cache, with what a run that was cut short had noted.
   Future<KmCache> read() async {
     final cache = KmCache.fromJson(await load(key));
+    if (owner case final String o when cache.extra[kmSignedOnlyKey] != true && await kmReadKeptSignedWrites(load, o)) {
+      cache.extra[kmSignedOnlyKey] = true;
+    }
     final noted = _sentFrom(await load(kmSentKey(key)));
     _addSent(cache.sent, noted);
     _addSent(_own ??= {}, noted);
@@ -521,6 +538,9 @@ class KmCacheStore {
   /// under way added to it.
   Future<void> write(KmCache cache) async {
     await save(key, cache.toJson());
+    if (owner case final String o when cache.extra[kmSignedOnlyKey] == true) {
+      await kmKeepSignedWrites(load, save, o);
+    }
     if (await load(kmSentKey(key)) == null) return;
     try {
       await flush?.call();

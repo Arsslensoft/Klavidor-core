@@ -467,6 +467,8 @@ class KmSpaceSync {
     required this.loadCache,
     required this.saveCache,
     this.saveSent,
+    this.loadSignedOnly,
+    this.saveSignedOnly,
     required this.loadAnchor,
     required this.loadCompared,
     required this.saveAnchor,
@@ -506,6 +508,12 @@ class KmSpaceSync {
 
   /// Notes what a batch is about to send in a value of its own ([KmCacheStore.writeSent]). Null: it goes into the cache.
   final Future<void> Function(Map<String, List<KmSent>> sent)? saveSent;
+
+  /// Whether this space is persistently pinned to signed-only writes (e.g. from [keyKemlockSignedWrites]), surviving sign-out.
+  final Future<bool> Function()? loadSignedOnly;
+
+  /// Persists that this space requires signed-only writes whenever observed (e.g. to [keyKemlockSignedWrites]).
+  final Future<void> Function()? saveSignedOnly;
 
   /// The anchor of the chain this device accepted for the space (the epoch and the link of every record), and where it
   /// keeps the next. [saveAnchor] is told when a fence replaced records the device had accepted, and `compared` when the
@@ -1887,6 +1895,7 @@ class KmSpaceSync {
       if (left.isNotEmpty) throw KmUnsignedLeft(left..sort((a, b) => a.id.compareTo(b.id)), space: space);
       await kmRequireSignedWrites(connection, server, owner.toWire());
       work.extra[kmSignedOnlyKey] = true;
+      await saveSignedOnly?.call();
       await saveCache(work);
     } finally {
       keyring.dispose();
@@ -2406,6 +2415,9 @@ class KmSpaceSync {
   /// takes a first one.
   Future<KmCache> _cacheSinceRestore() async {
     final cache = await loadCache();
+    if (cache.extra[kmSignedOnlyKey] != true && await (loadSignedOnly?.call() ?? Future.value(false))) {
+      cache.extra[kmSignedOnlyKey] = true;
+    }
     _madeSinceRestore = !await _ranSinceRestores();
     if (!_madeSinceRestore) {
       return cache;
@@ -3387,7 +3399,8 @@ class KmSpaceSync {
   }
 
   /// Whether the space takes signed writes only, noted in [work] ([kmSignedOnly]).
-  Future<bool> _signedOnly(KmCache work, int now) => kmSignedOnly(work, connection, server, owner.toWire(), now);
+  Future<bool> _signedOnly(KmCache work, int now) =>
+      kmSignedOnly(work, connection, server, owner.toWire(), now, onSignedOnly: saveSignedOnly);
 
   /// The manifest served and who signed it, when a member who may write now did: what it lists vouches for a copy of a
   /// collection they may edit. Null for anyone else's, and for one whose signature doesn't verify.

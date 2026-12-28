@@ -49,6 +49,42 @@ abstract final class SignContext {
 
   /// A proof of holding the account's keys, for a first password (first_password.dart).
   static const firstPassword = 'first-password';
+
+  /// `agent1`: signing an `ApproverSetBody` (`approver_sig`).
+  static const agentApproverSet = 'agent-approver-set';
+
+  /// `agent1`: phone-to-phone approver enrollment (`agent1/enroll-phone`).
+  static const agentEnrollPhone = 'agent-enroll-phone';
+
+  /// `agent1`: signing `PhonePairInitBody` by the enrolling phone.
+  static const agentPairPhone = 'agent-pair-phone';
+
+  /// `agent1`: signing `RunnerPairCommitBody` by the pairing runner.
+  static const agentPairRunner = 'agent-pair-runner';
+
+  /// `agent1`: signing `AgentRequestBody` by the runner.
+  static const agentRequest = 'agent-request';
+
+  /// `agent1`: signing `AgentReleaseBody` by the approving phone.
+  static const agentRelease = 'agent-release';
+
+  /// `agent1`: signing `AgentNoticeBody` (`Cancel`/`Result`/`HumanRequired`) by the runner.
+  static const agentNotice = 'agent-notice';
+
+  /// `agent1`: signing `RunnerControlBody` (`AgentStop`/`LeaseRefresh`) by `lease_sig` or `approver_sig`.
+  static const agentControlLease = 'agent-control-lease';
+
+  /// `agent1`: signing `RunnerControlBody` (`AgentUnpause`) by `approver_sig` only.
+  static const agentControlAdmin = 'agent-control-admin';
+
+  /// `agent1`: signing `CapabilityManifestBody` by `approver_sig`.
+  static const agentManifest = 'agent-manifest';
+
+  /// `agent1`: signing inner phone-authenticated `agent-*` `kem1` vault item envelopes.
+  static const agentVaultState = 'agent-vault-state';
+
+  /// `agent1`: checkpoint-signing immutable batched `AuditReceipt` chunks.
+  static const agentReceiptBatch = 'agent-receipt-batch';
 }
 
 abstract final class Sig1 {

@@ -60,7 +60,8 @@ class PwnedPasswords {
     Future<http.Response> ask() async {
       final request = http.Request('GET', Uri.parse('$_range${hash.substring(0, 5)}'))
         // Pads the answer to 800-1,000 lines, so its size says nothing of the prefix
-        ..headers['Add-Padding'] = 'true';
+        ..headers['Add-Padding'] = 'true'
+        ..followRedirects = false;
       final agent = userAgent;
       if (agent != null) request.headers['User-Agent'] = await agent();
       // Dropped once it passes the limit, not read whole first

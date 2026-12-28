@@ -150,3 +150,77 @@ Future<Uint8List> _x25519(List<int> secret, List<int> publicKey) async {
   );
   return Uint8List.fromList(await shared.extractBytes());
 }
+
+/// An expanded `kx1` private key cached across an unlocked session window so
+/// repeated decapsulations skip ML-KEM-1024 keygen, matrix `A_hat` sampling,
+/// and public-key hashing. Call [dispose] when locking the session to zeroize
+/// the expanded ML-KEM secret vector and X25519 key pair.
+final class ExpandedKx1PrivateKey {
+  ExpandedKx1PrivateKey._(this.publicKey, this._mlKemKey, this._x25519KeyPair, this._x25519PublicKey);
+
+  final Uint8List publicKey;
+  final ExpandedMlKemSecretKey _mlKemKey;
+  final c.SimpleKeyPair _x25519KeyPair;
+  final Uint8List _x25519PublicKey;
+  bool _disposed = false;
+
+  bool get isDisposed => _disposed;
+
+  /// Expands a 96-byte `kx1` [privateKey] seed once, caching `A_hat`, `t_hat`,
+  /// `s_hat`, `pkHash`, and `z`.
+  static Future<ExpandedKx1PrivateKey> expand(Uint8List privateKey) async {
+    requireLength(privateKey, Kx1.privateKeyLength, 'a kx1 private key');
+    final kemSeed = Uint8List.fromList(privateKey.sublist(0, 64));
+    final ExpandedMlKemSecretKey mlKemKey;
+    try {
+      mlKemKey = MlKem1024.expandSeed(kemSeed);
+    } finally {
+      wipe(kemSeed);
+    }
+    final skX = Uint8List.fromList(privateKey.sublist(64, 96));
+    final c.SimpleKeyPair xPair;
+    final Uint8List pkX;
+    try {
+      xPair = await _x25519Algorithm.newKeyPairFromSeed(skX);
+      pkX = Uint8List.fromList((await xPair.extractPublicKey()).bytes);
+    } catch (_) {
+      mlKemKey.dispose();
+      rethrow;
+    } finally {
+      wipe(skX);
+    }
+    return ExpandedKx1PrivateKey._(concatBytes([mlKemKey.publicKey, pkX]), mlKemKey, xPair, pkX);
+  }
+
+  /// Decapsulates [ciphertext] using the cached pre-expanded NTT key material.
+  Future<Uint8List> decapsulate(Uint8List ciphertext) async {
+    if (_disposed) throw StateError('ExpandedKx1PrivateKey has been disposed');
+    requireLength(ciphertext, Kx1.ciphertextLength, 'a kx1 ciphertext');
+    final ctM = Uint8List.sublistView(ciphertext, 0, Kx1._mlKemCipher);
+    final ctX = Uint8List.sublistView(ciphertext, Kx1._mlKemCipher, Kx1.ciphertextLength);
+    Uint8List? ssM;
+    Uint8List? ssX;
+    try {
+      ssM = MlKem1024.decapsulateExpanded(ctM, _mlKemKey);
+      final shared = await _x25519Algorithm.sharedSecretKey(
+        keyPair: _x25519KeyPair,
+        remotePublicKey: c.SimplePublicKey(List<int>.of(ctX), type: c.KeyPairType.x25519),
+      );
+      ssX = Uint8List.fromList(await shared.extractBytes());
+      if (_allZero(ssX)) throw const CorruptedException();
+      return _combine(ssM: ssM, ssX: ssX, ctX: ctX, pkX: _x25519PublicKey);
+    } finally {
+      if (ssM != null) wipe(ssM);
+      if (ssX != null) wipe(ssX);
+    }
+  }
+
+  /// Zeroizes the pre-expanded ML-KEM secret key and drops the X25519 key pair, whose bytes the cryptography
+  /// package leaves to the garbage collector instead of overwriting them.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _mlKemKey.dispose();
+    _x25519KeyPair.destroy();
+  }
+}

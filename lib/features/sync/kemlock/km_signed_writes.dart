@@ -47,15 +47,48 @@ Future<bool?> kmReadSignedWrites(KmConnection connection, Uri server, String own
   }
 }
 
+/// Whether [owner] is recorded in the persistent [keyKemlockSignedWrites] map read by [load].
+Future<bool> kmReadKeptSignedWrites(Future<Object?> Function(String key) load, String owner) async {
+  final kept = await load(keyKemlockSignedWrites);
+  return kept is Map<String, Object?> && kept[owner] == true;
+}
+
+/// Records `owner: true` in the persistent [keyKemlockSignedWrites] map.
+Future<void> kmKeepSignedWrites(
+  Future<Object?> Function(String key) load,
+  Future<void> Function(String key, Object? value) save,
+  String owner,
+) async {
+  final raw = await load(keyKemlockSignedWrites);
+  final kept = raw is Map<String, Object?> ? raw : const <String, Object?>{};
+  if (kept[owner] == true) return;
+  await save(keyKemlockSignedWrites, {...kept, owner: true});
+}
+
 /// Whether [owner] takes signed writes only, as [work] remembers it, else as the server says, which is asked at most once a
-/// day until it says yes; what it was asked and answered is noted in [work]. Throws what [kmReadSignedWrites] throws.
-Future<bool> kmSignedOnly(KmCache work, KmConnection connection, Uri server, String owner, int now) async {
-  if (work.extra[kmSignedOnlyKey] == true) return true;
+/// day until it says yes; what it was asked and answered is noted in [work]. When [onSignedOnly] is given, it is called
+/// whenever `true` is observed so callers can persist `owner: true` to [keyKemlockSignedWrites]. Throws what
+/// [kmReadSignedWrites] throws.
+Future<bool> kmSignedOnly(
+  KmCache work,
+  KmConnection connection,
+  Uri server,
+  String owner,
+  int now, {
+  Future<void> Function()? onSignedOnly,
+}) async {
+  if (work.extra[kmSignedOnlyKey] == true) {
+    await onSignedOnly?.call();
+    return true;
+  }
   final asked = work.extra[kmSignedOnlyAskedKey];
   if (asked is int && now >= asked && now - asked < const Duration(days: 1).inMilliseconds) return false;
   final required = await kmReadSignedWrites(connection, server, owner);
   work.extra[kmSignedOnlyAskedKey] = now;
-  if (required == true) work.extra[kmSignedOnlyKey] = true;
+  if (required == true) {
+    work.extra[kmSignedOnlyKey] = true;
+    await onSignedOnly?.call();
+  }
   return required == true;
 }
 
