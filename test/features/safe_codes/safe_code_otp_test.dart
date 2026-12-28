@@ -170,6 +170,17 @@ void main() {
       expect(isSafeCodeLinkCandidate('otpauth://totp/Test:Mom?secret=$rfcSecret&algorithm=SHA256&kemlock=safe_code'), isTrue);
       expect(isSafeCodeLinkCandidate('otpauth://totp/GitHub:alice?secret=$rfcSecret&period=30'), isFalse);
 
+      // KC-N06: parser differentials between isSafeCodeLinkCandidate, parseSafeCodeUri, and parseOtpUri
+      expect(isSafeCodeLinkCandidate('otpauth://totp/Test:Mom?secret=$rfcSecret&kemlock=safe%5Fcode'), isTrue);
+      expect(isSafeCodeLinkCandidate('otpauth://totp/Test:Mom?secret=$rfcSecret&KEMLOCK=SAFE%5FCODE'), isTrue);
+      expect(isSafeCodeLinkCandidate('otpauth://totp/Test:Mom?secret=$rfcSecret#kemlock=safe_code'), isFalse);
+      expect(isSafeCodeLinkCandidate('otpauth://totp/Test:Mom?secret=$rfcSecret&\u212Aemlock=safe_code'), isFalse);
+      expect(isSafeCodeLinkCandidate('otpauth://totp/Test:Mom?secret=$rfcSecret&kemlock=%ZZ'), isFalse);
+      expect(parseSafeCodeUri('otpauth://totp/Test:Mom?secret=$rfcSecret&period=300&kemlock=safe_code&encoder=steam'), isNull);
+      expect(parseSafeCodeUri('otpauth://totp/Test:Mom?secret=$rfcSecret&period=300&kemlock=safe_code&unknown=1'), isNull);
+      expect(parseSafeCodeUri('otpauth://totp/Test:Mom?secret=$rfcSecret&period=300&\u212Aemlock=safe_code'), isNull);
+      expect(parseSafeCodeUri('otpauth://totp/Test:Mom?secret=$rfcSecret&period=300&kemlock=safe%5Fcode')?.name, 'Mom');
+
       // Control and BiDi override/isolate characters are stripped; surrogate pairs stay intact on truncation.
       final spoofed = Uri.encodeComponent('Mom\u202E\r\n\u2066Alert');
       final parsed = parseSafeCodeUri('otpauth://totp/Klavidor:$spoofed?secret=$rfcSecret&period=300&kemlock=safe_code')!;

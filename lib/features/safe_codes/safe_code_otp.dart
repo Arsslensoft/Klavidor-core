@@ -221,7 +221,25 @@ final _secretPattern = RegExp(r'^[2-7A-Za-z]+=*$');
 final _positiveInt = RegExp(r'^[1-9]\d{0,5}$');
 final _queryKeyPattern = RegExp(r'^[A-Za-z0-9_-]{1,32}$');
 final _unsafeNameChars = RegExp(r'[\x00-\x1F\x7F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]');
-final _kemlockSafeCodeParam = RegExp(r'(?:^|[?&])kemlock=safe_code(?:&|#|$)', caseSensitive: false);
+
+/// Query parameter keys allowed in a Kemlock Safe Code `otpauth://totp/` URI.
+/// Restricting to this allowlist prevents parser differentials with other OTP
+/// URI parameters such as `encoder=steam`.
+const _allowedSafeCodeQueryKeys = <String>{'issuer', 'secret', 'algorithm', 'digits', 'period', 'kemlock', 'wordlist'};
+
+String _asciiLower(String input) {
+  final units = input.codeUnits;
+  var hasUpper = false;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0x41 && c <= 0x5A) {
+      hasUpper = true;
+      break;
+    }
+  }
+  if (!hasUpper) return input;
+  return String.fromCharCodes([for (final c in units) (c >= 0x41 && c <= 0x5A) ? c + 0x20 : c]);
+}
 
 /// Wordlist identifiers currently supported by all Kemlock clients.
 const supportedSafeCodeWordlists = <String>{safeCodeDefaultWordlist};
@@ -271,9 +289,33 @@ String buildSafeCodeUri(SafeCode code, {String issuer = safeCodeDefaultIssuer}) 
 /// Whether [uri] is a valid Kemlock Safe Code `otpauth://totp/` link.
 bool isSafeCodeUri(String uri) => parseSafeCodeUri(uri) != null;
 
-/// Whether [uri] explicitly declares `kemlock=safe_code` (even if malformed),
-/// so callers do not silently fall through to regular 2FA account import.
-bool isSafeCodeLinkCandidate(String uri) => _kemlockSafeCodeParam.hasMatch(uri.trim());
+/// Whether [uri] explicitly declares `kemlock=safe_code` in its query string
+/// (even if malformed), so callers do not silently fall through to regular 2FA
+/// account import.
+bool isSafeCodeLinkCandidate(String uri) {
+  final trimmed = uri.replaceAll(_edgeSpace, '');
+  if (trimmed.isEmpty) return false;
+  final hash = trimmed.indexOf('#');
+  final raw = hash >= 0 ? trimmed.substring(0, hash) : trimmed;
+  final q = raw.indexOf('?');
+  if (q < 0) return false;
+  final query = raw.substring(q + 1);
+  for (final pair in query.split('&')) {
+    final eq = pair.indexOf('=');
+    if (eq <= 0) continue;
+    final key = _asciiLower(pair.substring(0, eq));
+    if (key != 'kemlock') continue;
+    try {
+      final value = _asciiLower(Uri.decodeComponent(pair.substring(eq + 1)));
+      if (value == 'safe_code') return true;
+    } on ArgumentError {
+      continue;
+    } on FormatException {
+      continue;
+    }
+  }
+  return false;
+}
 
 /// Parses a Kemlock Safe Code `otpauth://totp/` link into a new [SafeCode]
 /// (with `id: ''` and `addedAt: 0`), or returns null if [uri] is not a valid
@@ -296,14 +338,16 @@ SafeCode? parseSafeCodeUri(String uri) {
       final rawKey = pair.substring(0, eq);
       // Reject percent-encoded or malformed query keys to prevent parser differentials.
       if (!_queryKeyPattern.hasMatch(rawKey)) return null;
-      final key = rawKey.toLowerCase();
+      final key = _asciiLower(rawKey);
+      if (!_allowedSafeCodeQueryKeys.contains(key)) return null;
       // Reject duplicate keys to prevent last-wins vs first-wins parser differentials.
       if (params.containsKey(key)) return null;
       final value = Uri.decodeComponent(pair.substring(eq + 1));
       params[key] = value;
     }
 
-    if (params['kemlock']?.toLowerCase() != 'safe_code') return null;
+    final kemlockValue = params['kemlock'];
+    if (kemlockValue == null || _asciiLower(kemlockValue) != 'safe_code') return null;
 
     final rawSecret = params['secret'];
     if (rawSecret == null || rawSecret.length > 256 || !_secretPattern.hasMatch(rawSecret)) return null;
