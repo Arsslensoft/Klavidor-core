@@ -69,9 +69,11 @@ abstract interface class KmFlushedValues implements KmVaultValues {
   Future<void> flush();
 }
 
-/// The account's cache in [values], or the one of a space kept under [key].
-KmCacheStore kmCacheStore(KmVaultValues values, [String key = keyKemlockCache]) =>
-    KmCacheStore(key, load: values.load, save: values.save, flush: values is KmFlushedValues ? values.flush : null);
+/// The account's cache in [values], or the one of a space kept under [key]. When [owner] (wire form, e.g.
+/// `user:<id>` or `space:<id>`) is given, the persistent `signed-writes` pin in [keyKemlockSignedWrites] is
+/// seeded on read and persisted on write.
+KmCacheStore kmCacheStore(KmVaultValues values, [String key = keyKemlockCache, String? owner]) =>
+    KmCacheStore(key, load: values.load, save: values.save, flush: values is KmFlushedValues ? values.flush : null, owner: owner);
 
 /// Forgets the account's cache and what a run cut short had noted beside it.
 void kmForgetCache(KmVaultValues values) => [keyKemlockCache, kmSentKey(keyKemlockCache)].forEach(values.remove);
@@ -149,6 +151,7 @@ class KmHost implements KemlockBackend {
     this.dedupSites,
     this.onHints,
     this.onMatching,
+    this.excludeKinds = const [],
     this.flush,
     this.reads,
   });
@@ -208,6 +211,11 @@ class KmHost implements KemlockBackend {
   /// Told whether the home has server matching on for the vault, each time a run asks it. The app keeps the answer in the
   /// settings, so matching turned off on another device is off here too.
   final void Function(bool enabled)? onMatching;
+
+  /// Optional item kinds excluded from `/kem/v1/sync` (e.g. `[KmKind.agentReceiptBatch]` on browser extensions).
+  /// Enforced client-side as well as requested from the server; excluded kinds are preserved across full-sync
+  /// forgetting. No manifest entry is signed for `KmKind.agentReceiptBatch` (`kmManifestExcludedKinds`).
+  final List<String> excludeKinds;
 
   final _clients = <http.Client>[];
 
@@ -584,7 +592,8 @@ class KmHost implements KemlockBackend {
               onSettings: onHome ? onMatching : null,
             )
           : null;
-      final cache = kmCacheStore(values);
+      final owner = crypto.owner.toWire();
+      final cache = kmCacheStore(values, keyKemlockCache, owner);
       final scope = KmScopeSync(
         connection: connection,
         server: url,
@@ -592,9 +601,12 @@ class KmHost implements KemlockBackend {
         dedup: dedup,
         files: fileStore == null ? null : KmFiles(store: fileStore!, connection: connection, server: url, fetchMissing: fetchMissing),
         anchors: anchors,
+        excludeKinds: excludeKinds,
         loadCache: cache.read,
         saveCache: cache.write,
         saveSent: cache.writeSent,
+        loadSignedOnly: () => kmReadKeptSignedWrites(values.load, owner),
+        saveSignedOnly: () => _keepSignedWrites(owner),
         clock: clock,
       );
       try {

@@ -224,6 +224,7 @@ abstract class Forwarder {
   /// the person can delete in the service's own app); a host says so when it reports the timeout.
   Future<http.Response> send(http.Request request, String token) async {
     if (request.url.scheme != 'https') throw const ForwarderException(ForwarderProblem.insecureUrl);
+    request.followRedirects = false;
     final http.Response response;
     try {
       response = await (() async => readAnswer(await client.send(request), _maxAnswerBytes))().timeout(timeout);
@@ -239,6 +240,7 @@ abstract class Forwarder {
     }
     final status = response.statusCode;
     if (status >= 200 && status < 300) return response;
+    if (status >= 300 && status < 400) throw ForwarderException(ForwarderProblem.badResponse, statusCode: status);
     final detail = _detailOf(response, token);
     final problem = switch (status) {
       401 => ForwarderProblem.invalidToken,

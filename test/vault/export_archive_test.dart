@@ -180,5 +180,39 @@ void main() {
     test('bytes that are no archive', () {
       expect(() => readExportArchive(Uint8List.fromList([0x50, 0x4b, 0x03, 0x04, 1, 2, 3])), _refused(ExportArchiveProblem.damaged));
     });
+
+    test('a Unix symlink entry without decompressing its payload (KC-H01)', () {
+      // Craft a valid ZIP with a deflated entry, mark its central-directory entry as a
+      // Unix symlink (versionMadeBy >> 8 == 3, mode 0120777), and corrupt the local compressed
+      // payload so any eager decompression attempt would throw a deflate error instead of
+      // rejecting on the central directory metadata.
+      final zip = _zip([_entry(exportArchiveJson, utf8.encode(json)), ArchiveFile.bytes('files/f1', Uint8List(64 * 1024))]);
+      final data = ByteData.sublistView(zip);
+      final encoded = utf8.encode('files/f1');
+      var patched = false;
+      for (var at = 0; at + 46 <= zip.length; at++) {
+        if (data.getUint32(at, Endian.little) != 0x02014b50) continue;
+        final nameLength = data.getUint16(at + 28, Endian.little);
+        if (nameLength == encoded.length && utf8.decode(zip.sublist(at + 46, at + 46 + nameLength)) == 'files/f1') {
+          // versionMadeBy = Unix (3) | 2.0 (20)
+          data.setUint16(at + 4, (3 << 8) | 20, Endian.little);
+          // externalFileAttributes = 0120777 (Unix symlink) in upper 16 bits
+          data.setUint32(at + 38, 0xa1ff << 16, Endian.little);
+          // Corrupt the local entry's compressed payload bytes to prove decompression never runs
+          final localOffset = data.getUint32(at + 42, Endian.little);
+          final localNameLen = data.getUint16(localOffset + 26, Endian.little);
+          final localExtraLen = data.getUint16(localOffset + 28, Endian.little);
+          final payloadStart = localOffset + 30 + localNameLen + localExtraLen;
+          for (var i = payloadStart; i < payloadStart + 16 && i < at; i++) {
+            zip[i] = 0xff;
+          }
+          patched = true;
+          break;
+        }
+      }
+      expect(patched, isTrue);
+
+      expect(() => readExportArchive(zip), _refused(ExportArchiveProblem.unexpectedEntry, 'files/f1'));
+    });
   });
 }

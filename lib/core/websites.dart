@@ -75,11 +75,13 @@ String? normaliseWebsite(String input, {bool Function(String word)? isSuffix}) {
   final www = s.startsWith('www.');
   if (www) s = s.substring(4);
   final labels = s.split('.');
+  if (labels.length > 127) return null;
   // One word alone is no website. `localhost` is this device itself and nobody else's (RFC 6761); any other word is taken only
   // where what was typed says it is a host, and it fills on exactly that host (`fillsOn`).
   if (labels.length < 2) {
     if (s == 'localhost') return s;
     if (www || !(web || (port >= 0 && !_schemeWords.contains(s)))) return null;
+    if (s.isEmpty || s.runes.length > 63) return null;
     final word = s.runes.every((c) => c < 0x80) ? s : 'xn--${punycodeEncode(s)}';
     if (!_label.hasMatch(word) || RegExp(r'^\d+$').hasMatch(word)) return null;
     // Without a list to ask, two letters are taken for a country's suffix
@@ -88,6 +90,7 @@ String? normaliseWebsite(String input, {bool Function(String word)? isSuffix}) {
   }
   final ascii = <String>[];
   for (final label in labels) {
+    if (label.isEmpty || label.runes.length > 63) return null;
     final a = label.runes.every((c) => c < 0x80) ? label : 'xn--${punycodeEncode(label)}';
     if (!_label.hasMatch(a)) return null;
     ascii.add(a);

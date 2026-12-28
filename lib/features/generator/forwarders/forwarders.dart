@@ -163,7 +163,14 @@ class FastmailForwarder extends Forwarder {
     final session = jsonObject(await send(_json('GET', sessionUrl, auth), settings.token));
     final accountId = _accountId(session);
     final apiUrl = session['apiUrl'] is String ? Uri.tryParse(session['apiUrl']! as String) : null;
-    if (accountId == null || apiUrl == null || apiUrl.scheme != 'https' || apiUrl.host.isEmpty) {
+    final apiHost = apiUrl?.host.toLowerCase() ?? '';
+    final isFastmailHost =
+        apiHost == 'api.fastmail.com' ||
+        (apiHost.endsWith('.fastmail.com') &&
+            apiHost.length > '.fastmail.com'.length &&
+            !apiHost.startsWith('.') &&
+            !apiHost.contains('..'));
+    if (accountId == null || apiUrl == null || apiUrl.scheme != 'https' || apiUrl.userInfo.isNotEmpty || !isFastmailHost) {
       throw const ForwarderException(ForwarderProblem.badResponse);
     }
     final origin = request.origin;

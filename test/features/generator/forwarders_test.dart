@@ -534,5 +534,64 @@ void main() {
     test('does not show the token in the settings', () {
       expect(const ForwarderSettings(token: _token, domain: 'me.dev').toString(), isNot(contains(_token)));
     });
+
+    test('never follows HTTP redirects and rejects 3xx responses as badResponse (KC-H02)', () async {
+      for (final status in [301, 302, 307, 308]) {
+        final fake = _Fake([
+          http.Response('', status, headers: {'location': 'http://attacker.example/steal'}),
+        ]);
+        await expectLater(
+          SimpleLoginForwarder(fake.client).createAlias(const ForwarderSettings(token: _token), _site),
+          _fails(ForwarderProblem.badResponse, status),
+        );
+        expect(fake.requests.single.followRedirects, isFalse);
+      }
+    });
+
+    test('Fastmail pins apiUrl to api.fastmail.com / *.fastmail.com with empty userInfo (KC-H02)', () async {
+      for (final badUrl in [
+        'https://evil.example/jmap/api/',
+        'https://api.fastmail.com.evil.example/jmap/api/',
+        'https://notfastmail.com/jmap/api/',
+        'https://user:pass@api.fastmail.com/jmap/api/',
+        'http://api.fastmail.com/jmap/api/',
+        'https://.fastmail.com/jmap/api/',
+      ]) {
+        final fake = _Fake([
+          _ok({
+            'apiUrl': badUrl,
+            'primaryAccounts': {'https://www.fastmail.com/dev/maskedemail': 'u123'},
+          }, 200),
+        ]);
+        await expectLater(
+          FastmailForwarder(fake.client).createAlias(const ForwarderSettings(token: _token), _site),
+          _fails(ForwarderProblem.badResponse),
+          reason: badUrl,
+        );
+        expect(fake.requests, hasLength(1), reason: 'must not send bearer token to $badUrl');
+      }
+
+      // Valid subdomain under .fastmail.com succeeds
+      final fake = _Fake([
+        _ok({
+          'apiUrl': 'https://eu.api.fastmail.com/jmap/api/',
+          'primaryAccounts': {'https://www.fastmail.com/dev/maskedemail': 'u123'},
+        }, 200),
+        _ok({
+          'methodResponses': [
+            [
+              'MaskedEmail/set',
+              {
+                'created': {
+                  'kemlock': {'email': 'ok@fastmail.com'},
+                },
+              },
+              '0',
+            ],
+          ],
+        }, 200),
+      ]);
+      expect(await FastmailForwarder(fake.client).createAlias(const ForwarderSettings(token: _token), _site), 'ok@fastmail.com');
+    });
   });
 }

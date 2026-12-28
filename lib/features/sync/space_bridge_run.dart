@@ -89,7 +89,7 @@ Future<BridgedRun> runBridged({
           fetchFiles: fetchFiles,
           allowMissingFile: allowMissingFile,
         )
-      : readWebDavOnce(webDav, target, lists, kept, now);
+      : readWebDavOnce(webDav, target, lists, kept, now, allowMissingFile: allowMissingFile);
 
   // 1. The server space first, so a copy it says is closed, or an account that is no member, is known before the file is touched
   KmSyncResult? served;
@@ -119,7 +119,7 @@ Future<BridgedRun> runBridged({
     // what other phones wrote comes in, and never written. The run says the server failed. Both failing is the server's failure,
     // which came first.
     try {
-      final alone = await readWebDavOnce(webDav, target, local, state, now);
+      final alone = await readWebDavOnce(webDav, target, local, state, now, allowMissingFile: allowMissingFile);
       return (
         doc: alone.doc,
         known: alone.known,
@@ -140,7 +140,7 @@ Future<BridgedRun> runBridged({
     // file is read, so what other phones wrote comes in, and never written. The note is left as it is for the person to go
     // through first contact, which the run's problem says; the empty answer of the server space is no deletion of anything
     try {
-      final alone = await readWebDavOnce(webDav, target, local, state, now);
+      final alone = await readWebDavOnce(webDav, target, local, state, now, allowMissingFile: allowMissingFile);
       return (
         doc: alone.doc,
         known: alone.known,
@@ -281,10 +281,30 @@ List<String> _withFileIds(List<String> known, List<String> takenIds, List<String
 }
 
 /// Reads the file once and merges it into [local], writing nothing: what a joining phone does with the copy it found, and a bridged
-/// phone whose server space can't be read, since the chain it can't see may close the copy.
-Future<PersonalRun> readWebDavOnce(WebDav webDav, SyncTarget target, Lists local, ScopeState state, int now) async {
-  final remote = await webDav.readFile(target.dav, target.file);
-  final remoteDoc = remote == null ? null : await decryptSyncFile(remote.text, unb64(target.key));
+/// phone whose server space can't be read, since the chain it can't see may close the copy. As [syncScope], it reads a file that
+/// counts less than the state saw, or lost its count, once more before it stops, and [allowMissingFile] lets the latter in.
+Future<PersonalRun> readWebDavOnce(
+  WebDav webDav,
+  SyncTarget target,
+  Lists local,
+  ScopeState state,
+  int now, {
+  bool allowMissingFile = false,
+}) async {
+  final seen = seenSeq(state.extra);
+  SyncDoc? remoteDoc;
+  for (var attempt = 1; ; attempt++) {
+    final remote = await webDav.readFile(target.dav, target.file);
+    remoteDoc = remote == null ? null : await decryptSyncFile(remote.text, unb64(target.key));
+    final count = remoteDoc?.seq;
+    final uncounted = seen != null && remoteDoc != null && count == null;
+    if ((uncounted && !allowMissingFile) || (seen != null && count != null && count < seen)) {
+      // Perhaps a copy the server hasn't caught up on yet: read it again
+      if (attempt == 1) continue;
+      throw uncounted ? const SyncFileError(SyncFileProblem.missing, uncounted: true) : const SyncFileError(SyncFileProblem.older);
+    }
+    break;
+  }
   final merged = mergeScope(
     await combineKeyCopies(local, remoteDoc, now: now),
     state.known,
@@ -292,7 +312,7 @@ Future<PersonalRun> readWebDavOnce(WebDav webDav, SyncTarget target, Lists local
     now: now,
     deletedAt: state.deletedAt,
   );
-  return (doc: merged.doc, known: merged.known, state: state.extra, missing: const <NoteAttachment>[]);
+  return (doc: merged.doc, known: merged.known, state: withSeenSeq(state.extra, remoteDoc?.seq ?? seen), missing: const <NoteAttachment>[]);
 }
 
 /// [lists] as a document that deletes nothing: what a run that learned nothing from the server returns, so applying it changes nothing.

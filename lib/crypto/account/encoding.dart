@@ -77,14 +77,22 @@ Uint8List u32be(int value) {
 Uint8List u64be(int value) {
   if (value < 0) throw ArgumentError.value(value, 'value', 'does not fit u64');
   return Uint8List(8)
-    ..buffer.asByteData().setUint32(0, value >> 32)
+    ..buffer.asByteData().setUint32(0, value >>> 32)
     ..buffer.asByteData().setUint32(4, value & 0xffffffff);
 }
+
+/// Eight bytes, signed big-endian two's-complement `i64be(value)`.
+Uint8List i64be(int value) => Uint8List(8)
+  ..buffer.asByteData().setUint32(0, (value >> 32) & 0xffffffff)
+  ..buffer.asByteData().setUint32(4, value & 0xffffffff);
 
 /// `lp(x) = u32be(len(x)) || x`, the length-prefixed form of every variable
 /// field inside a hashed or authenticated input, so fields can never run into
 /// each other.
 Uint8List lp(List<int> x) => concatBytes([u32be(x.length), x]);
+
+/// `lp16(x) = u16be(len(x)) || x`, for bounded short variable fields (`len(x) <= 65535`).
+Uint8List lp16(List<int> x) => concatBytes([u16be(x.length), x]);
 
 /// A UUID's 16 raw bytes (RFC 9562 byte order) from its hyphenated lower-case
 /// text. Upper case, braces, a missing hyphen and any other form are refused.
@@ -218,6 +226,19 @@ final class ByteReader {
   int readU16(String what) => ByteData.sublistView(read(2, what)).getUint16(0);
 
   int readU32(String what) => ByteData.sublistView(read(4, what)).getUint32(0);
+
+  int readU64(String what) {
+    final bd = ByteData.sublistView(read(8, what));
+    final hi = bd.getUint32(0);
+    if (hi >= 0x80000000) throw MalformedException('$what: u64 exceeds signed 63-bit int range');
+    return (hi << 32) | bd.getUint32(4);
+  }
+
+  int readI64(String what) {
+    final bd = ByteData.sublistView(read(8, what));
+    final hi = bd.getInt32(0);
+    return (hi << 32) | bd.getUint32(4);
+  }
 
   /// Everything left.
   Uint8List readRest() => read(remaining, 'rest');

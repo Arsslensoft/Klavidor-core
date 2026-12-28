@@ -109,7 +109,7 @@ class BreachRefresh {
   /// past [maxBytes] is dropped there, not read whole first.
   Future<String> _get(Uri url) async {
     Future<http.Response> ask() async {
-      final request = http.Request('GET', url);
+      final request = http.Request('GET', url)..followRedirects = false;
       final agent = userAgent;
       if (agent != null) request.headers['User-Agent'] = await agent();
       return readAnswer(await client.send(request), maxBytes);

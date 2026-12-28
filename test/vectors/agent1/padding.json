@@ -1,0 +1,19 @@
+{
+  "cases": [
+    {
+      "bucket_size": 8192,
+      "name": "control-bucket-8192",
+      "padded_sha256": "1a1a512f80bd0b66567814350839b1c49cadfe4e95ce7c79844bc1affe784071",
+      "payload_hex": "6167656e74312d7061642d636865636b",
+      "prefix_hex": "000000106167656e74312d7061642d636865636b00000000"
+    },
+    {
+      "control_bucket": 8192,
+      "name": "bucket-constants",
+      "release_bucket": 32768,
+      "request_bucket": 16384
+    }
+  ],
+  "format": "agent1/padding",
+  "version": 1
+}

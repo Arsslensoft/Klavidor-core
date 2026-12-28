@@ -1,0 +1,16 @@
+{
+  "cases": [
+    {
+      "git_sign": "b2c4fc909e0072ba29500a033c0073db7d4495222d1cb6b73d5965bfeee623f6",
+      "http_once": "d3deb233054c0114649cc8c4384e23dbc73ab49713b6459e2a03c5e4087bbd97",
+      "mtls_handshake": "58351006af434284c67789d836a973bb598306df46476381a954e5c2a28073ed",
+      "passkey_assert": "139211084bcd2f24de1f02b434e2dc84225e6c9ecea8ab7f6877c9f598bf93aa",
+      "profile_pin": "4bff537c66fc40046d0c4086e2d2d060bfcc080f880f51b0f388c1fc77421842",
+      "profile_run": "ff7e2e1038dad6594e265f47f82752db7ce03a116ad6510f373f7556340f56bd",
+      "ssh_login": "d795b8863348dd17ea3145f52c969bfcea95aded36caaa367c9eac0ba778ebd2",
+      "totp_code": "a3855c5802886ab816ab3521f770b92e2bedd25d9b5f87f8b28cb3b8e0338ebd"
+    }
+  ],
+  "format": "agent1/wysiwys-digest",
+  "version": 1
+}

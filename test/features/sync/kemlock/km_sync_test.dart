@@ -8,7 +8,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:kemlock_core/crypto/account/encoding.dart';
 import 'package:kemlock_core/crypto/account/legacy_ids.dart';
+import 'package:kemlock_core/crypto/account/manifest.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_kinds.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_sync.dart';
@@ -1098,6 +1100,176 @@ void main() {
 
       expect(w.server.items[_b]!.revision, 1);
       expect(w.server.events, isNot(contains('resolve')));
+    });
+  });
+
+  group('KC-N02: excludeKinds client-side enforcement and manifest compatibility', () {
+    test('ignores excluded kinds client-side even if the server ignores excludeKinds', () async {
+      final w = _world();
+      final phone = KmPhone(
+        w.server,
+        clock: w.clock,
+        lists: Lists(accounts: [acct(_a)]),
+      );
+      await phone.run();
+
+      // Write an agent-receipt-batch item on the server; FakeKemlockServer does not filter excludeKinds
+      final sealedBatch = await phone.crypto.sealItem(
+        itemId: _c,
+        revision: 1,
+        kind: KmKind.agentReceiptBatch,
+        plaintext: Uint8List.fromList(utf8.encode('{"batch":1}')),
+      );
+      w.server.write(id: _c, kind: KmKind.agentReceiptBatch, revision: 1, ciphertext: sealedBatch.ciphertext, itemKey: sealedBatch.itemKey);
+
+      // Browser syncs with excludeKinds: [KmKind.agentReceiptBatch]
+      final browser = KmPhone(w.server, clock: w.clock, crypto: phone.crypto.alike(), excludeKinds: const [KmKind.agentReceiptBatch]);
+      await browser.run();
+
+      expect(browser.ids, [_a]);
+      expect(browser.cache.items.containsKey(_c), isFalse, reason: 'excluded kind must be ignored client-side');
+    });
+
+    test('mobile signing with agent-receipt-batch and browser excluding it agree on the manifest without ItemVerdict.missing', () async {
+      final w = _world();
+      final mobile = KmPhone(
+        w.server,
+        clock: w.clock,
+        lists: Lists(accounts: [acct(_a)]),
+      );
+      await mobile.run();
+
+      // Add an agent-receipt-batch item and let mobile sync + write another item to re-sign the manifest
+      final sealedBatch = await mobile.crypto.sealItem(
+        itemId: _c,
+        revision: 1,
+        kind: KmKind.agentReceiptBatch,
+        plaintext: Uint8List.fromList(utf8.encode('{"batch":1}')),
+      );
+      w.server.write(id: _c, kind: KmKind.agentReceiptBatch, revision: 1, ciphertext: sealedBatch.ciphertext, itemKey: sealedBatch.itemKey);
+      mobile.lists = Lists(accounts: [acct(_a)], logins: [login(_b)]);
+      await mobile.run();
+
+      // Mobile cached the receipt batch, kept outside the signed manifest
+      expect(mobile.cache.items[_c]?.kind, KmKind.agentReceiptBatch);
+      expect(mobile.cache.items[_c]?.outsideManifest, isTrue);
+
+      // Server honors excludeKinds by omitting agent-receipt-batch for browser
+      w.server.respond = (request) async {
+        if (request.url.path.endsWith('/sync') && request.url.queryParameters['excludeKinds'] == KmKind.agentReceiptBatch) {
+          final raw = await w.server.handle(request);
+          if (raw.statusCode != 200) return raw;
+          final body = jsonDecode(raw.body) as Map<String, Object?>;
+          body['items'] = [
+            for (final item in body['items']! as List<Object?>)
+              if ((item! as Map<String, Object?>)['kind'] != KmKind.agentReceiptBatch) item,
+          ];
+          return http.Response(jsonEncode(body), 200, headers: raw.headers);
+        }
+        return w.server.handle(request);
+      };
+
+      final browser = KmPhone(w.server, clock: w.clock, crypto: mobile.crypto.alike(), excludeKinds: const [KmKind.agentReceiptBatch]);
+      await browser.run();
+      expect(browser.ids, unorderedEquals([_a, _b]));
+      expect(browser.cache.items.containsKey(_c), isFalse);
+
+      // Browser edits an item and signs a new manifest; mobile verifies it cleanly too
+      browser.lists = Lists(
+        accounts: [acct(_a)],
+        logins: [login(_b, password: 'updated', updatedAt: w.clock.ms + 5000)],
+      );
+      await browser.run();
+      await mobile.run();
+      expect(mobile.lists.logins.single.password, 'updated');
+    });
+
+    test('a batch that an older version listed is compared as any item, and not missed once it is listed no more', () async {
+      final w = _world();
+      final phone = KmPhone(
+        w.server,
+        clock: w.clock,
+        lists: Lists(accounts: [acct(_a)]),
+      );
+      await phone.run();
+
+      final sealedBatch = await phone.crypto.sealItem(
+        itemId: _c,
+        revision: 1,
+        kind: KmKind.agentReceiptBatch,
+        plaintext: Uint8List.fromList(utf8.encode('{"batch":1}')),
+      );
+      w.server.write(id: _c, kind: KmKind.agentReceiptBatch, revision: 1, ciphertext: sealedBatch.ciphertext, itemKey: sealedBatch.itemKey);
+
+      // An older version lists every item it holds, this kind too
+      Future<void> listAsOlder(int batchRevision) async {
+        final listed = Manifest.parse(b64urlDecode(w.server.manifest!['manifest']!));
+        final signed = await phone.crypto.signManifest(
+          Manifest(
+            owner: phone.crypto.owner,
+            counter: listed.counter + 1,
+            entries: [
+              for (final entry in listed.entries)
+                if (uuidText(entry.itemId) != _c) entry,
+              ManifestEntry.forItem(itemId: uuidBytes(_c), revision: batchRevision, ciphertext: sealedBatch.ciphertext),
+            ],
+          ),
+        );
+        w.server.manifest = {'manifest': b64urlEncode(signed.bytes), 'signature': b64urlEncode(signed.signature)};
+        w.server.manifestCounter = listed.counter + 1;
+      }
+
+      await listAsOlder(1);
+      await phone.run();
+      expect(phone.cache.items[_c]?.kind, KmKind.agentReceiptBatch);
+      expect(phone.cache.items[_c]?.heldSince, isNull);
+
+      // This version's next list leaves the batch out, which is no fault
+      phone.lists = Lists(accounts: [acct(_a)], logins: [login(_b)]);
+      await phone.run();
+      final signed = Manifest.parse(b64urlDecode(w.server.manifest!['manifest']!));
+      expect(signed.entryFor(uuidBytes(_c)), isNull);
+      await phone.run();
+      expect(phone.lists.logins.single.id, _b);
+
+      // Listed at a revision the server doesn't serve: older data, as for any item
+      await listAsOlder(2);
+      await expectLater(phone.run(), throwsA(isA<KmSyncError>().having((e) => e.issue, 'issue', KmSyncIssue.older)));
+    });
+
+    test('full-sync _forget preserves cached items whose kind is in excludeKinds', () async {
+      final w = _world();
+      final phone = KmPhone(
+        w.server,
+        clock: w.clock,
+        lists: Lists(accounts: [acct(_a)], logins: [login(_b)]),
+      );
+      await phone.run();
+      expect(phone.cache.items.containsKey(_b), isTrue);
+
+      // Force full sync on a client that now excludes 'login' and server omits 'login'
+      w.server.staleBefore = 1 << 30;
+      w.server.respond = (request) async {
+        if (request.url.path.endsWith('/sync') && request.url.queryParameters['excludeKinds'] == KmKind.login) {
+          final raw = await w.server.handle(request);
+          if (raw.statusCode != 200) return raw;
+          final body = jsonDecode(raw.body) as Map<String, Object?>;
+          body['items'] = [
+            for (final item in body['items']! as List<Object?>)
+              if ((item! as Map<String, Object?>)['kind'] != KmKind.login) item,
+          ];
+          return http.Response(jsonEncode(body), 200, headers: raw.headers);
+        }
+        return w.server.handle(request);
+      };
+
+      final excluding =
+          KmPhone(w.server, clock: w.clock, crypto: phone.crypto.alike(), lists: phone.lists, excludeKinds: const [KmKind.login])
+            ..stored = phone.stored
+            ..state = phone.state;
+
+      await excluding.run();
+      expect(excluding.cache.items[_b]?.deleted, isFalse, reason: 'excluded cached item must not be forgotten or tombstoned');
     });
   });
 }

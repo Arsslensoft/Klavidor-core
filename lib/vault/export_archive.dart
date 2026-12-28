@@ -181,19 +181,66 @@ class ExportArchive {
   final Map<String, Uint8List Function()> files;
 }
 
-/// Reads an archive made by [writeExportArchive], or by unzipping and
-/// zipping one again. Throws [ExportArchiveError] for one over the limits,
-/// with an entry of another name, without `export.json`, or damaged.
-ExportArchive readExportArchive(Uint8List bytes) {
-  final Archive archive;
+/// Reads the central directory of a ZIP archive without eagerly decompressing any
+/// entry (unlike [ZipDecoder.decodeBytes], which eagerly inflates Unix symlink
+/// entries into RAM). Rejects archives that are damaged, empty, exceed [maxEntries],
+/// or contain a Unix symlink entry, and constructs lazy [ArchiveFile] entries
+/// directly from [ZipDirectory.fileHeaders].
+Archive decodeSafeZipArchive(Uint8List bytes, {int maxEntries = archiveEntryLimit}) {
+  final input = InputMemoryStream(bytes, byteOrder: ByteOrder.littleEndian);
+  final directory = ZipDirectory();
+  final headers = <ZipFileHeader>[];
   try {
-    archive = ZipDecoder().decodeBytes(bytes);
+    for (final zfh in directory.headers(input)) {
+      if (headers.length >= maxEntries) {
+        throw const ExportArchiveError(ExportArchiveProblem.tooManyEntries);
+      }
+      final entryMode = zfh.externalFileAttributes >> 16;
+      if ((zfh.versionMadeBy >> 8) == 3 && (entryMode & 0xf000) == 0xa000) {
+        throw ExportArchiveError(ExportArchiveProblem.unexpectedEntry, zfh.filename);
+      }
+      headers.add(zfh);
+    }
+  } on ExportArchiveError {
+    rethrow;
   } catch (_) {
     throw const ExportArchiveError(ExportArchiveProblem.damaged);
   }
   // A zip header with nothing readable after it decodes as no entries at all
-  if (archive.isEmpty) throw const ExportArchiveError(ExportArchiveProblem.damaged);
-  if (archive.length > archiveEntryLimit) throw const ExportArchiveError(ExportArchiveProblem.tooManyEntries);
+  if (headers.isEmpty) throw const ExportArchiveError(ExportArchiveProblem.damaged);
+
+  final archive = Archive();
+  try {
+    for (final zfh in headers) {
+      final zf = zfh.file;
+      if (zf == null) throw const ExportArchiveError(ExportArchiveProblem.damaged);
+      final mode = zfh.externalFileAttributes;
+      final entryMode = mode >> 16;
+      final isDirectory =
+          zf.filename.endsWith('/') ||
+          zf.filename.endsWith('\\') ||
+          ((zfh.versionMadeBy >> 8) == 0 && (mode & 0x10) != 0) ||
+          ((zfh.versionMadeBy >> 8) == 3 && (entryMode & 0xf000) == 0x4000);
+      final filename = zf.filename;
+      final entry = isDirectory ? ArchiveFile.directory(filename) : ArchiveFile.file(filename, zf.uncompressedSize, zf);
+      entry.compression = zf.compressionMethod;
+      if (entryMode != 0) entry.mode = entryMode;
+      entry.crc32 = zf.hasCrc32 ? zf.crc32 : null;
+      archive.add(entry);
+    }
+  } on ExportArchiveError {
+    rethrow;
+  } catch (_) {
+    throw const ExportArchiveError(ExportArchiveProblem.damaged);
+  }
+  return archive;
+}
+
+/// Reads an archive made by [writeExportArchive], or by unzipping and
+/// zipping one again. Throws [ExportArchiveError] for one over the limits,
+/// with an entry of another name, without `export.json`, or damaged.
+ExportArchive readExportArchive(Uint8List bytes) {
+  final archive = decodeSafeZipArchive(bytes, maxEntries: archiveEntryLimit);
 
   // Every name and size first, from the archive's directory, before any content is read
   ArchiveFile? json;
