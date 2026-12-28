@@ -1496,10 +1496,14 @@ class KmSignIn {
 
   /// Whether the server's profile says the account has no password; false when local pins or held keys
   /// prove the account has a password, or when the server can't be asked.
+  ///
+  /// The pins and the `KL1-` key are the typed address's, and a passkey may sign in another account: they say nothing
+  /// of an account that is not [secretKeyAccountId]. Where the host can't say which that is, they count.
   Future<bool> _hasNoPassword(KmSession session) async {
-    if (minSecretKeyVersion > 0 || minAuthProtocolVersion > 1 || secretKey != null || _heldKeyFor(session.userId) != null) {
-      return false;
-    }
+    final owner = secretKeyAccountId;
+    final mayBeTyped = owner == null || owner.toLowerCase() == session.userId.toLowerCase();
+    if (mayBeTyped && (minSecretKeyVersion > 0 || minAuthProtocolVersion > 1 || secretKey != null)) return false;
+    if (_heldKeyFor(session.userId) != null) return false;
     try {
       final profile = await api.call('GET', server, '/account/profile', token: session.tokens.access);
       return profile?['hasPassword'] == false;

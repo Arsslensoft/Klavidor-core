@@ -377,6 +377,25 @@ void main() {
       }
     });
 
+    test('pins of the typed address count for its own account, not for another the passkey signs in', () async {
+      for (final (heldFor, offered) in [(_userId.toUpperCase(), false), ('11111111-2222-4333-8444-555555555555', true)]) {
+        final server = _server(await _oldCopy())..profile = {'hasPassword': false};
+        final prompts = _Prompts(nothing: true);
+
+        await _signIn(
+          server,
+          marks: MemoryKmMarks(),
+          secretKey: KmSecretKey.generate(),
+          heldFor: heldFor,
+          minSecretKeyVersion: 2,
+          minAuthProtocolVersion: 2,
+          prompts: prompts,
+        );
+
+        expect(prompts.offered, offered, reason: heldFor);
+      }
+    });
+
     test('a refusal the person takes back is followed by the comparison', () async {
       final marks = MemoryKmMarks();
       await marks.notePrfWrap2(_credential);
