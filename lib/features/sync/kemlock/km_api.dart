@@ -1038,24 +1038,12 @@ class KmApi {
   // server: to confirm
   // `/config`'s `features` has no name for the POST route yet. When it has one, gate on it instead of the cursor's
   // length, so the `GET` stays for a server that doesn't list it.
-  Future<KmSyncPage?> sync(
-    Uri server,
-    String token, {
-    String? since,
-    int limit = batchSize,
-    Iterable<String>? excludeKinds,
-  }) async {
+  Future<KmSyncPage?> sync(Uri server, String token, {String? since, int limit = batchSize, Iterable<String>? excludeKinds}) async {
     final excluded = _formatExcludeKinds(excludeKinds);
     http.Response? res;
     if (since != null && since.length > postCursorLength) {
       final postUrl = excluded == null ? _api(server, '/sync') : _api(server, '/sync').replace(queryParameters: {'excludeKinds': excluded});
-      final posted = await _send(
-        'POST',
-        postUrl,
-        token: token,
-        json: {'since': since, 'limit': limit},
-        maxBytes: maxPageBytes,
-      );
+      final posted = await _send('POST', postUrl, token: token, json: {'since': since, 'limit': limit}, maxBytes: maxPageBytes);
       if (posted.statusCode != 404 && posted.statusCode != 405) res = posted;
     }
     res ??= await _send(

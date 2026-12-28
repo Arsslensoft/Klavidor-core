@@ -29,10 +29,7 @@ import 'account/sig2.dart';
 /// expanded keys inside the isolate after draining in-flight calls) and
 /// [dispose] when shutting down.
 final class Agent1CryptoWorker {
-  Agent1CryptoWorker({
-    this.maxEntries = Agent1ExpandedKeyCache.defaultMaxEntries,
-    this.idleTtl,
-  }) {
+  Agent1CryptoWorker({this.maxEntries = Agent1ExpandedKeyCache.defaultMaxEntries, this.idleTtl}) {
     if (maxEntries < 1) throw ArgumentError.value(maxEntries, 'maxEntries', 'must be >= 1');
     if (idleTtl != null && idleTtl!.isNegative) {
       throw ArgumentError.value(idleTtl, 'idleTtl', 'must not be negative');
@@ -185,11 +182,7 @@ final class Agent1CryptoWorker {
   }
 
   /// Expands and caches a 64-byte signing private key inside the worker isolate under [keyId].
-  Future<Uint8List> unlockSigningKey({
-    required String keyId,
-    SigSuite suite = SigSuite.sig2,
-    required Uint8List privateKey,
-  }) async {
+  Future<Uint8List> unlockSigningKey({required String keyId, SigSuite suite = SigSuite.sig2, required Uint8List privateKey}) async {
     final res = await _call<TransferableTypedData>('unlockSigningKey', {
       'keyId': keyId,
       'suite': suite.toWireByte(),
@@ -200,10 +193,7 @@ final class Agent1CryptoWorker {
 
   /// Expands and caches a 96-byte `kx1` private key inside the worker isolate under [keyId].
   Future<Uint8List> unlockKxKey({required String keyId, required Uint8List privateKey}) async {
-    final res = await _call<TransferableTypedData>('unlockKxKey', {
-      'keyId': keyId,
-      'privateKey': _transferCopy(privateKey),
-    });
+    final res = await _call<TransferableTypedData>('unlockKxKey', {'keyId': keyId, 'privateKey': _transferCopy(privateKey)});
     return _materialize(res);
   }
 
@@ -242,12 +232,7 @@ final class Agent1CryptoWorker {
   }
 
   /// Signs [message] under [context] using the cached expanded signing key [keyId].
-  Future<Uint8List> sign({
-    required String keyId,
-    required String context,
-    required List<int> message,
-    Uint8List? randomness,
-  }) async {
+  Future<Uint8List> sign({required String keyId, required String context, required List<int> message, Uint8List? randomness}) async {
     final res = await _call<TransferableTypedData>('sign', {
       'keyId': keyId,
       'context': context,
@@ -258,17 +243,13 @@ final class Agent1CryptoWorker {
   }
 
   /// Verifies a `sig1`/`sig2` signature over [message] under [context].
-  Future<bool> verify({
-    required Uint8List publicKey,
-    required String context,
-    required List<int> message,
-    required Uint8List signature,
-  }) => _call<bool>('verify', {
-    'publicKey': _transferCopy(publicKey),
-    'context': context,
-    'message': _transferCopy(message),
-    'signature': _transferCopy(signature),
-  });
+  Future<bool> verify({required Uint8List publicKey, required String context, required List<int> message, required Uint8List signature}) =>
+      _call<bool>('verify', {
+        'publicKey': _transferCopy(publicKey),
+        'context': context,
+        'message': _transferCopy(message),
+        'signature': _transferCopy(signature),
+      });
 
   /// Seals [plaintext] to [publicKey] under [context] and [aad].
   Future<Uint8List> sealBox({
@@ -287,12 +268,7 @@ final class Agent1CryptoWorker {
   }
 
   /// Opens [box] using the cached expanded `kx1` private key [keyId].
-  Future<Uint8List> openBox({
-    required String keyId,
-    required String context,
-    List<int> aad = const [],
-    required Uint8List box,
-  }) async {
+  Future<Uint8List> openBox({required String keyId, required String context, List<int> aad = const [], required Uint8List box}) async {
     final res = await _call<TransferableTypedData>('openBox', {
       'keyId': keyId,
       'context': context,
@@ -660,11 +636,9 @@ Future<Object?> _dispatch(Agent1ExpandedKeyCache cache, String op, Map<String, O
       final rawRand = args['randomness'] as TransferableTypedData?;
       final rand = rawRand == null ? null : _materialize(rawRand);
       try {
-        final sig = await cache.requireSigningKey(args['keyId']! as String).sign(
-          message,
-          context: args['context']! as String,
-          randomness: rand,
-        );
+        final sig = await cache
+            .requireSigningKey(args['keyId']! as String)
+            .sign(message, context: args['context']! as String, randomness: rand);
         return _transferOwned(sig);
       } finally {
         wipe(message);
@@ -764,10 +738,7 @@ Future<Object?> _dispatch(Agent1ExpandedKeyCache cache, String op, Map<String, O
       final rand = rawRand == null ? null : _materialize(rawRand);
       try {
         final env = AgentVaultEnvelope.decode(raw);
-        final signed = await env.signExpanded(
-          cache.requireSigningKey(args['approverSigKeyId']! as String),
-          randomness: rand,
-        );
+        final signed = await env.signExpanded(cache.requireSigningKey(args['approverSigKeyId']! as String), randomness: rand);
         return _transferOwned(signed);
       } finally {
         wipe(raw);
@@ -841,12 +812,7 @@ Future<Object?> _dispatch(Agent1ExpandedKeyCache cache, String op, Map<String, O
       final rawRand = args['randomness'] as TransferableTypedData?;
       final rand = rawRand == null ? null : _materialize(rawRand);
       try {
-        final signed = await signEnrollCandidate(
-          entry: entry,
-          candidateApproverSk: sk,
-          kEnroll: kEnroll,
-          randomness: rand,
-        );
+        final signed = await signEnrollCandidate(entry: entry, candidateApproverSk: sk, kEnroll: kEnroll, randomness: rand);
         return <Object?>[_transferOwned(signed.entryBytes), _transferOwned(signed.signature), signed.mac];
       } finally {
         wipe(sk);

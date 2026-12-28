@@ -110,16 +110,7 @@ const _mlDsa87 = _Params(
 /// and the secret-vector NTT transforms. Call [dispose] when locking the session
 /// to zeroize `s1_hat`, `s2_hat`, `t0_hat`, and `key`.
 final class ExpandedMlDsaSecretKey {
-  ExpandedMlDsaSecretKey._(
-    this._p,
-    this.publicKey,
-    this._aHat,
-    this._s1Hat,
-    this._s2Hat,
-    this._t0Hat,
-    this._key,
-    this._tr,
-  );
+  ExpandedMlDsaSecretKey._(this._p, this.publicKey, this._aHat, this._s1Hat, this._s2Hat, this._t0Hat, this._key, this._tr);
 
   final _Params _p;
   final Uint8List publicKey;
@@ -331,16 +322,7 @@ ExpandedMlDsaSecretKey _expandSecretKey(_Params p, Uint8List secretKey) {
   if (!_sameBytes(shake256(publicKey, 64), tr)) throw ArgumentError('ML-DSA: tr does not match the public key');
   final s2Hat = [for (final s in s2) _ntt(s)];
   final t0Hat = [for (final t in t0) _ntt(t)];
-  return ExpandedMlDsaSecretKey._(
-    p,
-    publicKey,
-    aHat,
-    s1Hat,
-    s2Hat,
-    t0Hat,
-    Uint8List.fromList(key),
-    Uint8List.fromList(tr),
-  );
+  return ExpandedMlDsaSecretKey._(p, publicKey, aHat, s1Hat, s2Hat, t0Hat, Uint8List.fromList(key), Uint8List.fromList(tr));
 }
 
 Uint8List _sign(_Params p, Uint8List secretKey, List<int> message, {required List<int> context, Uint8List? randomness}) {
@@ -405,17 +387,7 @@ Uint8List _signInternal(_Params p, Uint8List secretKey, Uint8List mPrime, Uint8L
   final s1Hat = [for (final s in s1) _ntt(s)];
   final s2Hat = [for (final s in s2) _ntt(s)];
   final t0Hat = [for (final t in t0) _ntt(t)];
-  return _signWithPrecomputed(
-    p,
-    aHat: aHat,
-    s1Hat: s1Hat,
-    s2Hat: s2Hat,
-    t0Hat: t0Hat,
-    key: key,
-    tr: tr,
-    mPrime: mPrime,
-    rnd: rnd,
-  );
+  return _signWithPrecomputed(p, aHat: aHat, s1Hat: s1Hat, s2Hat: s2Hat, t0Hat: t0Hat, key: key, tr: tr, mPrime: mPrime, rnd: rnd);
 }
 
 Uint8List _signWithPrecomputed(
@@ -549,12 +521,7 @@ Uint8List _commitment(_Params p, Uint8List mu, List<Int32List> w1) =>
   return _tFromExpanded(p, aHat, s1Hat, s2);
 }
 
-(List<Int32List>, List<Int32List>) _tFromExpanded(
-  _Params p,
-  List<List<Int32List>> aHat,
-  List<Int32List> s1Hat,
-  List<Int32List> s2,
-) {
+(List<Int32List>, List<Int32List>) _tFromExpanded(_Params p, List<List<Int32List>> aHat, List<Int32List> s1Hat, List<Int32List> s2) {
   final t1 = <Int32List>[];
   final t0 = <Int32List>[];
   for (var r = 0; r < p.k; r++) {

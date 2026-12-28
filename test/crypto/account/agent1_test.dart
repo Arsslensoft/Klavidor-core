@@ -1058,6 +1058,30 @@ void main() {
       );
       expect(badDeny.encode, throwsA(isA<MalformedException>()));
 
+      // A profile pin carries no narrowed policy, and no release names epoch 0, as the runner refuses both.
+      AgentReleaseBody pin({int epoch = 1, List<int> policy = const []}) => AgentReleaseBody(
+        sigSuite: SigSuite.sig2,
+        requestBodyHash: sealed.bodyHash,
+        accountId: accountId,
+        runnerId: runnerId,
+        requestId: req.requestId,
+        approverId: p1.entry.approverId,
+        approverEpoch: epoch,
+        decision: Decision.approve,
+        securityClass: SecurityClass.none,
+        itemId: Uint8List(16),
+        actionDigestBound: digest,
+        narrowedFlags: 0,
+        issuedAt: 1800000020,
+        expiresAt: 0,
+        narrowedPolicyJson: policy,
+        payloadKind: PayloadKind.profilePinAck,
+        payloadBytes: const [],
+      );
+      expect(pin().encode(), isNotEmpty);
+      expect(pin(policy: utf8.encode('{}')).encode, throwsA(isA<MalformedException>()));
+      expect(pin(epoch: 0).encode, throwsA(isA<MalformedException>()));
+
       // rawCdpGranted without rawCdpRequested MUST fail.
       final badCdpRel = AgentReleaseBody(
         sigSuite: SigSuite.sig2,

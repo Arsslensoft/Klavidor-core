@@ -120,10 +120,7 @@ void main() {
       phoneBindingHash: randomBytes(32),
       issuedAt: 1800000030,
     );
-    final signedCommit = await commitBody.signAndMac(
-      runnerSigKey: runnerSig.privateKey,
-      kPairRunner: pairKeys.kPairRunner,
-    );
+    final signedCommit = await commitBody.signAndMac(runnerSigKey: runnerSig.privateKey, kPairRunner: pairKeys.kPairRunner);
     final verifiedCommit = await worker.verifyRunnerPairCommit(
       bodyBytes: signedCommit.bodyBytes,
       runnerSig: signedCommit.signature,

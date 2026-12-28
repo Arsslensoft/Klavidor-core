@@ -88,11 +88,7 @@ void main() {
       seenMulti,
     ).sync(_server, 't', since: 'c1', limit: 50, excludeKinds: const ['agent-receipt-batch', 'agent-inbox-login', 'agent-receipt-batch']);
     expect(seenMulti.single.method, 'GET');
-    expect(seenMulti.single.url.queryParameters, {
-      'since': 'c1',
-      'limit': '50',
-      'excludeKinds': 'agent-receipt-batch,agent-inbox-login',
-    });
+    expect(seenMulti.single.url.queryParameters, {'since': 'c1', 'limit': '50', 'excludeKinds': 'agent-receipt-batch,agent-inbox-login'});
 
     final seenPost = <http.Request>[];
     await _api((_) async => _page(), seenPost).sync(_server, 't', since: long, limit: 100, excludeKinds: const ['agent-receipt-batch']);
@@ -104,9 +100,6 @@ void main() {
     await _api((_) async => _page(), seenEmpty).sync(_server, 't', excludeKinds: const []);
     expect(seenEmpty.single.url.queryParameters, {'limit': '500'});
 
-    expect(
-      () => _api((_) async => _page(), []).sync(_server, 't', excludeKinds: const ['bad kind!']),
-      throwsArgumentError,
-    );
+    expect(() => _api((_) async => _page(), []).sync(_server, 't', excludeKinds: const ['bad kind!']), throwsArgumentError);
   });
 }

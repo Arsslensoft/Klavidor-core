@@ -246,8 +246,8 @@ final class HybridEnvelope {
 /// skip repeated polynomial matrix expansion and NTT transforms.
 ///
 /// Enforces a bounded [maxEntries] LRU capacity (default [defaultMaxEntries] = 32)
-/// and an optional [idleTtl] after which idle entries are automatically zeroized
-/// and evicted. Call [lock] when locking the app or ending a biometric window
+/// and an optional [idleTtl]: entries idle for longer are zeroized and evicted the
+/// next time the cache is used, not by a timer. Call [lock] when locking the app or ending a biometric window
 /// to zeroize every cached key immediately.
 final class Agent1ExpandedKeyCache {
   Agent1ExpandedKeyCache({this.maxEntries = defaultMaxEntries, this.idleTtl, this.clock = DateTime.now}) {

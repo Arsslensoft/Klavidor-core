@@ -341,12 +341,7 @@ Uint8List wysiwysProfileRunDigest({
 Uint8List wysiwysTotpDigest({required List<int> parentRequestId, required String signInHost}) {
   requireLength(parentRequestId, 16, 'parentRequestId');
   return _sha256(
-    concatBytes([
-      label(_labelWysiwys),
-      u8(ActionKind.totpCode.wireByte),
-      parentRequestId,
-      lp(utf8.encode(_asciiLower(signInHost))),
-    ]),
+    concatBytes([label(_labelWysiwys), u8(ActionKind.totpCode.wireByte), parentRequestId, lp(utf8.encode(_asciiLower(signInHost)))]),
   );
 }
 
@@ -384,15 +379,7 @@ Uint8List wysiwysGitSignDigest({required String objectType, required List<int> g
     throw MalformedException('git_sign objectType must be "commit" or "tag", got "$objectType"');
   }
   final digest512 = _sha512(gitObjectBytes);
-  return _sha256(
-    concatBytes([
-      label(_labelWysiwys),
-      u8(ActionKind.gitSign.wireByte),
-      lp(label(objectType)),
-      lp(label('git')),
-      digest512,
-    ]),
-  );
+  return _sha256(concatBytes([label(_labelWysiwys), u8(ActionKind.gitSign.wireByte), lp(label(objectType)), lp(label('git')), digest512]));
 }
 
 /// Computes canonical `action_digest` for `0x0A mtls_handshake` (§5.2).
@@ -417,20 +404,10 @@ Uint8List wysiwysMtlsDigest({
 }
 
 /// Computes canonical `action_digest` for `0x0B profile_pin` (§5.2).
-Uint8List wysiwysProfilePinDigest({
-  required List<int> profileManifestHash,
-  required List<int> prevProfileManifestHash,
-}) {
+Uint8List wysiwysProfilePinDigest({required List<int> profileManifestHash, required List<int> prevProfileManifestHash}) {
   requireLength(profileManifestHash, 32, 'profileManifestHash');
   requireLength(prevProfileManifestHash, 32, 'prevProfileManifestHash');
-  return _sha256(
-    concatBytes([
-      label(_labelWysiwys),
-      u8(ActionKind.profilePin.wireByte),
-      profileManifestHash,
-      prevProfileManifestHash,
-    ]),
-  );
+  return _sha256(concatBytes([label(_labelWysiwys), u8(ActionKind.profilePin.wireByte), profileManifestHash, prevProfileManifestHash]));
 }
 
 /// Unpadded `AgentRequestBody` (§5.3).
@@ -896,10 +873,11 @@ final class AgentReleaseBody {
   final Uint8List payloadBytes;
 
   void validateInternal() {
-    if ((narrowedFlags & ~Agent1ReleaseFlags.knownMask) != 0 ||
+    if (approverEpoch < 1 ||
+        (narrowedFlags & ~Agent1ReleaseFlags.knownMask) != 0 ||
         narrowedPolicyJson.length > agent1MaxNarrowedPolicyBytes ||
         payloadBytes.length > agent1MaxReleasePayloadBytes) {
-      throw const MalformedException('AgentReleaseBody flags or payload lengths out of range');
+      throw const MalformedException('AgentReleaseBody epoch, flags or payload lengths out of range');
     }
     switch (decision) {
       case Decision.deny:
@@ -919,8 +897,10 @@ final class AgentReleaseBody {
       case Decision.approve:
         switch (securityClass) {
           case SecurityClass.none:
-            if (payloadKind != PayloadKind.profilePinAck || expiresAt != 0) {
-              throw const MalformedException('SecurityClass.none approval requires profilePinAck and expiresAt == 0');
+            if (payloadKind != PayloadKind.profilePinAck || expiresAt != 0 || narrowedPolicyJson.isNotEmpty) {
+              throw const MalformedException(
+                'SecurityClass.none approval requires profilePinAck, expiresAt == 0 and empty narrowedPolicyJson',
+              );
             }
           case SecurityClass.classA:
             if (expiresAt != 0 || narrowedPolicyJson.isNotEmpty) {
@@ -1156,8 +1136,7 @@ final class AgentReleaseBody {
 
       if (body.decision == Decision.approve) {
         // WYSIWYS digest binding.
-        if ((request.flags & Agent1RequestFlags.wysiwysPresent) != 0 &&
-            !constantTimeEquals(body.actionDigestBound, request.actionDigest)) {
+        if ((request.flags & Agent1RequestFlags.wysiwysPresent) != 0 && !constantTimeEquals(body.actionDigestBound, request.actionDigest)) {
           throw const CorruptedException('AgentRelease action_digest_bound does not match request');
         }
         // Cross-field consistency matrix (§5.4 step 5).
@@ -1169,8 +1148,7 @@ final class AgentReleaseBody {
           if (now >= body.expiresAt) {
             throw const CorruptedException('AgentRelease approval is already expired');
           }
-          if (request.requestedDurationSec > 0 &&
-              _spanOutOfRange(body.issuedAt, body.expiresAt, request.requestedDurationSec)) {
+          if (request.requestedDurationSec > 0 && _spanOutOfRange(body.issuedAt, body.expiresAt, request.requestedDurationSec)) {
             throw const CorruptedException('AgentRelease duration exceeds requested_duration_sec');
           }
         }
@@ -1496,10 +1474,7 @@ Uint8List _encodeReceiptBatchBody(List<AuditReceiptBody> receipts) {
 }
 
 /// Verifies a checkpoint-signed `agent-receipt-batch` and its internal hash chain.
-Future<List<AuditReceiptBody>> verifyReceiptBatch({
-  required Uint8List approverSigPk,
-  required List<int> signedBatch,
-}) async {
+Future<List<AuditReceiptBody>> verifyReceiptBatch({required Uint8List approverSigPk, required List<int> signedBatch}) async {
   final (suite: _, body: bodyBytes) = await verifySignedEnvelope(
     publicKey: approverSigPk,
     context: SignContext.agentReceiptBatch,
@@ -1602,11 +1577,7 @@ final class AgentNoticeBody {
   }
 
   /// Signs once by `runner_sig`, pads to 16,384 B, and hybrid-seals to all active enrolled phones.
-  Future<HybridEnvelope> seal({
-    required Uint8List runnerSigKey,
-    required ApproverSetBody approvers,
-    Uint8List? sigRandomness,
-  }) async {
+  Future<HybridEnvelope> seal({required Uint8List runnerSigKey, required ApproverSetBody approvers, Uint8List? sigRandomness}) async {
     if (!constantTimeEquals(approvers.accountId, accountId)) {
       throw const MalformedException('approvers accountId does not match notice accountId');
     }
@@ -1726,14 +1697,8 @@ final class AgentNoticeBody {
       constantTimeEquals(extraPayloadBytes, other.extraPayloadBytes);
 
   @override
-  int get hashCode => Object.hash(
-    sigSuite,
-    Object.hashAll(accountId),
-    Object.hashAll(runnerId),
-    Object.hashAll(requestId),
-    noticeKind,
-    issuedAt,
-  );
+  int get hashCode =>
+      Object.hash(sigSuite, Object.hashAll(accountId), Object.hashAll(runnerId), Object.hashAll(requestId), noticeKind, issuedAt);
 }
 
 Uint8List _controlAad(List<int> accountId, List<int> runnerId, List<int> controlId) => concatBytes([accountId, runnerId, controlId]);
@@ -1896,12 +1861,7 @@ final class RunnerControlBody {
   }) async {
     if (signingKey.suite != sigSuite) throw const MalformedException('signing key suite mismatch');
     final ctx = signingContext();
-    final signed = await encodeSignedEnvelopeExpanded(
-      signingKey: signingKey,
-      context: ctx,
-      body: encode(),
-      randomness: sigRandomness,
-    );
+    final signed = await encodeSignedEnvelopeExpanded(signingKey: signingKey, context: ctx, body: encode(), randomness: sigRandomness);
     final padded = agent1Pad(signed, agent1ControlBucketSize);
     final aad = _controlAad(accountId, runnerId, controlId);
     return sb.sealBox(runnerKxPk, padded, context: sb.SealContext.agentControlBox, aad: aad);

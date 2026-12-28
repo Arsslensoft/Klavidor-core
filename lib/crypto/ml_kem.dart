@@ -49,15 +49,7 @@ const _mlKem1024 = _Params(4, 2, 2, 11, 5);
 /// ML-KEM-1024), `sha3_256(publicKey)`, and 12-bit polynomial decoding. Call
 /// [dispose] when locking the session to zeroize `s_hat` and `z`.
 final class ExpandedMlKemSecretKey {
-  ExpandedMlKemSecretKey._(
-    this._p,
-    this.publicKey,
-    this._aHat,
-    this._tHat,
-    this._sHat,
-    this._pkHash,
-    this._z,
-  );
+  ExpandedMlKemSecretKey._(this._p, this.publicKey, this._aHat, this._tHat, this._sHat, this._pkHash, this._z);
 
   final _Params _p;
   final Uint8List publicKey;
@@ -269,11 +261,7 @@ ExpandedMlKemSecretKey _expandKemSecretKey(_Params p, Uint8List secretKey) {
   return ExpandedMlKemSecretKey._(p, publicKey, aHat, tHat, sHat, pkHash, z);
 }
 
-({Uint8List sharedSecret, Uint8List? message}) _decapsulateExpanded(
-  _Params p,
-  Uint8List cipherText,
-  ExpandedMlKemSecretKey key,
-) {
+({Uint8List sharedSecret, Uint8List? message}) _decapsulateExpanded(_Params p, Uint8List cipherText, ExpandedMlKemSecretKey key) {
   if (!identical(key._p, p)) throw ArgumentError('ML-KEM parameter set mismatch');
   if (key._disposed) throw StateError('ExpandedMlKemSecretKey has been disposed');
   _checkLength(cipherText, p.cipherTextLength, 'cipherText');
@@ -294,13 +282,7 @@ ExpandedMlKemSecretKey _expandKemSecretKey(_Params p, Uint8List secretKey) {
   }
 }
 
-Uint8List _pkeEncryptExpanded(
-  _Params p,
-  List<List<Uint16List>> aHat,
-  List<Uint16List> tHat,
-  Uint8List message,
-  Uint8List r,
-) {
+Uint8List _pkeEncryptExpanded(_Params p, List<List<Uint16List>> aHat, List<Uint16List> tHat, Uint8List message, Uint8List r) {
   final k = p.k;
   final yHat = [for (var i = 0; i < k; i++) _ntt(_sampleCbd(_prf(r, i, p.eta1), p.eta1))];
   final cipherText = Uint8List(p.cipherTextLength);

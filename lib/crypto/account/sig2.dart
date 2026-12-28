@@ -179,12 +179,7 @@ Uint8List _signedMessageSig1(String context, List<int> message) {
 /// expansion, and secret-vector NTTs. Call [dispose] when locking the session
 /// to zeroize the expanded NTT secret polynomials and Ed25519 key pair.
 final class ExpandedSigPrivateKey {
-  ExpandedSigPrivateKey._(
-    this.suite,
-    this.publicKey,
-    this._mlDsaKey,
-    this._edKeyPair,
-  );
+  ExpandedSigPrivateKey._(this.suite, this.publicKey, this._mlDsaKey, this._edKeyPair);
 
   final SigSuite suite;
   final Uint8List publicKey;
@@ -220,12 +215,7 @@ final class ExpandedSigPrivateKey {
     } finally {
       wipe(edSeed);
     }
-    return ExpandedSigPrivateKey._(
-      suite,
-      concatBytes([mlDsaKey.publicKey, edPk]),
-      mlDsaKey,
-      edPair,
-    );
+    return ExpandedSigPrivateKey._(suite, concatBytes([mlDsaKey.publicKey, edPk]), mlDsaKey, edPair);
   }
 
   /// Signs [message] under [context] using the cached pre-expanded NTT key material.
@@ -243,7 +233,8 @@ final class ExpandedSigPrivateKey {
     return concatBytes([mlDsaSignature, edSignature]);
   }
 
-  /// Zeroizes the pre-expanded ML-DSA secret NTT vectors and destroys the Ed25519 key pair.
+  /// Zeroizes the pre-expanded ML-DSA secret NTT vectors and drops the Ed25519 key pair, whose bytes the
+  /// cryptography package leaves to the garbage collector instead of overwriting them.
   void dispose() {
     if (_disposed) return;
     _disposed = true;

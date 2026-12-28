@@ -156,12 +156,7 @@ Future<Uint8List> _x25519(List<int> secret, List<int> publicKey) async {
 /// and public-key hashing. Call [dispose] when locking the session to zeroize
 /// the expanded ML-KEM secret vector and X25519 key pair.
 final class ExpandedKx1PrivateKey {
-  ExpandedKx1PrivateKey._(
-    this.publicKey,
-    this._mlKemKey,
-    this._x25519KeyPair,
-    this._x25519PublicKey,
-  );
+  ExpandedKx1PrivateKey._(this.publicKey, this._mlKemKey, this._x25519KeyPair, this._x25519PublicKey);
 
   final Uint8List publicKey;
   final ExpandedMlKemSecretKey _mlKemKey;
@@ -194,12 +189,7 @@ final class ExpandedKx1PrivateKey {
     } finally {
       wipe(skX);
     }
-    return ExpandedKx1PrivateKey._(
-      concatBytes([mlKemKey.publicKey, pkX]),
-      mlKemKey,
-      xPair,
-      pkX,
-    );
+    return ExpandedKx1PrivateKey._(concatBytes([mlKemKey.publicKey, pkX]), mlKemKey, xPair, pkX);
   }
 
   /// Decapsulates [ciphertext] using the cached pre-expanded NTT key material.
@@ -225,7 +215,8 @@ final class ExpandedKx1PrivateKey {
     }
   }
 
-  /// Zeroizes the pre-expanded ML-KEM secret key and destroys the X25519 key pair.
+  /// Zeroizes the pre-expanded ML-KEM secret key and drops the X25519 key pair, whose bytes the cryptography
+  /// package leaves to the garbage collector instead of overwriting them.
   void dispose() {
     if (_disposed) return;
     _disposed = true;

@@ -80,15 +80,7 @@ Uint8List runnerPkHash({
   final kxPk = requireLength(runnerKxPk, Kx1.publicKeyLength, 'runnerKxPk');
   final jkt = _asciiBytes(dpopJktAscii, 255, 'dpopJktAscii');
   return _sha256(
-    concatBytes([
-      label(_labelRunnerHash),
-      id,
-      u8(sigSuite.toWireByte()),
-      lp(sigPk),
-      u8(kxSuite.toWireByte()),
-      lp(kxPk),
-      lp(jkt),
-    ]),
+    concatBytes([label(_labelRunnerHash), id, u8(sigSuite.toWireByte()), lp(sigPk), u8(kxSuite.toWireByte()), lp(kxPk), lp(jkt)]),
   );
 }
 
@@ -114,12 +106,7 @@ final class PairingQrUri {
     scheme: 'klavidor-agent',
     host: 'pair',
     path: '/v1',
-    queryParameters: {
-      's': serverOrigin,
-      'i': b64urlEncode(pairingId),
-      'h': b64urlEncode(runnerPkHash),
-      'k': b64urlEncode(pairingSecret),
-    },
+    queryParameters: {'s': serverOrigin, 'i': b64urlEncode(pairingId), 'h': b64urlEncode(runnerPkHash), 'k': b64urlEncode(pairingSecret)},
   ).toString();
 
   /// Parses and verifies `klavidor-agent://pair/v1?s=...&i=...&h=...&k=...`, checking
@@ -536,11 +523,7 @@ String pairingCheckCode(List<int> phoneInitBody, List<int> runnerCommitBody) {
 }
 
 /// Sequential Vaudenay SAS commitment `C_phone` for camera-less pairing (§4.4 Step A).
-Uint8List sasPhoneCommit({
-  required List<int> phoneInitBody,
-  required List<int> phoneSig,
-  required List<int> rPhone,
-}) {
+Uint8List sasPhoneCommit({required List<int> phoneInitBody, required List<int> phoneSig, required List<int> rPhone}) {
   final r = requireLength(rPhone, 32, 'rPhone');
   return _sha256(concatBytes([label(_labelPairCommit), lp(phoneInitBody), lp(phoneSig), r]));
 }
@@ -618,13 +601,10 @@ Uint8List approverPkHash(ApproverEntry entry) => _sha256(
 
 /// Parsed `klavidor-agent://enroll/v1` QR payload (§4.5).
 final class EnrollQrUri {
-  EnrollQrUri({
-    required List<int> enrollId,
-    required List<int> approverPkHash,
-    required List<int> enrollSecret,
-  }) : enrollId = _copyExact(enrollId, 32, 'enrollId'),
-       approverPkHash = _copyExact(approverPkHash, 32, 'approverPkHash'),
-       enrollSecret = _copyExact(enrollSecret, 32, 'enrollSecret');
+  EnrollQrUri({required List<int> enrollId, required List<int> approverPkHash, required List<int> enrollSecret})
+    : enrollId = _copyExact(enrollId, 32, 'enrollId'),
+      approverPkHash = _copyExact(approverPkHash, 32, 'approverPkHash'),
+      enrollSecret = _copyExact(enrollSecret, 32, 'enrollSecret');
 
   final Uint8List enrollId;
   final Uint8List approverPkHash;
@@ -634,11 +614,7 @@ final class EnrollQrUri {
     scheme: 'klavidor-agent',
     host: 'enroll',
     path: '/v1',
-    queryParameters: {
-      'i': b64urlEncode(enrollId),
-      'h': b64urlEncode(approverPkHash),
-      'k': b64urlEncode(enrollSecret),
-    },
+    queryParameters: {'i': b64urlEncode(enrollId), 'h': b64urlEncode(approverPkHash), 'k': b64urlEncode(enrollSecret)},
   ).toString();
 
   static EnrollQrUri parse(String raw) {
