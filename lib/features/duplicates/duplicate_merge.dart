@@ -31,6 +31,7 @@ import '../../models/login.dart';
 import '../../models/otp_account.dart';
 import '../../models/passkey.dart';
 import '../../models/payment_card.dart';
+import '../../models/safe_code.dart';
 import '../../models/secure_note.dart';
 import '../../models/vault_entry.dart';
 import '../../models/vault_file.dart';
@@ -917,6 +918,7 @@ String mergeKindOf(Object item) => switch (item) {
   PaymentCard() => 'card',
   Identity() => 'identity',
   VaultFile() => 'file',
+  SafeCode() => 'safeCode',
   _ => throw ArgumentError.value(item, 'item', 'is not an item a merge keeps'),
 };
 
@@ -932,6 +934,7 @@ Map<String, Object?> mergeJsonOf(Object item) => switch (item) {
   final PaymentCard item => item.toJson(),
   final Identity item => item.toJson(),
   final VaultFile item => item.toJson(),
+  final SafeCode item => item.toJson(),
   _ => throw ArgumentError.value(item, 'item', 'is not an item a merge keeps'),
 };
 
@@ -947,6 +950,7 @@ Object? mergeItemOf(String kind, Map<String, Object?> json) => switch (kind) {
   'card' => PaymentCard.fromJson(json),
   'identity' => Identity.fromJson(json),
   'file' => VaultFile.fromJson(json),
+  'safeCode' => SafeCode.fromJson(json),
   _ => null,
 };
 

@@ -33,6 +33,7 @@ const kmFieldItemKinds = {
   KmKind.card,
   KmKind.identity,
   KmKind.contact,
+  KmKind.safeCode,
   KmKind.certificate,
   KmKind.sshKey,
   KmKind.pgpKey,

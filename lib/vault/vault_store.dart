@@ -18,6 +18,7 @@ import '../models/login.dart';
 import '../models/otp_account.dart';
 import '../models/passkey.dart';
 import '../models/payment_card.dart';
+import '../models/safe_code.dart';
 import '../models/secure_note.dart';
 import '../models/vault_file.dart';
 import '../models/vault_key.dart';
@@ -53,6 +54,9 @@ const _keyIdentityData = 'backmycodes_identity_data';
 
 /// The vault's File items (each holds one attached file), kept the same way and only once there is one.
 const _keyFileData = 'backmycodes_file_data';
+
+/// The vault's Safe Codes (shared rotating call-verification codes), kept the same way and only once there is one.
+const _keySafeCodeData = 'backmycodes_safe_code_data';
 
 /// The passwords AutoFill generated that no saved login holds, kept the same
 /// way for 30 days; never synced or exported.
@@ -1567,6 +1571,14 @@ class VaultStore {
 
   Future<void> saveFiles(List<VaultFile> files, VaultSession session) =>
       saveEncryptedValue(_keyFileData, [for (final file in files) file.toJson()], session);
+
+  /// The active vault's Safe Codes, an empty list when none are saved yet.
+  Future<List<SafeCode>> loadSafeCodes(VaultSession session) async => [
+    for (final json in await _loadList(_keySafeCodeData, session)) SafeCode.fromJson(json! as Map<String, Object?>),
+  ];
+
+  Future<void> saveSafeCodes(List<SafeCode> safeCodes, VaultSession session) =>
+      saveEncryptedValue(_keySafeCodeData, [for (final code in safeCodes) code.toJson()], session);
 
   /// The passwords AutoFill generated that no saved login holds, an empty list when none.
   Future<List<GeneratedPassword>> loadGenerated(VaultSession session) async => [

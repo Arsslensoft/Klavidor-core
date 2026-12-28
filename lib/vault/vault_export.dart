@@ -14,6 +14,7 @@ import '../models/login.dart';
 import '../models/otp_account.dart';
 import '../models/passkey.dart';
 import '../models/payment_card.dart';
+import '../models/safe_code.dart';
 import '../models/secure_note.dart';
 import '../models/trash.dart';
 import '../models/vault_file.dart';
@@ -49,6 +50,7 @@ class VaultExportPayload {
     this.cards = const [],
     this.identities = const [],
     this.files = const [],
+    this.safeCodes = const [],
   });
 
   final List<OtpAccount> accounts;
@@ -76,6 +78,9 @@ class VaultExportPayload {
   /// The vault's File items, each naming one attached file (the `files` list, written only when there are some).
   final List<VaultFile> files;
 
+  /// The vault's Safe Codes (shared rotating call-verification codes), written only when there are some.
+  final List<SafeCode> safeCodes;
+
   /// How many attached files its notes and its File items name.
   int get fileCount => notes.fold(files.length, (count, note) => count + note.files.length);
 }
@@ -91,7 +96,8 @@ Map<String, Object?> _items(
   List<Login> logins,
   List<PaymentCard> cards,
   List<Identity> identities,
-  List<VaultFile> files, {
+  List<VaultFile> files,
+  List<SafeCode> safeCodes, {
   bool includeTrash = false,
   bool history = true,
 }) {
@@ -108,6 +114,7 @@ Map<String, Object?> _items(
   final liveCards = kept(cards);
   final liveIdentities = kept(identities);
   final liveFiles = kept(files);
+  final liveSafeCodes = kept(safeCodes);
   final liveKeyAccounts = kept(keyAccounts);
   final liveContacts = kept(contacts);
   return {
@@ -120,6 +127,7 @@ Map<String, Object?> _items(
     if (liveCards.isNotEmpty) 'cards': [for (final card in liveCards) card.toJson()],
     if (liveIdentities.isNotEmpty) 'identities': [for (final identity in liveIdentities) identity.toJson()],
     if (liveFiles.isNotEmpty) 'files': [for (final file in liveFiles) file.toJson()],
+    if (liveSafeCodes.isNotEmpty) 'safeCodes': [for (final code in liveSafeCodes) code.toJson()],
   };
 }
 
@@ -141,6 +149,7 @@ VaultExportPayload _payload(Map<String, Object?> json) => VaultExportPayload(
   cards: _read(json['cards'], PaymentCard.fromJson),
   identities: _read(json['identities'], Identity.fromJson),
   files: _read(json['files'], VaultFile.fromJson),
+  safeCodes: _read(json['safeCodes'], SafeCode.fromJson),
 );
 
 /// The file isn't an export this app can read. [message] is the text the
@@ -227,6 +236,7 @@ Future<String> exportVault(
   List<PaymentCard> cards = const [],
   List<Identity> identities = const [],
   List<VaultFile> files = const [],
+  List<SafeCode> safeCodes = const [],
   RecoveryKey? recoveryKey,
   DeriveKey deriveKey = deriveVaultKey,
   DateTime? now,
@@ -240,7 +250,7 @@ Future<String> exportVault(
     final payload = {
       'accounts': [for (final a in includeTrash ? accounts : liveItems(accounts)) a.toJson()],
       'backupServices': [for (final s in includeTrash ? backupServices : liveItems(backupServices)) s.toJson()],
-      ..._items(keys, notes, passkeys, keyAccounts, contacts, logins, cards, identities, files, includeTrash: includeTrash),
+      ..._items(keys, notes, passkeys, keyAccounts, contacts, logins, cards, identities, files, safeCodes, includeTrash: includeTrash),
     };
     final sealed = await sealValue(
       utf8.encode(jsonEncode(payload)),
@@ -408,6 +418,7 @@ String exportVaultPlaintext(
   List<PaymentCard> cards = const [],
   List<Identity> identities = const [],
   List<VaultFile> files = const [],
+  List<SafeCode> safeCodes = const [],
   DateTime? now,
   bool includeTrash = false,
 }) => _indent.convert({
@@ -417,7 +428,20 @@ String exportVaultPlaintext(
   'scheme': 'plaintext',
   'accounts': [for (final a in includeTrash ? accounts : liveItems(accounts)) a.toJson()],
   'backupServices': [for (final s in includeTrash ? backupServices : liveItems(backupServices)) s.toJson()],
-  ..._items(keys, notes, passkeys, keyAccounts, contacts, logins, cards, identities, files, includeTrash: includeTrash, history: false),
+  ..._items(
+    keys,
+    notes,
+    passkeys,
+    keyAccounts,
+    contacts,
+    logins,
+    cards,
+    identities,
+    files,
+    safeCodes,
+    includeTrash: includeTrash,
+    history: false,
+  ),
 });
 
 /// True for an encrypted export, false for a plain one; throws [ExportFileError] for anything else.

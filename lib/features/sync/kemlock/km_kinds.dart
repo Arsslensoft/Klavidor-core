@@ -47,6 +47,7 @@ import '../../../models/otp_account.dart';
 import '../../../models/passkey.dart';
 import '../../../models/payment_card.dart';
 import '../../../models/report_settings.dart';
+import '../../../models/safe_code.dart';
 import '../../../models/secure_note.dart';
 import '../../../models/vault_entry.dart';
 import '../../../models/vault_file.dart';
@@ -72,6 +73,7 @@ abstract final class KmKind {
   static const key = 'key';
   static const keyOtp = 'key-otp';
   static const contact = 'contact';
+  static const safeCode = 'safe-code';
 
   /// The account's report settings (`ReportSettings`): one item per account, its id `settingsItemId`, which every device
   /// computes alike so two first writes merge instead of making two items.
@@ -132,6 +134,7 @@ const _listOfKind = {
   KmKind.card: 'cards',
   KmKind.identity: 'identities',
   KmKind.file: 'files',
+  KmKind.safeCode: 'safeCodes',
   KmKind.settings: 'settings',
 };
 
@@ -148,6 +151,7 @@ const _lists = [
   'cards',
   'identities',
   'files',
+  'safeCodes',
   'settings',
 ];
 
@@ -179,6 +183,7 @@ String itemKindOf(VaultEntry<Object?> entry) => switch (entry) {
   PaymentCard() => KmKind.card,
   Identity() => KmKind.identity,
   VaultFile() => 'file',
+  SafeCode() => KmKind.safeCode,
   ReportSettings() => KmKind.settings,
   _ => throw ArgumentError.value(entry, 'entry', 'not an entry of a kind this version knows'),
 };
@@ -206,6 +211,7 @@ List<KmEntry> kmEntriesOf(Lists lists) => [
   for (final card in lists.cards) (kind: KmKind.card, json: card.toJson()),
   for (final identity in lists.identities) (kind: KmKind.identity, json: identity.toJson()),
   for (final file in lists.files) (kind: KmKind.file, json: file.toJson()),
+  for (final code in lists.safeCodes) (kind: KmKind.safeCode, json: code.toJson()),
   for (final item in lists.settings) (kind: KmKind.settings, json: item.toJson()),
 ];
 

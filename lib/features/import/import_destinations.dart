@@ -89,6 +89,7 @@ List<PlacedImport> placeImport(ImportPreview preview, ImportDestinations destina
       cards: of(preview.cards, (entry) => entry.id, destination),
       identities: of(preview.identities, (entry) => entry.id, destination),
       files: of(preview.files, (entry) => entry.id, destination),
+      safeCodes: of(preview.safeCodes, (entry) => entry.id, destination),
       unitOf: preview.unitOf,
       units: preview.units,
     );
@@ -103,7 +104,8 @@ List<PlacedImport> placeImport(ImportPreview preview, ImportDestinations destina
         part.logins.isEmpty &&
         part.cards.isEmpty &&
         part.identities.isEmpty &&
-        part.files.isEmpty;
+        part.files.isEmpty &&
+        part.safeCodes.isEmpty;
     if (!empty) {
       placed.add((destination: destination, preview: part));
     }
@@ -127,6 +129,7 @@ List<PlacedImport> placeImport(ImportPreview preview, ImportDestinations destina
       cards: first.preview.cards,
       identities: first.preview.identities,
       files: first.preview.files,
+      safeCodes: first.preview.safeCodes,
       skips: preview.skips,
       notices: preview.notices,
       units: preview.units,

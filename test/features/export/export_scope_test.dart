@@ -9,6 +9,7 @@ import 'package:kemlock_core/models/backup_service.dart';
 import 'package:kemlock_core/models/login.dart';
 import 'package:kemlock_core/models/otp_account.dart';
 import 'package:kemlock_core/models/passkey.dart';
+import 'package:kemlock_core/models/safe_code.dart';
 import 'package:kemlock_core/models/secure_note.dart';
 import 'package:test/test.dart';
 
@@ -103,6 +104,22 @@ void main() {
       expect(plan.counts[ExportKind.notes], 1);
       expect(plan.spaceItems, 4);
       expect(plan.notCarried[ExportNotCarried.backupServices], 1);
+    });
+
+    test('counts the Safe Codes of the vault as not carried', () {
+      const code = SafeCode(id: 'safe', name: 'Family', secret: 'GEZDGNBVGY3TQOJQ', addedAt: 1);
+      final plan = CredentialExportPlan.of(
+        Lists(
+          safeCodes: [
+            code,
+            code.copyWith(id: 'trashed', trashedAt: 2),
+            code.copyWith(id: 'shared', spaceId: 'space'),
+          ],
+        ),
+      );
+
+      expect(plan.notCarried[ExportNotCarried.safeCodes], 1);
+      expect(plan.spaceItems, 1);
     });
 
     test('says what the writer would leave out of the kinds picked, and how many go', () {

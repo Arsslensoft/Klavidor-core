@@ -328,6 +328,7 @@ SyncDoc listsAsDoc(Lists lists) => SyncDoc(
   cards: lists.cards,
   identities: lists.identities,
   files: lists.files,
+  safeCodes: lists.safeCodes,
   settings: lists.settings,
 );
 
