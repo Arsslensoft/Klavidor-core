@@ -45,6 +45,40 @@ void main() {
       expect(loaded, [sampleSafeCode]);
     });
 
+    test('a rename on a phone that missed a rotation keeps the new secret, alike on both phones', () {
+      const at = 1700000000000;
+      final rotated = sampleSafeCode.copyWith(
+        secret: 'MFRGGZDFMZTWQ2LKMFRGGZDFMZTWQ2LK',
+        period: 30,
+        wordlist: 'other',
+        rotatedAt: at + 1000,
+        updatedAt: at + 1000,
+      );
+      final renamed = sampleSafeCode.copyWith(name: 'Home', updatedAt: at + 2000);
+      SafeCode merge(SafeCode mine, SafeCode theirs) => mergeScope(
+        Lists(safeCodes: [mine]),
+        const [safeId],
+        SyncDoc(safeCodes: [theirs]),
+        now: at + 5000,
+      ).doc.safeCodes.single;
+
+      final expected = rotated.copyWith(name: 'Home', updatedAt: at + 2000);
+      expect(merge(rotated, renamed), expected);
+      expect(merge(renamed, rotated), expected);
+
+      // Changed at the same time, rotated or not: neither phone's own copy is preferred
+      for (final (a, b) in [
+        (rotated.copyWith(updatedAt: at + 2000), renamed),
+        (sampleSafeCode.copyWith(period: 30, updatedAt: at + 2000), renamed),
+        (rotated, rotated.copyWith(secret: sampleSafeCode.secret)),
+      ]) {
+        expect(merge(a, b), merge(b, a));
+      }
+      expect(merge(rotated.copyWith(updatedAt: at + 2000), renamed).secret, rotated.secret);
+      // Never rotated: the last change takes the whole code
+      expect(merge(sampleSafeCode.copyWith(updatedAt: at + 1000), renamed.copyWith(period: 30)), renamed.copyWith(period: 30));
+    });
+
     test('SyncDoc, mergeScope, applyScope and rescopedTo support Shared Spaces', () {
       final inSpace = sampleSafeCode.inSpace(spaceId);
       final local = Lists(

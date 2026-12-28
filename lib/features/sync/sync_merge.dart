@@ -545,7 +545,13 @@ Future<VaultKey> _combineKey(VaultKey winner, VaultKey other, {required int ceil
   final cards = _mergeEntries(local.cards, _trashedNoLaterThan(remote?.cards, ceiling), tombs, ceiling: ceiling);
   final identities = _mergeEntries(local.identities, _trashedNoLaterThan(remote?.identities, ceiling), tombs, ceiling: ceiling);
   final files = _mergeEntries(local.files, _trashedNoLaterThan(remote?.files, ceiling), tombs, ceiling: ceiling);
-  final safeCodes = _mergeEntries(local.safeCodes, _trashedNoLaterThan(remote?.safeCodes, ceiling), tombs, ceiling: ceiling);
+  final safeCodes = _mergeEntries(
+    local.safeCodes,
+    _trashedNoLaterThan(remote?.safeCodes, ceiling),
+    tombs,
+    ceiling: ceiling,
+    combine: _keepRotation,
+  );
   final settings = _mergeEntries(
     local.settings,
     remote?.settings ?? const <ReportSettings>[],
@@ -944,6 +950,19 @@ OtpAccount _keepCounter(OtpAccount winner, OtpAccount other) {
 Passkey _keepSignCount(Passkey winner, Passkey other) {
   final signCount = max(winner.signCount, other.signCount);
   return signCount == winner.signCount ? winner : winner.copyWith(signCount: signCount);
+}
+
+/// A Safe Code's secret, period, wordlist and rotation date go together, from the copy rotated last: a later change to a copy
+/// that missed the rotation, a rename on an offline phone, doesn't bring the old secret back. Everything else is the last
+/// change's, and so are these where neither copy was rotated after the other.
+SafeCode _keepRotation(SafeCode winner, SafeCode other) {
+  var (base, rest) = (winner, other);
+  // Changed at the same time: which is the base can't depend on which copy is this device's
+  if (winner.changedAt == other.changedAt && canonical(other.toJson()).compareTo(canonical(winner.toJson())) > 0) {
+    (base, rest) = (other, winner);
+  }
+  if ((rest.rotatedAt ?? -1) <= (base.rotatedAt ?? -1)) return base;
+  return base.copyWith(secret: rest.secret, period: rest.period, wordlist: rest.wordlist, rotatedAt: rest.rotatedAt);
 }
 
 /// [remote]'s items with a `trashedAt` past [ceiling] read as trashed at [ceiling]: a date far ahead would keep the item out of the
