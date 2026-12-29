@@ -17,6 +17,9 @@ Say as much as you can of:
 
 ## Scope
 
+What we defend against, from whom, and what is left out on purpose is written down in the
+[threat model](THREAT-MODEL.md).
+
 This repository holds the crypto and the vault code that the Klavidor app and the browser
 extension share, so reports about it matter most. A report belongs here when the problem is in
 something it makes or does; a problem in the app's screens or its platform code belongs to the app,
