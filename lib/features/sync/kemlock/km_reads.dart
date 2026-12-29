@@ -41,6 +41,8 @@ class KmReads {
     for (final held in _held.values) {
       held.over = true;
     }
+    // The list vouches for the spaces for longer than its own answer is held
+    _list?.over = true;
   }
 
   /// The answer of [read], or the one an equal read ([url], under [route]) of the same session ([token]) got no longer than
