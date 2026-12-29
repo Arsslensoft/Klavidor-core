@@ -159,6 +159,14 @@ void main() {
       expect(await of(() => space(_space)), ['/spaces/$_space']);
     });
 
+    test('a change ends it for a list that is no longer given again itself', () async {
+      // Another read after [KmReads.shared] lets go of the list's own answer, which still vouches for the space
+      now = now.add(const Duration(seconds: 6));
+      expect(await of(() => space(_space)), isEmpty);
+      await listing().callValue('POST', server, '/spaces/$_space/chain', token: 'one', body: const <String, Object?>{});
+      expect(await of(() => space(_space)), ['/spaces/$_space'], reason: 'the space from before the change is not given again');
+    });
+
     test('nothing is given again for good, nor to another session', () async {
       now = now.add(KmReads.kept);
       await list();
