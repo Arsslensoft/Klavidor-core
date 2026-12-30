@@ -135,7 +135,7 @@ crypto lives here, so a report about it matters most. Every commit is signed off
 ## Licence
 
 Klavidor-core is free software under the [GNU Affero General Public License v3.0 only](LICENSE),
-with an [additional permission](ADDITIONAL-PERMISSION.md) to combine it with Google ML Kit and
-Google Play services, as the Klavidor app for Google Play does.
+with [additional permissions](ADDITIONAL-PERMISSIONS.md) to combine it with Google ML Kit and
+Google Play services, as the Klavidor app for Google Play does, and to publish it in app stores.
 The code and data it has from others, with their licences, are in
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
