@@ -135,3 +135,5 @@ crypto lives here, so a report about it matters most. Every commit is signed off
 ## Licence
 
 Klavidor-core is free software under the [GNU Affero General Public License v3.0 only](LICENSE).
+The code and data it has from others, with their licences, are in
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
