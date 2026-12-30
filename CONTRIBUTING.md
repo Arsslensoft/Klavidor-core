@@ -70,7 +70,12 @@ workflows (it does not support Dart, so the analyzer holds the code).
 
 Each commit carries a `Signed-off-by:` line with your name and the address you commit with, by
 which you certify the [Developer Certificate of Origin](https://developercertificate.org): that you
-wrote the change, or otherwise have the right to submit it under the project's licence.
+wrote the change, or otherwise have the right to submit it under the project's licence. That licence
+is the [AGPL v3 only](LICENSE) with an [additional permission](ADDITIONAL-PERMISSION.md) to combine
+Klavidor-core with Google ML Kit and Google Play services, which the Klavidor app for Google Play
+contains: **your contribution comes with that permission too**. You keep the copyright to what you
+wrote. Code that is not yours can't get the permission from you: if you copy code from a project under
+the GPL or the AGPL, or add a dependency under one of them, say so in the pull request.
 `git commit -s` adds it; for commits made already, `git rebase --signoff origin/main` and push
 again. Only a person can certify it: a coding agent never signs off for you, so sign off its
 commits yourself once you have read them. A bot's commits (Dependabot's) are passed over.
