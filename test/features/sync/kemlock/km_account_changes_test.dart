@@ -211,6 +211,8 @@ void main() {
     expect(live.connection.session.tokens.access, 'new-access');
     expect(live.connection.session.tokens.refresh, 'new-refresh');
 
+    // The change itself read the profile, still with the old token
+    authHeaders.clear();
     await live.profile();
     expect(authHeaders, ['DPoP new-access']);
     expect(seen.any((s) => s.path == '/auth/token'), isFalse);
