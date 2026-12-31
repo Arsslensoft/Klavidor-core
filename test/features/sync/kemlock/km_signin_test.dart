@@ -607,7 +607,7 @@ class _Wrapper implements KmKeyWrapper {
   Future<bool> exists(String tag) async => _tags.contains(tag);
 
   @override
-  Future<bool> usable(String tag) async => _tags.contains(tag);
+  Future<bool> usable(String tag, {Uint8List? wrapped}) async => _tags.contains(tag);
 
   @override
   Future<Uint8List> unwrap(String tag, Uint8List wrapped) async => Uint8List.fromList(wrapped);

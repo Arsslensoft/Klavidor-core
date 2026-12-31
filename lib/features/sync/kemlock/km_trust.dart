@@ -73,8 +73,10 @@ abstract interface class KmKeyWrapper {
   /// Whether a wrapping key is under [tag]. A version 3 key is there only with its secret.
   Future<bool> exists(String tag);
 
-  /// Whether the key under [tag] is there and can still be used, asked with no prompt.
-  Future<bool> usable(String tag);
+  /// Whether the key under [tag] is there and can still be used, asked with no prompt. With [wrapped], the hardware's
+  /// wrap of a copy, also false when the phone knows the key sealed another one: a version 3 key seals one copy, and a
+  /// later key of the same tag doesn't open an earlier one's.
+  Future<bool> usable(String tag, {Uint8List? wrapped});
 
   /// When the version 3 key under [tag] was made, or null when the phone can't say. A move takes a slot back from an
   /// upload that got no answer only once its key is old enough.
@@ -532,8 +534,8 @@ class KmTrust {
   /// [mayMove] is as for [upgrade].
   ///
   /// The order makes every step safe to cut short. No copy on the server: the trust was removed, and the keys go. A
-  /// version 3 copy: an earlier run got that far, and the other keys go, once the one it names is usable; when it
-  /// isn't, a new copy is made under the other. An earlier copy: a version 3 key is made in a free slot, its copy is
+  /// version 3 copy: an earlier run got that far, and the other keys go, once the one it names is usable and is the one
+  /// that sealed it; when it isn't, a new copy is made under the other. An earlier copy: a version 3 key is made in a free slot, its copy is
   /// uploaded and read back, and only then do the older keys go. With both slots taken either may be named by a copy
   /// still on its way, so a slot is taken back only once their keys are over two minutes old, as is one the new copy
   /// would be made over. A phone that can't make the key (it has no
@@ -567,7 +569,8 @@ class KmTrust {
       return;
     }
     final named = _namedSlot(stored.wrappedKey);
-    if (named != null && await wrapper.usable(slots[named - 1])) {
+    if (named != null &&
+        await wrapper.usable(slots[named - 1], wrapped: Uint8List.sublistView(stored.wrappedKey, trustedDeviceBlobLength))) {
       if (older && await _may(mayMove)) await _deleteAllBut(tag, slots[named - 1]);
       return;
     }

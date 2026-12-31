@@ -49,6 +49,9 @@ class _Keys implements KmKeyWrapper {
 
   final _dates = <String, DateTime>{};
 
+  /// What each key sealed.
+  final _sealed = <String, String>{};
+
   int _slot(String tag) => tag.endsWith('.2') ? 2 : 1;
 
   @override
@@ -66,14 +69,17 @@ class _Keys implements KmKeyWrapper {
       ...key,
     ];
     final length = newest ? 175 : (protection == 'secure-enclave' ? 113 : 256);
-    return Uint8List(length)..setAll(0, body);
+    final wrapped = Uint8List(length)..setAll(0, body);
+    _sealed[tag] = wrapped.join(',');
+    return wrapped;
   }
 
   @override
   Future<bool> exists(String tag) async => keys.containsKey(tag);
 
   @override
-  Future<bool> usable(String tag) async => keys.containsKey(tag) && !dead.contains(tag);
+  Future<bool> usable(String tag, {Uint8List? wrapped}) async =>
+      keys.containsKey(tag) && !dead.contains(tag) && (wrapped == null || _sealed[tag] == wrapped.join(','));
 
   @override
   Future<DateTime?> madeAt(String tag) async => keys.containsKey(tag) ? _dates[tag] : null;
@@ -560,6 +566,20 @@ void main() {
       await move();
 
       expect(keys.asked, isEmpty);
+      expect(keys.keys.keys, [second]);
+      expect(await opened(), _root);
+    });
+
+    test('a restored copy of an earlier key in the same slot is replaced too', () async {
+      await move();
+      final restored = server.keyCopy;
+      await trustAgain();
+      await trustAgain();
+      expect(keys.keys.keys, [first]);
+      server.keyCopy = restored;
+
+      await move();
+
       expect(keys.keys.keys, [second]);
       expect(await opened(), _root);
     });
