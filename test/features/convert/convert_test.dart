@@ -547,7 +547,8 @@ void main() {
         final key = await keyOf(text);
         expect(key.algorithm, 'ed25519', reason: text);
       }
-      expect((await keyOf('server key\n\n${wrapped.join('\n')}\n\nkeep')).note, 'server key\n\nkeep');
+      // The comment the key carries isn't the item's name, so it is kept
+      expect((await keyOf('server key\n\n${wrapped.join('\n')}\n\nkeep')).note, 'server key\n\nkeep\n\nfixture ed25519');
     });
 
     test('base64 of a PEM', () async {
@@ -563,7 +564,7 @@ void main() {
       expect(convert(source, ConvertKind.key, passphrase: 'not it'), _fails(ConvertProblem.wrongPassphrase));
       final key = await keyOf('the key\n$protected', passphrase: passphrase);
       expect(key.algorithm, 'ed25519');
-      expect(key.note, 'the key');
+      expect(key.note, 'the key\n\nfixture ed25519 protected');
     });
 
     test('a public key alone is no key item', () async {

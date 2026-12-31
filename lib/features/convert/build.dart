@@ -688,8 +688,11 @@ Future<VaultKey> _key(Reading reading, _Making making, String? passphrase) async
   final expiresOn = reading.take('expires', valid: isIsoDate);
   final certificate = found.certificate;
   final title = reading.source.title;
+  final comment = key.comment?.trim() ?? '';
+  final name = title.isNotEmpty ? title : comment;
+  if (comment.isNotEmpty && comment != name) reading.kept.add(comment);
   final carried = _carried(reading, making.label);
-  return vaultKeyOf(key, id: making.id, name: title.isNotEmpty ? title : (key.comment ?? ''), origin: KeyOrigin.imported).copyWith(
+  return vaultKeyOf(key, id: making.id, name: name, origin: KeyOrigin.imported).copyWith(
     addedAt: making.now,
     note: carried.note,
     tags: reading.source.tags,
