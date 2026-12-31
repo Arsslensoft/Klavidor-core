@@ -95,10 +95,16 @@ class NoteText {
     }
   }
 
-  /// Takes [start] to [end] out of the line at [index]. The line goes when only a label is left of it.
-  void cut(int index, int start, int end) {
+  /// Takes [spans], in their order in the line, out of the line at [index]. The line goes when only a label is left of it.
+  void cut(int index, List<({int start, int end})> spans) {
     final line = _lines[index]!;
-    final next = '${line.substring(0, start).trimRight()} ${line.substring(end).trimLeft()}'.trim();
+    var next = '';
+    var from = 0;
+    for (final (:start, :end) in [...spans, (start: line.length, end: line.length)]) {
+      next = '${next.trimRight()} ${line.substring(from, start).trimLeft()}';
+      from = end;
+    }
+    next = next.trim();
     final bare = stripListMarker(next).text;
     if (bare.isEmpty || (bare.length <= maxLabelLength && (bare.endsWith(':') || bare.endsWith('=')))) {
       drop(index);
@@ -281,26 +287,48 @@ final _expiryInLine = RegExp(r'(?<![\d/.\-])(0[1-9]|1[0-2])\s?/\s?(\d{4}|\d{2})(
 /// The month and year of [value], `MM/YY` or `MM/YYYY`.
 ({int month, int year})? expiryOf(String value) => _expiry(_expiryValue.firstMatch(value.trim()));
 
-/// The first `MM/YY` or `MM/YYYY` in [line], with where it is.
-({int month, int year, int start, int end})? expiryIn(String line) {
-  final match = _expiryInLine.firstMatch(line);
-  final found = _expiry(match);
-  return found == null ? null : (month: found.month, year: found.year, start: match!.start, end: match.end);
-}
-
 final _afterLabel = RegExp(r'(?<![\s.:=])[\s.:=]+$');
 final _wordUnit = RegExp(r'[a-z0-9]');
 
-/// Where the word that names an expiry starts, when one of [names] stands just before [start] in [line], so that `Exp 09/28` is
-/// taken whole; else [start].
-int expiryStart(String line, int start, Set<String> names) {
-  final head = foldText(line.substring(0, start)).replaceFirst(_afterLabel, '');
+/// Where the name that stands just before [start] begins in [folded], a line in [foldText]'s form, when it is one of [names];
+/// else [start].
+int _nameStart(String folded, int start, Set<String> names) {
+  final head = folded.substring(0, start).replaceFirst(_afterLabel, '');
   var from = start;
   for (final name in names) {
     final at = head.length - name.length;
     if (at >= 0 && at < from && head.endsWith(name) && (at == 0 || !_wordUnit.hasMatch(head[at - 1]))) from = at;
   }
   return from;
+}
+
+/// A `MM/YY` or `MM/YYYY` in a note: [key] is `expires` or `validFrom` when that name stands before it, so that `Exp 09/28` is
+/// taken whole from [start] to [end], and null for a date alone.
+typedef CardDate = ({int line, int month, int year, int start, int end, String? key});
+
+/// The dates of a card in the lines of [text].
+List<CardDate> cardDates(NoteText text, LabelNames names) {
+  final out = <CardDate>[];
+  for (var i = 0; i < text.length; i++) {
+    final line = text[i];
+    if (line == null) continue;
+    String? folded;
+    for (final match in _expiryInLine.allMatches(line).take(8)) {
+      final date = _expiry(match);
+      if (date == null) continue;
+      folded ??= foldText(line);
+      final expires = _nameStart(folded, match.start, names.of('expires'));
+      final validFrom = _nameStart(folded, match.start, names.of('validFrom'));
+      final start = min(expires, validFrom);
+      final key = validFrom < expires
+          ? 'validFrom'
+          : expires < match.start
+          ? 'expires'
+          : null;
+      out.add((line: i, month: date.month, year: date.year, start: start, end: match.end, key: key));
+    }
+  }
+  return out;
 }
 
 final _isoDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');

@@ -400,6 +400,22 @@ void main() {
       expect(made.notices, isEmpty);
     });
 
+    test('a date a card is valid from is never its expiry', () async {
+      Future<PaymentCard> cardOf(String dates) async =>
+          (await convert(note('4111 1111 1111 1111\n$dates'), ConvertKind.card)).entry as PaymentCard;
+      for (final dates in ['Valid from 01/20\nValid thru 01/25', 'Valid from 01/20 Valid thru 01/25', 'Valid from 01/20\n01/25']) {
+        final card = await cardOf(dates);
+        expect((card.validFromMonth, card.validFromYear), (1, 2020), reason: dates);
+        expect((card.expMonth, card.expYear), (1, 2025), reason: dates);
+        expect(card.note, isNull, reason: dates);
+      }
+      expect((await cardOf('01/25\nExp 03/27')).expMonth, 3);
+      // Two dates alone say neither
+      final card = await cardOf('01/20\n01/25');
+      expect(card.expMonth, isNull);
+      expect(card.note, '01/20\n01/25');
+    });
+
     test('the word before an expiry is taken with it', () async {
       for (final said in ['Exp 09/28', 'exp. 09/28', 'Expires 09/28', 'Expiry 09/28', 'Valid thru 09/28', 'EXPIRE 09/28']) {
         final card = (await convert(note('4111 1111 1111 1111\n$said'), ConvertKind.card)).entry as PaymentCard;

@@ -1,6 +1,8 @@
 /// The draft of each type, built from what the source holds and what its free text and custom fields say.
 library;
 
+import 'package:collection/collection.dart';
+
 import '../../crypto/keys/keys.dart' as crypto;
 import '../../models/backup_service.dart';
 import '../../models/contact.dart';
@@ -122,7 +124,11 @@ FoundOtp? findOtp(Reading reading) {
     final line = text[i];
     if (line == null) continue;
     if (otpUriIn(line) case final found?) {
-      return (account: found.account, secret: null, consume: () => reading.text.cut(i, found.start, found.end));
+      return (
+        account: found.account,
+        secret: null,
+        consume: () => reading.text.cut(i, [(start: found.start, end: found.end)]),
+      );
     }
   }
   for (final (index, value) in values.indexed) {
@@ -428,23 +434,34 @@ PaymentCard _card(Reading reading, _Making making) {
     if (line == null) continue;
     if (cardNumberIn(line) case final found?) {
       number = found.digits;
-      text.cut(i, found.start, found.end);
+      text.cut(i, [(start: found.start, end: found.end)]);
     }
   }
   final validFrom = reading.take('validFrom', valid: (value) => expiryOf(value) != null);
   final expires = reading.take('expires', valid: (value) => expiryOf(value) != null);
   var expiry = expires == null ? null : expiryOf(expires);
-  for (var i = 0; expiry == null && number != null && i < text.length; i++) {
-    final line = text[i];
-    if (line == null) continue;
-    final said = labelledLine(line);
-    if (said != null && reading.names.says(said.name, 'validFrom')) continue;
-    if (expiryIn(line) case final found?) {
-      expiry = (month: found.month, year: found.year);
-      text.cut(i, expiryStart(line, found.start, reading.names.of('expires')), found.end);
+  var from = validFrom == null ? null : expiryOf(validFrom);
+  if (number != null) {
+    // A date named as the expiry, else the only date no name stands before; a date a card is valid from is never the expiry
+    final dates = cardDates(text, reading.names);
+    final alone = [
+      for (final date in dates)
+        if (date.key == null) date,
+    ];
+    final ends = expiry != null
+        ? null
+        : dates.firstWhereOrNull((date) => date.key == 'expires') ?? (alone.length == 1 ? alone.single : null);
+    final begins = from != null ? null : dates.firstWhereOrNull((date) => date.key == 'validFrom');
+    if (ends != null) expiry = (month: ends.month, year: ends.year);
+    if (begins != null) from = (month: begins.month, year: begins.year);
+    final taken = [?ends, ?begins]..sort((a, b) => a.start - b.start);
+    for (final line in {for (final date in taken) date.line}) {
+      text.cut(line, [
+        for (final date in taken)
+          if (date.line == line) (start: date.start, end: date.end),
+      ]);
     }
   }
-  final from = validFrom == null ? null : expiryOf(validFrom);
   final brand = reading.take('brand');
   final code = reading.take('cvv', valid: _securityCode.hasMatch);
   final pin = reading.take('pin', valid: _pinCode.hasMatch);
