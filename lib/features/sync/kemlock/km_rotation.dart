@@ -318,8 +318,7 @@ class KmRotation {
     }
 
     // A new Secret Key signs in with a new password record, so it takes a password
-    final canNewSecretKey =
-        features.contains(_rotationFeature) && features.contains(_secretKeyFeature) && profile.authProtocolVersion == 1 && held.hasPassword;
+    final canNewSecretKey = features.contains(_rotationFeature) && features.contains(_secretKeyFeature) && held.hasPassword;
     var heldItems = const <KmRotationItem>[];
     final replacingSpaceKeys = await spaceKeysToReplace(values);
     var older = const <KmRotationItem>[];
@@ -1380,7 +1379,7 @@ class KmRotation {
     KmAccountError(issue: KmAccountIssue.downgrade) => KmRotationIssue.weakerSignIn,
     KmAccountError(issue: KmAccountIssue.proofRefused) => KmRotationIssue.proofRefused,
     KmAccountError(issue: KmAccountIssue.signInAgain) => KmRotationIssue.signInAgain,
-    KmAccountError(issue: KmAccountIssue.serverKeyUnknown) => KmRotationIssue.serverKeyUnknown,
+    KmAccountError(issue: KmAccountIssue.serverChanged) => KmRotationIssue.serverChanged,
     KmAccountError() => KmRotationIssue.unsupportedServer,
     KmError(problem: KmProblem.sessionEnded) || KmError(slug: 'sign-in-again') => KmRotationIssue.signInAgain,
     KmError(slug: 'account-busy') => KmRotationIssue.accountBusy,

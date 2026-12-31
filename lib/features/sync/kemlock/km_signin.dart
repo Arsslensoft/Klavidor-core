@@ -5,10 +5,13 @@
 /// 1. [KmSignIn.ways]: `GET /config` on the typed address (it must be a
 ///    Klavidor Server that speaks `v1`), then `POST /auth/methods`.
 /// 2. One of:
-///    - [KmSignIn.password]: `POST /auth/prelogin` first, so the master key
-///      exists before KE1, with the Argon2id settings held to fixed bounds
-///      before any work; then OPAQUE (`/auth/opaque/start`, `/finish`). The
-///      export key and the master key open the root key.
+///    - [KmSignIn.password]: `POST /auth/prelogin` first, so the server's keys
+///      are checked and the master key exists before anything is sent, with the
+///      Argon2id settings held to fixed bounds before any work; then one request
+///      for both OPAQUE protocols (`/kem/v2/auth/sign-in/{start,finish}`,
+///      `docs/opaque2-pq-spec.md` section 4). The export key and the master key
+///      open the root key, and an account still on `opaque1` moves to `opaque2`
+///      when the server offers it.
 ///    - [KmSignIn.continueWith], for the answer of a passkey or of SSO.
 /// 3. [KmSignIn.secondStep] when the server owes one: an authenticator code, an email code ([KmSignIn.sendEmailCode]
 ///    mails it), a security key ([KmSignIn.securityKeyOptions] and [KmSignIn.securityKeyStep]) or the account's
@@ -28,6 +31,7 @@
 /// Pure Dart, no Flutter.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import '../../../crypto/account/argon2id.dart';
@@ -47,10 +51,13 @@ import '../../../crypto/bytes.dart' show constantTimeEquals;
 import '../../../crypto/opaque/opaque2_client.dart';
 import '../../../crypto/opaque/opaque_client.dart';
 import '../../../crypto/opaque/opaque_messages.dart';
+import '../../../crypto/opaque/sign_in_macs.dart';
 import 'km_account.dart';
 import 'km_account_changes.dart' show KmAccountError;
 import 'km_api.dart';
 import 'km_auth_api.dart';
+import 'km_device_key.dart' show jwkThumbprint;
+import 'km_dpop.dart';
 import 'km_marks.dart';
 import 'km_session.dart';
 import 'km_trust.dart';
@@ -68,9 +75,12 @@ enum KmSignInIssue {
   /// ended and nothing was kept.
   fingerprintMismatch,
 
-  /// The account signs in with `opaque2`, and this device holds no identity key for the server from before
-  /// ([KmSignIn.pinnedOpaque2ServerKey]): the server's own word isn't taken. Nothing derived from the password was sent.
-  serverKeyUnknown,
+  /// The server's identity key is not the one this device remembers for the address, or the server couldn't prove it
+  /// holds the one it names. Nothing is remembered, and any session just made is dropped.
+  serverChanged,
+
+  /// The server's keys kept changing, or it refused the request twice as one it couldn't read: try again later.
+  tryAgainLater,
 
   /// The root key in hand came from a copy of another key version than the keys the server answered
   /// ([KmSignIn.openWithRoot]). Nothing was opened.
@@ -185,7 +195,13 @@ KmSignInError _refused(KmError error) => switch (kmSignInFailure(error)) {
 
 /// A sign-in that stopped.
 class KmSignInError implements Exception {
-  const KmSignInError(this.issue, {this.detail, this.secretKeyMayBeMissing = false, this.usedHeldSecretKey = false});
+  const KmSignInError(
+    this.issue, {
+    this.detail,
+    this.secretKeyMayBeMissing = false,
+    this.usedHeldSecretKey = false,
+    this.offerServerRestored = false,
+  });
 
   final KmSignInIssue issue;
 
@@ -196,6 +212,10 @@ class KmSignInError implements Exception {
   /// For [KmSignInIssue.wrongPassword] of a sign-in that used the Secret Key this device keeps: the password is wrong, or
   /// the key was replaced on another device. The screen says so and offers the field for another key.
   final bool usedHeldSecretKey;
+
+  /// For [KmSignInIssue.wrongPassword] on a device that only signs in with `opaque2` here: a server restored from a backup
+  /// refuses it the same way, so the screen offers "Server was restored".
+  final bool offerServerRestored;
 
   /// What stopped it, for logs: the methods named, the cost refused.
   final String? detail;
@@ -209,9 +229,9 @@ abstract interface class KmOpaque {
   /// KE1 for the 32-byte master key; [state] goes to [finish].
   ({Uint8List request, Object state}) start(Uint8List masterKey);
 
-  /// KE3 and the 64-byte export key from the server's KE2. A wrong password, a changed server key and an
-  /// unknown account all throw an [OpaqueException] of kind authentication.
-  ({Uint8List finalization, Uint8List exportKey}) finish(Object state, Uint8List response);
+  /// KE3, the 64-byte export key and the session key from the server's KE2. A wrong password, a changed server key and an
+  /// unknown account all throw an [OpaqueException] of kind authentication. The caller wipes both keys.
+  ({Uint8List finalization, Uint8List exportKey, Uint8List sessionKey}) finish(Object state, Uint8List response);
 
   /// The blinded registration request for the master key.
   ({Uint8List request, Object state}) registerStart(Uint8List masterKey);
@@ -233,7 +253,7 @@ class OpaqueKmOpaque implements KmOpaque {
   }
 
   @override
-  ({Uint8List finalization, Uint8List exportKey}) finish(Object state, Uint8List response) {
+  ({Uint8List finalization, Uint8List exportKey, Uint8List sessionKey}) finish(Object state, Uint8List response) {
     final Ke2 ke2;
     try {
       ke2 = Ke2.parse(response);
@@ -241,8 +261,7 @@ class OpaqueKmOpaque implements KmOpaque {
       throw OpaqueException(OpaqueFailure.protocol, e.message);
     }
     final ke3 = _client.generateKe3(state as OpaqueLoginState, ke2);
-    wipe(ke3.sessionKey);
-    return (finalization: ke3.ke3.bytes, exportKey: ke3.exportKey);
+    return (finalization: ke3.ke3.bytes, exportKey: ke3.exportKey, sessionKey: ke3.sessionKey);
   }
 
   @override
@@ -273,7 +292,12 @@ abstract interface class KmOpaque2 {
     required Uint8List serverKx1Public,
   });
 
-  Future<({Uint8List finalization, Uint8List exportKey})> finish(Object state, Uint8List authSecret, Uint8List response);
+  /// The client's MAC, the export key and the session key; the caller wipes both keys.
+  Future<({Uint8List finalization, Uint8List exportKey, Uint8List sessionKey})> finish(
+    Object state,
+    Uint8List authSecret,
+    Uint8List response,
+  );
 
   Future<({Uint8List request, Object state})> registerStart(
     Uint8List authSecret, {
@@ -308,10 +332,13 @@ class Opaque2KmOpaque2 implements KmOpaque2 {
   }
 
   @override
-  Future<({Uint8List finalization, Uint8List exportKey})> finish(Object state, Uint8List authSecret, Uint8List response) async {
+  Future<({Uint8List finalization, Uint8List exportKey, Uint8List sessionKey})> finish(
+    Object state,
+    Uint8List authSecret,
+    Uint8List response,
+  ) async {
     final res = await _client.loginFinish(state: state as Opaque2LoginState, authSecret: authSecret, response: response);
-    wipe(res.sessionKey);
-    return (finalization: res.clientMac, exportKey: res.exportKey);
+    return (finalization: res.clientMac, exportKey: res.exportKey, sessionKey: res.sessionKey);
   }
 
   @override
@@ -350,6 +377,40 @@ void checkArgon2Bounds(Argon2idSettings settings, Uint8List salt) {
       settings.parallelism <= 16 &&
       salt.length == Argon2idSettings.saltLength;
   if (!ok) throw KmSignInError(KmSignInIssue.kdfBounds, detail: '$settings, salt ${salt.length} bytes');
+}
+
+/// The checks of a server's keys before anything derived from a password is made (`docs/opaque2-pq-spec.md`, 4.3), for a
+/// sign-in or a sign-up on a server with `signIn: 2`. [remembered] is the identity key this device keeps for the server.
+/// Answers the identity key the server names. Keys that are not as the protocol has them are [KmSignInIssue.unreadable],
+/// another identity key than the remembered one [KmSignInIssue.serverChanged].
+Future<Uint8List> kmCheckServerKeys(KmPrelogin prelogin, {Uint8List? remembered}) async {
+  KmSignInError unreadable(String detail) => KmSignInError(KmSignInIssue.unreadable, detail: detail);
+  final identity = prelogin.serverIdentityPublic;
+  final keys = prelogin.serverKeys;
+  if (keys.isEmpty || keys.length > 8) throw unreadable('${keys.length} server keys');
+  var previous = 0x100000000;
+  for (final key in keys) {
+    if (key.epoch < 1 || key.epoch >= previous) throw unreadable('the server keys are out of order');
+    if (key.kx1Public.length != Kx1.publicKeyLength || key.signature.length != Sig2.signatureLength) {
+      throw unreadable('a server key of the wrong length');
+    }
+    previous = key.epoch;
+  }
+  if (prelogin.opaqueEpoch != keys.first.epoch) throw unreadable('the active epoch is not the first server key');
+  if (identity == null || identity.length != Sig2.publicKeyLength) throw unreadable('no server identity key');
+  if (remembered != null && !constantTimeEquals(remembered, identity)) {
+    throw const KmSignInError(KmSignInIssue.serverChanged, detail: 'another identity key than the one remembered');
+  }
+  for (final key in keys) {
+    final signed = await verifyOpaque2ServerKey(
+      epoch: key.epoch,
+      serverKx1Public: key.kx1Public,
+      signature: key.signature,
+      identityPublicKey: identity,
+    );
+    if (!signed) throw unreadable('a server key the identity key did not sign');
+  }
+  return identity;
 }
 
 /// The account's recovery code as a second step (`POST /auth/two-factor/recovery`). The server takes it whatever
@@ -567,7 +628,13 @@ class KmSignIn {
     this.marks,
     this.argon2 = isolateArgon2id,
     this.clock = DateTime.now,
+    this.pause = _pause,
   }) : auth = KmAuthApi(api, clock: clock);
+
+  static Future<void> _pause(Duration wait) => Future<void>.delayed(wait);
+
+  /// How a sign-in waits before it repeats a request the server was too busy for.
+  final Future<void> Function(Duration wait) pause;
 
   final KmApi api;
   final KmAuthApi auth;
@@ -607,18 +674,18 @@ class KmSignIn {
   /// Called once a `v2`/`v3` (2SKD) OPAQUE server proof verifies, pinning `minSecretKeyVersion` locally.
   final Future<void> Function(int version)? rememberSecretKeyVersion;
 
-  /// Highest `authProtocolVersion` (`1` = `opaque1`, `2` = `opaque2`) verified for `(server, email)`.
-  /// Any lower version in `prelogin` is refused with [KmSignInIssue.downgrade] before Argon2id runs.
+  /// The protocol pin for `(server, email)`: `2` once this device proved an `opaque2` sign-in there, else `1`. A pinned
+  /// device never sends an `opaque1` request.
   final int minAuthProtocolVersion;
 
-  /// Called once an `opaque2` server proof verifies, pinning `minAuthProtocolVersion` locally.
+  /// Sets the protocol pin, once an `opaque2` sign-in was proved: by the server's identity proof, or by a move.
   final Future<void> Function(int version)? rememberAuthProtocolVersion;
 
-  /// The server's 2,624-byte `sig2` identity public key as this device already holds it (a stored pin, or the vault's
-  /// server list). An `opaque2` sign-in needs it: it is never taken from the server on first use.
+  /// The server's 2,624-byte `sig2` identity public key as this device remembers it for the address, or null. A server
+  /// that names another one stops the sign-in ([KmSignInIssue.serverChanged]).
   final Uint8List? pinnedOpaque2ServerKey;
 
-  /// Called once `serverKx1Sig` and `opaque2` login succeed, with the identity key that checked out.
+  /// Keeps the server's identity key, once a sign-in proved the server holds it and none was kept.
   final Future<void> Function(Uint8List identityKey)? rememberOpaque2ServerKey;
 
   /// What this device has seen of accounts before. With it, a server that answers older keys than this device has
@@ -640,10 +707,22 @@ class KmSignIn {
   int? _accountSecretKeyVersion;
   var _replaceKeptSecretKey = false;
   KmSecretKeyNotice? _secretKeyNotice;
-  int _authProtocolVersion = 1;
+
+  /// The protocol, and for `opaque2` the epoch, this sign-in finished with.
+  int _signedProtocol = 1;
+  int? _signedEpoch;
+
+  /// The server's keys as this sign-in checked them, newest first.
+  List<KmServerKey> _serverKeys = const [];
+
+  /// The identity key the server proved in this sign-in.
+  Uint8List? _identity;
+
+  /// What a move needs, from the finish to the move's end: the move key and the grant.
+  Uint8List? _moveKey;
+  String? _moveGrant;
   int? _rekeyOpaqueEpoch;
   Uint8List? _exportKey;
-  Uint8List? _configOpaque2IdentityKey;
   Set<String>? _features;
   String? _domain;
   var _opaqueVerified = false;
@@ -662,7 +741,6 @@ class KmSignIn {
     final config = await api.config(server);
     _features = config.features.toSet();
     _domain = config.domain;
-    _configOpaque2IdentityKey = config.opaque2IdentityKey;
     return auth.methods(server, email);
   }
 
@@ -719,6 +797,7 @@ class KmSignIn {
     _accountSecretKeyVersion = null;
     _replaceKeptSecretKey = false;
     _secretKeyNotice = null;
+    _dropMove();
     // Whether the key used is the one this device keeps, not one typed now
     final held = secretKeyV2 == null && secretKey == null && (this.secretKeyV2 != null || this.secretKey != null);
     // Which derivation to use is this device's decision, from the key typed in or held; never the server's. A typed
@@ -731,92 +810,71 @@ class KmSignIn {
         ? 1
         : 0;
     if (version < minSecretKeyVersion) throw const KmSignInError(KmSignInIssue.secretKeyRequired);
-    final prelogin = await auth.prelogin(server, _email!);
-    if (prelogin.authProtocolVersion < minAuthProtocolVersion) {
-      throw const KmSignInError(KmSignInIssue.downgrade, detail: 'server downgraded authProtocolVersion');
-    }
-    if (prelogin.authProtocolVersion < 1 || prelogin.authProtocolVersion > 2) {
-      throw KmSignInError(KmSignInIssue.unsupported, detail: 'unknown authProtocolVersion ${prelogin.authProtocolVersion}');
-    }
+    final typed = _Typed(password: password, version: version, secretKey: chosenSk2?.bytes ?? chosenSk1?.bytes, held: held);
 
-    Uint8List? verifiedIdentityKey;
-    if (prelogin.authProtocolVersion == 2) {
-      final serverKx1Pk = prelogin.serverKx1Public;
-      final serverKx1Sig = prelogin.serverKx1Sig;
-      if (serverKx1Pk == null ||
-          serverKx1Sig == null ||
-          serverKx1Pk.length != Kx1.publicKeyLength ||
-          serverKx1Sig.length != Sig2.signatureLength) {
-        throw const KmSignInError(KmSignInIssue.downgrade, detail: 'missing or malformed opaque2 server key in prelogin');
+    var keysChanged = false;
+    var finishLost = false;
+    var noEndpoint = false;
+    for (;;) {
+      final prelogin = await auth.prelogin(server, _email!);
+      if (prelogin.signIn != 2 || noEndpoint) return _signInOlder(prelogin, typed);
+      final identity = await kmCheckServerKeys(prelogin, remembered: pinnedOpaque2ServerKey);
+      final secret = await _derive(prelogin, typed);
+      if (secret == null) throw _wrongPassword(typed);
+      try {
+        return await _signInBoth(prelogin, identity, secret, typed);
+      } on _StartOver catch (again) {
+        switch (again.why) {
+          case _Again.keysChanged:
+            if (keysChanged) throw const KmSignInError(KmSignInIssue.tryAgainLater, detail: 'the server’s keys keep changing');
+            keysChanged = true;
+          case _Again.noEndpoint:
+            noEndpoint = true;
+          case _Again.finishLost:
+            if (finishLost) {
+              Error.throwWithStackTrace(again.error ?? const KmSignInError(KmSignInIssue.tryAgainLater), again.stack ?? StackTrace.current);
+            }
+            finishLost = true;
+        }
       }
-      // The key is the one this device already holds; the one the server names now is only compared with it
-      final idKey = pinnedOpaque2ServerKey;
-      if (idKey == null || idKey.length != Sig2.publicKeyLength) {
-        throw const KmSignInError(KmSignInIssue.serverKeyUnknown);
-      }
-      final advertised = _configOpaque2IdentityKey;
-      if (advertised != null && !constantTimeEquals(idKey, advertised)) {
-        throw const KmSignInError(KmSignInIssue.downgrade, detail: 'opaque2 server identity key changed');
-      }
-      final sigOk = await verifyOpaque2ServerKey(
-        epoch: prelogin.opaqueEpoch,
-        serverKx1Public: serverKx1Pk,
-        signature: serverKx1Sig,
-        identityPublicKey: idKey,
-      );
-      if (!sigOk) {
-        throw const KmSignInError(KmSignInIssue.downgrade, detail: 'opaque2 serverKx1Sig verification failed');
-      }
-      verifiedIdentityKey = idKey;
     }
+  }
 
+  KmSignInError _wrongPassword(_Typed typed) => KmSignInError(
+    KmSignInIssue.wrongPassword,
+    secretKeyMayBeMissing: typed.version == 0,
+    usedHeldSecretKey: typed.held,
+    offerServerRestored: minAuthProtocolVersion >= 2,
+  );
+
+  /// The password input of every OPAQUE part: the auth secret of [typed]'s Secret Key, else the master key. Null when
+  /// prelogin gives no Argon2id settings. A try over with the same settings and salt derives nothing again.
+  Future<Uint8List?> _derive(KmPrelogin prelogin, _Typed typed) async {
     final settings = prelogin.settings;
     final salt = prelogin.salt;
-    if (settings != null && salt != null) {
-      checkArgon2Bounds(settings, salt);
-      final masterKey = await deriveMasterKey(password, salt, settings: settings, runner: argon2);
-      if (_masterKey != null) wipe(_masterKey!);
+    if (settings == null || salt == null) return null;
+    checkArgon2Bounds(settings, salt);
+    final of = '${settings.memoryKiB}/${settings.iterations}/${settings.parallelism}/${b64urlEncode(salt)}';
+    if (typed.derivedFor != of || _masterKey == null) {
+      final masterKey = await deriveMasterKey(typed.password, salt, settings: settings, runner: argon2);
+      for (final old in [_masterKey, _authSecret, _activeSecretKeyBytes]) {
+        if (old != null) wipe(old);
+      }
       _masterKey = masterKey;
-      _secretKeyVersion = version;
-      _authProtocolVersion = prelogin.authProtocolVersion;
-      if (_activeSecretKeyBytes != null) wipe(_activeSecretKeyBytes!);
-      _activeSecretKeyBytes = switch (version) {
-        1 => Uint8List.fromList(chosenSk1!.bytes),
-        2 => Uint8List.fromList(chosenSk2!.bytes),
+      _secretKeyVersion = typed.version;
+      final secretKeyBytes = typed.secretKey;
+      _activeSecretKeyBytes = secretKeyBytes == null ? null : Uint8List.fromList(secretKeyBytes);
+      _authSecret = switch (typed.version) {
+        2 => derive2skdAuthSecretV3(passwordKey: masterKey, secretKey: _activeSecretKeyBytes!, salt: salt),
+        1 => derive2skdAuthSecret(passwordKey: masterKey, secretKey: _activeSecretKeyBytes!, salt: salt),
         _ => null,
       };
-
-      final Uint8List opaqueSecret;
-      if (version == 2) {
-        final derived = derive2skdAuthSecretV3(passwordKey: masterKey, secretKey: _activeSecretKeyBytes!, salt: salt);
-        if (_authSecret != null) wipe(_authSecret!);
-        _authSecret = derived;
-        opaqueSecret = derived;
-      } else if (version == 1) {
-        final derived = derive2skdAuthSecret(passwordKey: masterKey, secretKey: _activeSecretKeyBytes!, salt: salt);
-        if (_authSecret != null) wipe(_authSecret!);
-        _authSecret = derived;
-        opaqueSecret = derived;
-      } else {
-        opaqueSecret = masterKey;
-      }
-      try {
-        final step = prelogin.authProtocolVersion == 2
-            ? await _opaque2With(
-                opaqueSecret,
-                epoch: prelogin.opaqueEpoch,
-                serverKx1Public: prelogin.serverKx1Public!,
-                verifiedIdentityKey: verifiedIdentityKey!,
-              )
-            : await _opaqueWith(opaqueSecret);
-        return step;
-      } on _NoOpaqueRecord {
-        close();
-        throw KmSignInError(KmSignInIssue.wrongPassword, secretKeyMayBeMissing: version == 0, usedHeldSecretKey: held);
-      }
+      typed.derivedFor = of;
     }
-    throw KmSignInError(KmSignInIssue.wrongPassword, secretKeyMayBeMissing: version == 0, usedHeldSecretKey: held);
+    return _passwordInput;
   }
+
+  Uint8List? get _passwordInput => _secretKeyVersion >= 1 ? _authSecret : _masterKey;
 
   /// Pins the Secret Key version this sign-in used, once the server proved it knows the record made with it: whatever
   /// goes wrong later, the password alone is not tried for this address again.
@@ -824,12 +882,218 @@ class KmSignIn {
     if (_secretKeyVersion >= 1) await rememberSecretKeyVersion?.call(_secretKeyVersion);
   }
 
-  /// KE1, KE2, KE3 with [masterKey], then the answer. An OPAQUE server proof that doesn't verify is a
-  /// [_NoOpaqueRecord]: a wrong password, an account with no record or a server that isn't the one registered.
-  Future<KmSignInStep> _opaqueWith(Uint8List masterKey) async {
+  /// The thumbprint of the key the DPoP proofs are made with, which `deviceMac` ties the tokens to.
+  String get _jkt {
+    final proofs = api.proofs;
+    if (proofs is! KmDpop) throw const KmSignInError(KmSignInIssue.unsupported, detail: 'no device key for DPoP');
+    return jwkThumbprint(proofs.key.publicJwk);
+  }
+
+  /// [send], repeated twice at most while the server is busy writing the account's keys (503 `account-busy`), which it
+  /// refuses before it spends anything of the request.
+  Future<T> _whenFree<T>(Future<T> Function() send) async {
+    for (var tries = 0; ; tries++) {
+      try {
+        return await send();
+      } on KmError catch (e) {
+        if (e.slug != 'account-busy' || tries >= 2) rethrow;
+        await pause(Duration(seconds: (e.retryAfter ?? 2).clamp(1, 10)));
+      }
+    }
+  }
+
+  /// One request for both protocols (4.4 and 4.6): a part for each offered epoch of `opaque2`, and an `opaque1` one
+  /// unless this device is pinned. Only the part that finishes is sent on, and only the answer with the server's proof
+  /// is used.
+  Future<KmSignInStep> _signInBoth(KmPrelogin prelogin, Uint8List identity, Uint8List secret, _Typed typed) async {
     final email = _email!;
-    final started = opaque.start(masterKey);
-    final ({Uint8List finalization, Uint8List exportKey}) finished;
+    final jkt = _jkt;
+    final credentialId = opaque2CredentialId(email);
+    ({Uint8List request, Object state})? older;
+    final parts = <({int epoch, Uint8List request, Object state})>[];
+    final KmSignInStart started;
+    ({int protocol, int epoch, Uint8List finalization, Uint8List exportKey, Uint8List sessionKey})? done;
+    try {
+      if (minAuthProtocolVersion < 2) older = opaque.start(secret);
+      for (final key in prelogin.serverKeys) {
+        final part = await opaque2.start(secret, credentialId: credentialId, epoch: key.epoch, serverKx1Public: key.kx1Public);
+        parts.add((epoch: key.epoch, request: part.request, state: part.state));
+      }
+      try {
+        started = await _whenFree(
+          () => auth.signInStart(
+            server,
+            email,
+            opaque1Request: older?.request,
+            attempts: [for (final part in parts) KmSignInAttempt(part.request)],
+          ),
+        );
+      } on KmError catch (e) {
+        if (e.slug == 'sign-in-keys-changed') throw const _StartOver(_Again.keysChanged);
+        if (e.status == 404 || e.status == 405) throw const _StartOver(_Again.noEndpoint);
+        rethrow;
+      }
+      var fits = (started.opaque1Response != null) == (older != null) && started.answers.length == parts.length;
+      for (var i = 0; fits && i < parts.length; i++) {
+        fits = started.answers[i].epoch == parts[i].epoch;
+      }
+      if (!fits) throw const KmSignInError(KmSignInIssue.unreadable, detail: 'the answers are not of the attempts');
+      // The newest epoch first, then `opaque1`: the first that finishes is the account's
+      for (var i = 0; i < parts.length && done == null; i++) {
+        try {
+          final finished = await opaque2.finish(parts[i].state, secret, started.answers[i].response);
+          done = (
+            protocol: 2,
+            epoch: parts[i].epoch,
+            finalization: finished.finalization,
+            exportKey: finished.exportKey,
+            sessionKey: finished.sessionKey,
+          );
+        } on OpaqueException {
+          // Not the account's part
+        }
+      }
+      final first = started.opaque1Response;
+      if (done == null && older != null && first != null) {
+        try {
+          final finished = opaque.finish(older.state, first);
+          done = (
+            protocol: 1,
+            epoch: 0,
+            finalization: finished.finalization,
+            exportKey: finished.exportKey,
+            sessionKey: finished.sessionKey,
+          );
+        } on OpaqueException {
+          // A wrong password, or an account with no record
+        }
+      }
+    } finally {
+      if (older != null) _disposeOpaqueState(older.state);
+      for (final part in parts) {
+        _disposeOpaqueState(part.state);
+      }
+    }
+    final finished = done;
+    if (finished == null) {
+      close();
+      throw _wrongPassword(typed);
+    }
+
+    var keptExportKey = false;
+    try {
+      final KmSignInAnswer answer;
+      final deviceMac = kmDeviceMac(finished.sessionKey, jkt);
+      try {
+        answer = await _whenFree(
+          () => auth.signInFinish(
+            server,
+            email,
+            loginState: started.loginState,
+            protocol: finished.protocol,
+            epoch: finished.protocol == 2 ? finished.epoch : null,
+            finalization: finished.finalization,
+            deviceMac: deviceMac,
+            device: device,
+          ),
+        );
+      } on KmError catch (e, stack) {
+        // The login state may have run out, or is spent on a request whose answer was lost: from prelogin, once
+        if (e.status == 400 && e.slug == 'invalid-request') throw const _StartOver(_Again.finishLost);
+        if (e.problem == KmProblem.network && !e.handshakeFailed) throw _StartOver(_Again.finishLost, e, stack);
+        if (e.problem == KmProblem.auth) {
+          final refused = _refused(e);
+          if (refused.issue == KmSignInIssue.wrongPassword) {
+            throw KmSignInError(KmSignInIssue.wrongPassword, offerServerRestored: minAuthProtocolVersion >= 2);
+          }
+          throw refused;
+        }
+        rethrow;
+      }
+
+      // Before the tokens or a second step are used: the server proves it holds the identity key it named
+      final proof = answer.identity;
+      if (proof == null ||
+          !verifyKmServerIdentity(finished.protocol, finished.sessionKey, proof.publicKey, proof.mac) ||
+          !constantTimeEquals(proof.publicKey, identity)) {
+        final grant = answer.grant;
+        // A device id this phone sent is its own device, which a sign-out would end for good
+        if (grant != null && device.id == null) {
+          unawaited(auth.signOutDevice(server, grant.tokens.access, grant.deviceId).then((_) {}, onError: (Object _) {}));
+        }
+        close();
+        throw const KmSignInError(KmSignInIssue.serverChanged, detail: 'the server did not prove its identity key');
+      }
+      if (pinnedOpaque2ServerKey == null) await rememberOpaque2ServerKey?.call(proof.publicKey);
+      if (finished.protocol == 2) await rememberAuthProtocolVersion?.call(2);
+      await _pinSecretKeyVersion();
+
+      if (_exportKey != null) wipe(_exportKey!);
+      _exportKey = finished.exportKey;
+      keptExportKey = true;
+      _opaqueVerified = true;
+      _route = _Route.opaque;
+      _signedProtocol = finished.protocol;
+      _signedEpoch = finished.protocol == 2 ? finished.epoch : null;
+      _serverKeys = prelogin.serverKeys;
+      _identity = proof.publicKey;
+      // Kept over a second step, whose answer then brings the grant
+      _moveKey = kmMoveKey(finished.sessionKey);
+      return await _afterAnswer(answer);
+    } finally {
+      wipe(finished.sessionKey);
+      if (!keptExportKey) wipe(finished.exportKey);
+    }
+  }
+
+  /// A server without `signIn: 2` (4.11). A device with no protocol pin signs in with `opaque1` as before and remembers
+  /// no identity key or pin. A pinned device never does: it takes `opaque2`'s own login, only while the server names and
+  /// signs the key with the identity this device remembers, and changes nothing it remembers.
+  Future<KmSignInStep> _signInOlder(KmPrelogin prelogin, _Typed typed) async {
+    KmServerKey? key;
+    if (minAuthProtocolVersion >= 2) {
+      const downgrade = KmSignInError(KmSignInIssue.downgrade, detail: 'the server no longer signs in with opaque2');
+      final identity = prelogin.serverIdentityPublic;
+      final kx1Public = prelogin.serverKx1Public;
+      final signature = prelogin.serverKx1Sig;
+      final remembered = pinnedOpaque2ServerKey;
+      if (identity == null ||
+          remembered == null ||
+          kx1Public == null ||
+          signature == null ||
+          kx1Public.length != Kx1.publicKeyLength ||
+          signature.length != Sig2.signatureLength) {
+        throw downgrade;
+      }
+      if (!constantTimeEquals(remembered, identity)) {
+        throw const KmSignInError(KmSignInIssue.serverChanged, detail: 'another identity key than the one remembered');
+      }
+      final signed = await verifyOpaque2ServerKey(
+        epoch: prelogin.opaqueEpoch,
+        serverKx1Public: kx1Public,
+        signature: signature,
+        identityPublicKey: remembered,
+      );
+      if (!signed) throw downgrade;
+      key = KmServerKey(epoch: prelogin.opaqueEpoch, kx1Public: kx1Public, signature: signature);
+    }
+    final secret = await _derive(prelogin, typed);
+    if (secret == null) throw _wrongPassword(typed);
+    _serverKeys = key == null ? const [] : [key];
+    try {
+      return await (key == null ? _opaqueWith(secret) : _opaque2With(secret, key));
+    } on _NoOpaqueRecord {
+      close();
+      throw _wrongPassword(typed);
+    }
+  }
+
+  /// KE1, KE2, KE3 with [secret], then the answer. An OPAQUE server proof that doesn't verify is a
+  /// [_NoOpaqueRecord]: a wrong password, an account with no record or a server that isn't the one registered.
+  Future<KmSignInStep> _opaqueWith(Uint8List secret) async {
+    final email = _email!;
+    final started = opaque.start(secret);
+    final ({Uint8List finalization, Uint8List exportKey, Uint8List sessionKey}) finished;
     final ({String loginState, Uint8List response}) first;
     try {
       first = await auth.opaqueStart(server, email, started.request);
@@ -842,11 +1106,14 @@ class KmSignIn {
     } finally {
       _disposeOpaqueState(started.state);
     }
+    wipe(finished.sessionKey);
     if (_exportKey != null) wipe(_exportKey!);
     _exportKey = finished.exportKey;
     _opaqueVerified = true;
     await _pinSecretKeyVersion();
     _route = _Route.opaque;
+    _signedProtocol = 1;
+    _signedEpoch = null;
     final KmSignInAnswer answer;
     try {
       answer = await auth.opaqueFinish(server, email, first.loginState, finished.finalization, device);
@@ -857,22 +1124,17 @@ class KmSignIn {
     return _afterAnswer(answer);
   }
 
-  /// `opaque2` 3-KEM AKE + tunneled OPRF login (`/kem/v2/auth/login/{start,finish}`).
-  Future<KmSignInStep> _opaque2With(
-    Uint8List authSecret, {
-    required int epoch,
-    required Uint8List serverKx1Public,
-    required Uint8List verifiedIdentityKey,
-  }) async {
+  /// `opaque2`'s own login (`/kem/v2/auth/login/{start,finish}`), for a pinned device on a server without `signIn: 2`,
+  /// which takes no `deviceMac` and proves no identity.
+  Future<KmSignInStep> _opaque2With(Uint8List secret, KmServerKey key) async {
     final email = _email!;
-    final credId = opaque2CredentialId(email);
-    final started = await opaque2.start(authSecret, credentialId: credId, epoch: epoch, serverKx1Public: serverKx1Public);
-    final ({Uint8List finalization, Uint8List exportKey}) finished;
+    final started = await opaque2.start(secret, credentialId: opaque2CredentialId(email), epoch: key.epoch, serverKx1Public: key.kx1Public);
+    final ({Uint8List finalization, Uint8List exportKey, Uint8List sessionKey}) finished;
     final ({String loginState, Uint8List response}) first;
     try {
       first = await auth.opaque2LoginStart(server, email, started.request);
       try {
-        finished = await opaque2.finish(started.state, authSecret, first.response);
+        finished = await opaque2.finish(started.state, secret, first.response);
       } on OpaqueException catch (e) {
         if (e.failure == OpaqueFailure.authentication) throw const _NoOpaqueRecord();
         throw KmSignInError(KmSignInIssue.unsupported, detail: e.message);
@@ -880,13 +1142,13 @@ class KmSignIn {
     } finally {
       _disposeOpaqueState(started.state);
     }
+    wipe(finished.sessionKey);
     if (_exportKey != null) wipe(_exportKey!);
     _exportKey = finished.exportKey;
     _opaqueVerified = true;
-    await _pinSecretKeyVersion();
-    await rememberAuthProtocolVersion?.call(2);
-    await rememberOpaque2ServerKey?.call(verifiedIdentityKey);
     _route = _Route.opaque;
+    _signedProtocol = 2;
+    _signedEpoch = key.epoch;
     final KmSignInAnswer answer;
     try {
       answer = await auth.opaque2LoginFinish(server, email, first.loginState, finished.finalization, device);
@@ -903,6 +1165,7 @@ class KmSignIn {
   /// after it.
   Future<KmSignInStep> continueWith(KmSignInAnswer answer, {String? email}) {
     _route = _Route.external;
+    _dropMove();
     if (email != null) _email = email.trim();
     return _afterAnswer(answer);
   }
@@ -958,6 +1221,7 @@ class KmSignIn {
     _newAccount = answer.newAccount;
     _mfaViaSso = answer.mfaViaSso;
     _rekeyOpaqueEpoch = answer.rekeyOpaqueEpoch;
+    _moveGrant = answer.moveGrant;
     final grant = answer.grant;
     // A second step owed means one is on: the lazy re-key would need a proof of it
     _secondStepOwed = grant == null;
@@ -972,7 +1236,7 @@ class KmSignIn {
     try {
       final KmSignInStep step;
       if (_route == _Route.opaque) {
-        final opened = await _openWithPassword(session);
+        final opened = await _openWithPassword(session, grant.moveGrant ?? _moveGrant);
         step = KmSignedIn(
           session: opened.session,
           account: opened.account,
@@ -1002,41 +1266,17 @@ class KmSignIn {
     }
   }
 
-  /// The root key under the master key and the export key, then the account, with the session to go on with: the one given, or the
-  /// new one the lazy OPAQUE re-key made (it ends every session of the account, this one's too).
-  Future<({KmAccount account, KmSession session})> _openWithPassword(KmSession session) async {
+  /// The root key under the master key and the export key, then the account, with the session to go on with: the one given,
+  /// or the new one the lazy OPAQUE re-key made (it ends every session of the account, this one's too), or the one a move
+  /// renewed. With [moveGrant], the account then moves to `opaque2`.
+  Future<({KmAccount account, KmSession session})> _openWithPassword(KmSession session, String? moveGrant) async {
     final material = await _checkedMaterial(session);
     final wrapped = material.wrappedRootKey;
     if (wrapped == null) throw const KmSignInError(KmSignInIssue.unreadable, detail: 'no wrapped root key');
+    final followed = await _followRecord(material);
     final Uint8List root;
     try {
-      if (_secretKeyVersion == 2) {
-        root = await unwrapRootWithPasswordV3(
-          passwordKey: _masterKey!,
-          secretKey: _activeSecretKeyBytes!,
-          exportKey: _exportKey!,
-          accountId: uuidBytes(session.userId),
-          keyVersion: material.keyVersion,
-          wrapped: wrapped,
-        );
-      } else if (_secretKeyVersion == 1) {
-        root = await unwrapRootWithPasswordV2(
-          passwordKey: _masterKey!,
-          secretKey: _activeSecretKeyBytes!,
-          exportKey: _exportKey!,
-          accountId: uuidBytes(session.userId),
-          keyVersion: material.keyVersion,
-          wrapped: wrapped,
-        );
-      } else {
-        root = await unwrapRootWithPassword(
-          masterKey: _masterKey!,
-          exportKey: _exportKey!,
-          accountId: uuidBytes(session.userId),
-          keyVersion: material.keyVersion,
-          wrapped: wrapped,
-        );
-      }
+      root = await _unwrapRoot(_exportKey!, session.userId, material.keyVersion, wrapped);
     } on CorruptedException {
       throw const KmSignInError(KmSignInIssue.unreadable, detail: 'the root key doesn’t open');
     } on MalformedException catch (e) {
@@ -1054,19 +1294,196 @@ class KmSignIn {
         provedSecretKey: _secretKeyVersion == 2 ? _activeSecretKeyBytes : null,
       );
       var current = session;
-      if (_rekeyOpaqueEpoch != null && _authProtocolVersion == 1 && _has('opaque-epochs')) {
+      if (!followed && moveGrant == null && _rekeyOpaqueEpoch != null && _signedProtocol == 1 && _has('opaque-epochs')) {
         current = await _rekeyEpochIfNeeded(session, root, material.keyVersion) ?? session;
       }
       // The password just proved this key, and the server keeps no copy for the other devices yet
       if (_secretKeyVersion == 2 && material.sealedSecretKey == null && _lists('secret-key')) {
         await _keepSecretKeyCopy(current, account);
       }
+      if (!followed && moveGrant != null) current = await _move(current, root, material.keyVersion, moveGrant);
       taken = true;
       return (account: account, session: current);
     } finally {
+      _dropMove();
       wipe(root);
       if (!taken) account?.wipeSecrets();
     }
+  }
+
+  Future<Uint8List> _unwrapRoot(Uint8List exportKey, String accountId, int keyVersion, Uint8List wrapped) => switch (_secretKeyVersion) {
+    2 => unwrapRootWithPasswordV3(
+      passwordKey: _masterKey!,
+      secretKey: _activeSecretKeyBytes!,
+      exportKey: exportKey,
+      accountId: uuidBytes(accountId),
+      keyVersion: keyVersion,
+      wrapped: wrapped,
+    ),
+    1 => unwrapRootWithPasswordV2(
+      passwordKey: _masterKey!,
+      secretKey: _activeSecretKeyBytes!,
+      exportKey: exportKey,
+      accountId: uuidBytes(accountId),
+      keyVersion: keyVersion,
+      wrapped: wrapped,
+    ),
+    _ => unwrapRootWithPassword(
+      masterKey: _masterKey!,
+      exportKey: exportKey,
+      accountId: uuidBytes(accountId),
+      keyVersion: keyVersion,
+      wrapped: wrapped,
+    ),
+  };
+
+  Future<Uint8List> _wrapRoot(Uint8List exportKey, String accountId, int keyVersion, Uint8List root) => switch (_secretKeyVersion) {
+    2 => wrapRootWithPasswordV3(
+      passwordKey: _masterKey!,
+      secretKey: _activeSecretKeyBytes!,
+      exportKey: exportKey,
+      accountId: uuidBytes(accountId),
+      keyVersion: keyVersion,
+      rootKey: root,
+    ),
+    1 => wrapRootWithPasswordV2(
+      passwordKey: _masterKey!,
+      secretKey: _activeSecretKeyBytes!,
+      exportKey: exportKey,
+      accountId: uuidBytes(accountId),
+      keyVersion: keyVersion,
+      rootKey: root,
+    ),
+    _ => wrapRootWithPassword(
+      masterKey: _masterKey!,
+      exportKey: exportKey,
+      accountId: uuidBytes(accountId),
+      keyVersion: keyVersion,
+      rootKey: root,
+    ),
+  };
+
+  /// Another device moved the account, or its epoch, between this sign-in and the answer with its keys: the wrap is then of
+  /// the new record. One login of that record, finished here and never sent, gives the export key that opens it (4.9).
+  /// True when that was needed.
+  Future<bool> _followRecord(KmAccountMaterial material) async {
+    final protocol = material.authProtocolVersion;
+    if (protocol == null) return false;
+    if (protocol == _signedProtocol && (protocol != 2 || material.opaqueEpoch == _signedEpoch)) return false;
+    if (protocol < minAuthProtocolVersion || protocol < _signedProtocol) {
+      throw const KmSignInError(KmSignInIssue.downgrade, detail: 'the account’s keys name an older sign-in');
+    }
+    const again = KmSignInError(KmSignInIssue.signInAgain, detail: 'the account moved to another sign-in: sign in again');
+    final secret = _passwordInput;
+    final key = protocol == 2 ? _serverKeys.where((key) => key.epoch == material.opaqueEpoch).firstOrNull : null;
+    if (secret == null || (protocol != 1 && key == null)) throw again;
+    Object? state;
+    try {
+      final ({Uint8List finalization, Uint8List exportKey, Uint8List sessionKey}) finished;
+      if (key == null) {
+        final started = opaque.start(secret);
+        state = started.state;
+        final first = await auth.opaqueStart(server, _email!, started.request);
+        finished = opaque.finish(started.state, first.response);
+      } else {
+        final started = await opaque2.start(
+          secret,
+          credentialId: opaque2CredentialId(_email!),
+          epoch: key.epoch,
+          serverKx1Public: key.kx1Public,
+        );
+        state = started.state;
+        final first = await auth.opaque2LoginStart(server, _email!, started.request);
+        finished = await opaque2.finish(started.state, secret, first.response);
+      }
+      wipe(finished.sessionKey);
+      if (_exportKey != null) wipe(_exportKey!);
+      _exportKey = finished.exportKey;
+      return true;
+    } on Object {
+      throw again;
+    } finally {
+      if (state != null) _disposeOpaqueState(state);
+    }
+  }
+
+  /// Moves the account to `opaque2`, or to the server's active epoch, after a password sign-in the server gave a [grant]
+  /// for (4.10). The new record and wrap are proved by a trial sign-in, and the wrap sent is opened to the same root key,
+  /// before the server is told to keep them. Best effort: whatever fails, nothing is said and the account works as
+  /// before. Answers the session to go on with.
+  Future<KmSession> _move(KmSession session, Uint8List root, int keyVersion, String grant) async {
+    final moveKey = _moveKey;
+    final secret = _passwordInput;
+    final key = _serverKeys.firstOrNull;
+    // Only to a key the identity proved in this very sign-in signed: [_checkServer] verified it under that key
+    if (_identity == null || moveKey == null || secret == null || key == null) return session;
+    final connection = KmConnection(api: api, server: server, session: session, save: (_) async {}, clock: clock);
+    final states = <Object>[];
+    final secrets = <Uint8List>[];
+    try {
+      final credentialId = opaque2CredentialId(_email!);
+      final registration = await opaque2.registerStart(
+        secret,
+        credentialId: credentialId,
+        epoch: key.epoch,
+        serverKx1Public: key.kx1Public,
+      );
+      states.add(registration.state);
+      final started = await connection.call((token) => auth.accountMoveStart(server, token, grant, registration.request));
+      if (started.epoch != key.epoch) return connection.session;
+      final record = await opaque2.registerFinish(registration.state, secret, started.response);
+      secrets.add(record.exportKey);
+      final wrapped = await _wrapRoot(record.exportKey, session.userId, keyVersion, root);
+      final trial = await opaque2.start(secret, credentialId: credentialId, epoch: key.epoch, serverKx1Public: key.kx1Public);
+      states.add(trial.state);
+      final proved = await connection.call(
+        (token) => auth.accountMoveProve(
+          server,
+          token,
+          ticket: started.ticket,
+          upload: record.upload,
+          wrappedRootKey: wrapped,
+          keyVersion: keyVersion,
+          loginRequest: trial.request,
+          recordMac: kmRecordMac(
+            moveKey: moveKey,
+            epoch: key.epoch,
+            keyVersion: keyVersion,
+            upload: record.upload,
+            wrappedRootKey: wrapped,
+          ),
+        ),
+      );
+      final finished = await opaque2.finish(trial.state, secret, proved.loginResponse);
+      secrets
+        ..add(finished.exportKey)
+        ..add(finished.sessionKey);
+      final opened = await _unwrapRoot(finished.exportKey, session.userId, keyVersion, wrapped);
+      secrets.add(opened);
+      if (!constantTimeEquals(opened, root)) return connection.session;
+      Future<void> commit() =>
+          connection.call((token) => auth.accountMoveCommit(server, token, pending: proved.pending, finalization: finished.finalization));
+      try {
+        await commit();
+      } on KmError catch (e) {
+        // No answer: the same commit once more, which the server answers again if it had kept the record
+        if (e.problem != KmProblem.network) rethrow;
+        await commit();
+      }
+      await rememberAuthProtocolVersion?.call(2);
+    } on Object {
+      // Nothing is said: the next sign-in may bring a new grant
+    } finally {
+      states.forEach(_disposeOpaqueState);
+      secrets.forEach(wipe);
+    }
+    return connection.session;
+  }
+
+  void _dropMove() {
+    if (_moveKey != null) wipe(_moveKey!);
+    _moveKey = null;
+    _moveGrant = null;
   }
 
   /// Re-keys the account's OPAQUE record under the server's active epoch, with the password this sign-in holds. The server wants the
@@ -1098,33 +1515,7 @@ class KmSignIn {
       final Uint8List rewrapped;
       try {
         // The same wrap as the sign-in opens the root key with, by the Secret Key version (an sk2 account is `v3`)
-        if (_secretKeyVersion == 2) {
-          rewrapped = await wrapRootWithPasswordV3(
-            passwordKey: _masterKey!,
-            secretKey: _activeSecretKeyBytes!,
-            exportKey: exportKey,
-            accountId: uuidBytes(session.userId),
-            keyVersion: keyVersion,
-            rootKey: root,
-          );
-        } else if (_secretKeyVersion == 1) {
-          rewrapped = await wrapRootWithPasswordV2(
-            passwordKey: _masterKey!,
-            secretKey: _activeSecretKeyBytes!,
-            exportKey: exportKey,
-            accountId: uuidBytes(session.userId),
-            keyVersion: keyVersion,
-            rootKey: root,
-          );
-        } else {
-          rewrapped = await wrapRootWithPassword(
-            masterKey: _masterKey!,
-            exportKey: exportKey,
-            accountId: uuidBytes(session.userId),
-            keyVersion: keyVersion,
-            rootKey: root,
-          );
-        }
+        rewrapped = await _wrapRoot(exportKey, session.userId, keyVersion, root);
       } finally {
         wipe(exportKey);
       }
@@ -1181,6 +1572,7 @@ class KmSignIn {
       final first = await auth.opaqueStart(server, _email!, started.request);
       final finished = opaque.finish(started.state, first.response);
       wipe(finished.exportKey);
+      wipe(finished.sessionKey);
       return (loginState: first.loginState, finalization: finished.finalization);
     } finally {
       _disposeOpaqueState(started.state);
@@ -1762,12 +2154,44 @@ class KmSignIn {
     _authSecret = null;
     _activeSecretKeyBytes = null;
     _secretKeyVersion = 0;
-    _authProtocolVersion = 1;
+    _signedProtocol = 1;
+    _signedEpoch = null;
+    _serverKeys = const [];
+    _identity = null;
+    _dropMove();
     _rekeyOpaqueEpoch = null;
     _secondStepOwed = false;
     _exportKey = null;
     _challenge = null;
   }
+}
+
+/// What the person gave a password sign-in, kept over a try again.
+class _Typed {
+  _Typed({required this.password, required this.version, required this.secretKey, required this.held});
+
+  final String password;
+
+  /// The Secret Key version used: 0 for none.
+  final int version;
+  final Uint8List? secretKey;
+
+  /// Whether the key is the one this device keeps.
+  final bool held;
+
+  /// The settings and salt the master key was last derived with.
+  String? derivedFor;
+}
+
+enum _Again { keysChanged, noEndpoint, finishLost }
+
+/// A combined sign-in to be made again from prelogin.
+class _StartOver implements Exception {
+  const _StartOver(this.why, [this.error, this.stack]);
+
+  final _Again why;
+  final Object? error;
+  final StackTrace? stack;
 }
 
 void _disposeOpaqueState(Object state) {
