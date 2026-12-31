@@ -370,10 +370,17 @@ Future<http.Response> _sendProven(
   // Remembered where the server stores or confirms it: at a sign-in and a refresh that gave tokens. A replica's answer
   // says nothing about what the account's server holds
   final stores = purpose == KmDeviceProofPurpose.signIn || purpose == KmDeviceProofPurpose.refresh;
-  if (stores && sent != null && response.statusCode >= 200 && response.statusCode < 300 && _jsonOf(response)?['refreshToken'] is String) {
+  if (stores && sent != null && response.statusCode >= 200 && response.statusCode < 300 && _gaveTokens(_jsonOf(response))) {
     dpop.secondKeyHash = sent;
   }
   return response;
+}
+
+/// Whether [answer] gave out tokens: a password or SSO sign-in's holds them under `tokens`, a refresh's and a second
+/// step's is the tokens themselves.
+bool _gaveTokens(Map<String, Object?>? answer) {
+  final tokens = answer?['tokens'] ?? answer;
+  return tokens is Map<String, Object?> && tokens['refreshToken'] is String;
 }
 
 /// The key to sign [purpose] with, made where the text has it made. Null to send no proof.

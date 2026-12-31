@@ -420,7 +420,14 @@ void main() {
   });
 
   test('a sign-in signs its own state, and the session remembers the key', () async {
-    final server = _Server();
+    // As the server answers a sign-in: the tokens are under `tokens`
+    final server = _Server()
+      ..answers.add(
+        _json(200, {
+          'status': 'signed_in',
+          'tokens': {'accessToken': 'access-1', 'refreshToken': _refresh(1)},
+        }),
+      );
     final proofs = KmDpop(key, second: _Store());
     final state = b64urlEncode(List<int>.filled(48, 7));
 
