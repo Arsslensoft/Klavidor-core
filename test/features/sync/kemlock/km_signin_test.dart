@@ -495,6 +495,7 @@ void main() {
       final wrapper = _Wrapper();
       final trust = KmTrust(wrapper: wrapper);
       final tag = kmTrustTag('main', _account.userId);
+      server.accountKeyVersion = 2;
       await trust.trust(
         api: signIn.api,
         server: FakeKemlockServer.url,
@@ -559,6 +560,7 @@ void main() {
       server.material = replaced.material();
       await expectLater(signIn.openWithTrust(session, trust, tag), throwsA(isA<KmTrustUnreadable>()));
 
+      server.accountKeyVersion = 2;
       await trustAt(2);
       server.material = _account.material();
       await expectLater(signIn.openWithTrust(session, trust, tag), throwsA(isA<KmTrustUnreadable>()));

@@ -372,14 +372,24 @@ class KmTrust {
     await _deleteAllBut(tag, kept);
   }
 
-  /// Stores [blob], the copy made under [next]. Only the server's refusal says nothing was stored
-  /// ([kmNothingWritten]), and then [next] goes. Else the server may hold either copy, so every key stays.
+  /// Stores [blob], the copy made under [next]. [next] goes only when the server refused it ([kmNothingWritten]) and is
+  /// then read not to hold it. Else the server may hold either copy, so every key stays.
   Future<void> _upload(KmApi api, Uri server, String token, String next, Uint8List blob, int keyVersion) async {
     try {
       await api.putKeyCopy(server, token, blob, wrapper.protection, keyVersion: keyVersion);
     } catch (e) {
-      if (kmNothingWritten(e)) await wrapper.delete(next);
+      if (kmNothingWritten(e) && await _notStored(api, server, token, blob)) await wrapper.delete(next);
       rethrow;
+    }
+  }
+
+  /// Whether the server is read to hold no copy, or another than [blob].
+  Future<bool> _notStored(KmApi api, Uri server, String token, Uint8List blob) async {
+    try {
+      final held = await api.keyCopy(server, token);
+      return held == null || !constantTimeEquals(held.wrappedKey, blob);
+    } catch (_) {
+      return false;
     }
   }
 

@@ -195,6 +195,45 @@ void main() {
     expect(await opened(), _root);
   });
 
+  test('a refused answer for a copy the server holds keeps its key', () async {
+    await trustAgain();
+    final before = {...keys.keys};
+    server.respond = (request) async {
+      final answer = await server.handle(request);
+      return request.method == 'PUT' ? server.problem(409, 'key-version-stale') : answer;
+    };
+
+    await expectLater(trustAgain(), throwsA(isA<KmError>()));
+    server.respond = null;
+
+    expect(keys.keys, hasLength(before.length + 1));
+    expect(await opened(), _root);
+  });
+
+  test('a copy of keys the account has replaced is refused, and its key goes', () async {
+    server.accountKeyVersion = 2;
+
+    await expectLater(trustAgain(), throwsA(isA<KmError>()));
+
+    expect(server.keyCopy, isNull);
+    expect(keys.keys, isEmpty);
+  });
+
+  test('a server that does not know the key version gets the copy without it', () async {
+    final sent = <bool>[];
+    server.respond = (request) async {
+      if (request.method != 'PUT') return server.handle(request);
+      sent.add(request.body.contains('keyVersion'));
+      return sent.last ? server.problem(400, 'invalid-request') : server.handle(request);
+    };
+
+    await trustAgain();
+    server.respond = null;
+
+    expect(sent, [true, false]);
+    expect(await opened(), _root);
+  });
+
   test('trusting asks the person nothing', () async {
     await trustAgain();
     await trustAgain();
