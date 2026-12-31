@@ -165,6 +165,7 @@ typedef KmDeviceProofAsk = ({KmDeviceProofPurpose purpose, Uint8List subject});
 const _signInRoutes = <String, List<String>>{
   '/kem/v1/auth/opaque/finish': ['loginState'],
   '/kem/v2/auth/login/finish': ['loginStateToken', 'loginState'],
+  '/kem/v2/auth/sign-in/finish': ['loginState'],
   '/kem/v1/auth/passkey/verify': ['challenge'],
   '/kem/v1/auth/sso/finish': ['code'],
   '/kem/v1/auth/device/verify': ['challenge'],

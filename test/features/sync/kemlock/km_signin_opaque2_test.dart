@@ -4,12 +4,17 @@ library;
 // The password sign-in on a server with `signIn: 2`: one request for both protocols, the server's identity proof, what the
 // device remembers, and the move to `opaque2` (`docs/opaque2-pq-spec.md`, section 4). The OPAQUE messages are fakes; the
 // identity keys, their signatures and every MAC are the real ones.
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:http/http.dart' as http;
+import 'package:kemlock_core/crypto/account/encoding.dart';
 import 'package:kemlock_core/crypto/account/secret_key.dart';
+import 'package:kemlock_core/crypto/ml_dsa_provider.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_auth_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_device_key.dart';
+import 'package:kemlock_core/features/sync/kemlock/km_device_proof.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_dpop.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_signin.dart';
 import 'package:test/test.dart';
@@ -26,9 +31,12 @@ late FakeServerKeys _keys;
 
 /// A sign-in of one device, and what it was asked to remember.
 class _Device {
-  _Device(FakeKemlockAccountServer server, {this.pin = 1, this.identity, FakeKmOpaque2? opaque2}) : opaque2 = opaque2 ?? FakeKmOpaque2() {
+  _Device(FakeKemlockAccountServer server, {this.pin = 1, this.identity, FakeKmOpaque2? opaque2, KmSecondKeyStore? second})
+    : opaque2 = opaque2 ?? FakeKmOpaque2(),
+      proofs = KmDpop(SoftwareDeviceKey.generate(), second: second) {
+    api = KmApi(server.client, proofs: proofs);
     signIn = KmSignIn(
-      api: KmApi(server.client, proofs: KmDpop(SoftwareDeviceKey.generate())),
+      api: api,
       server: FakeKemlockServer.url,
       device: _device,
       opaque: FakeKmOpaque(),
@@ -46,12 +54,36 @@ class _Device {
   final int pin;
   final Uint8List? identity;
   final FakeKmOpaque2 opaque2;
+  final KmDpop proofs;
+  late final KmApi api;
   late final KmSignIn signIn;
   final pins = <int>[];
   final identities = <Uint8List>[];
   final pauses = <Duration>[];
 
   Future<KmSignInStep> go([String password = _password]) => signIn.password(_email, password);
+}
+
+/// A second key that is opened anew each time, as a client's store opens one.
+class _SecondKey implements KmSecondKeyStore {
+  final _seed = KmSoftwarePqDeviceKey.newSeed();
+
+  KmPqDeviceKey _open() => KmSoftwarePqDeviceKey(Uint8List.fromList(_seed));
+
+  @override
+  Future<KmPqDeviceKey?> read() async => _open();
+
+  @override
+  Future<KmPqDeviceKey?> readOrMake() async => _open();
+}
+
+/// The second proof [request] carried, checked over its own DPoP proof and the value of [member].
+void _checkSecondProof(http.Request request, String member) {
+  final body = jsonDecode(request.body) as Map<String, Object?>;
+  final proof = body['deviceProof']! as Map<String, Object?>;
+  final message = kmDeviceProofMessage(KmDeviceProofPurpose.signIn, request.headers['DPoP']!, b64urlDecode(body[member]! as String));
+  final publicKey = b64urlDecode(proof['publicKey']! as String);
+  expect(mlDsa.verify(MlDsaLevel.l87, publicKey, message, b64urlDecode(proof['signature']! as String)), isTrue);
 }
 
 /// A server with `signIn: 2`, epochs 2 and 1, and an `opaque1` account, or an `opaque2` one of [epoch].
@@ -151,6 +183,27 @@ void main() {
         expect(device.pins, isEmpty);
         expect(server.moveCalls, isEmpty);
         expect(_paths(server), isNot(contains('/account/keys')));
+      }
+    });
+  });
+
+  group('the second device key', () {
+    test('signs the finish of either protocol and the second step after it, and the session’s hash is kept', () async {
+      for (final epoch in [null, 1]) {
+        final server = await _server(epoch: epoch)
+          ..base64Values = true
+          ..secondStep = ['totp'];
+        server.features = [...server.features, kmDeviceProofFeature];
+        final device = _Device(server, second: _SecondKey());
+        await device.api.config(FakeKemlockServer.url);
+
+        expect(await device.go(), isA<KmSecondStep>(), reason: 'epoch $epoch');
+        expect(device.proofs.secondKeyHash, isNull, reason: 'no tokens yet');
+        expect(await device.signIn.secondStep('totp', '123456'), isA<KmSignedIn>());
+
+        _checkSecondProof(server.requests.singleWhere((r) => r.url.path.endsWith('/auth/sign-in/finish')), 'loginState');
+        _checkSecondProof(server.requests.singleWhere((r) => r.url.path.endsWith('/auth/two-factor')), 'challenge');
+        expect(device.proofs.secondKeyHash, isNotNull);
       }
     });
   });

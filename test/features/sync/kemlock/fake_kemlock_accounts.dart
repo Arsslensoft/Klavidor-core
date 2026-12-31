@@ -375,6 +375,11 @@ class FakeKemlockAccountServer extends FakeKemlockServer {
 
   /// The second-step methods owed after the first step, or null for none.
   List<String>? secondStep;
+
+  /// Whether the values the combined sign-in seals are base64url, as the server's are, which a second proof signs.
+  bool base64Values = false;
+
+  String _sealedValue(String value) => base64Values ? b64urlEncode(utf8.encode(value)) : value;
   var totpCode = '123456';
 
   /// Whether the second step comes too late: each of its routes answers 400 `challenge-expired`.
@@ -545,7 +550,7 @@ class FakeKemlockAccountServer extends FakeKemlockServer {
       if (keysChangedStarts > 0) keysChangedStarts--;
       return problem(409, 'sign-in-keys-changed');
     }
-    final state = 'sign-in-state-${++_states}';
+    final state = _sealedValue('sign-in-state-${++_states}');
     _signIns[state] = jkt;
     final standIn = Uint8List(64);
     return answer({
@@ -602,7 +607,7 @@ class FakeKemlockAccountServer extends FakeKemlockServer {
     final identity = {'publicKey': b64urlEncode(named), 'mac': b64urlEncode(mac)};
     final owed = secondStep;
     if (owed != null) {
-      return answer({'status': 'two_factor_required', 'challenge': 'challenge-1', 'methods': owed, 'identity': identity});
+      return answer({'status': 'two_factor_required', 'challenge': _sealedValue('challenge-1'), 'methods': owed, 'identity': identity});
     }
     return answer({'status': 'signed_in', 'tokens': issueTokens(jkt), 'identity': identity, 'moveGrant': ?grant});
   }
@@ -808,7 +813,9 @@ class FakeKemlockAccountServer extends FakeKemlockServer {
         if (replicaJkts[body['challenge']] != jkt) return problem(401, 'unauthorized');
         return answer(issueTokens(jkt));
       case '/auth/two-factor':
-        if (body['challenge'] != 'challenge-1' || body['method'] != 'totp' || body['code'] != totpCode) return problem(401, 'unauthorized');
+        if (body['challenge'] != _sealedValue('challenge-1') || body['method'] != 'totp' || body['code'] != totpCode) {
+          return problem(401, 'unauthorized');
+        }
         return answer({...issueTokens(jkt), if (offerMove && serverKeys != null) 'moveGrant': 'move-grant'});
       case '/auth/two-factor/email/send':
         if (body['challenge'] != 'challenge-1') return problem(401, 'unauthorized');

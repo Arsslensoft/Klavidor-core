@@ -167,6 +167,7 @@ void main() {
   });
 
   test('only the routes of the table take a proof, each over its decoded subject', () {
+    expect(kmDeviceProofAsk('POST', '/kem/v2/auth/sign-in/start', {'loginState': 'AQID'}), isNull);
     final value = b64urlEncode([1, 2, 3]);
     KmDeviceProofAsk? ask(String route, Map<String, Object?> body) => kmDeviceProofAsk('POST', route, body);
     for (final route in ['/kem/v1/auth/opaque/finish', '/kem/v2/auth/login/finish']) {
@@ -435,6 +436,79 @@ void main() {
 
     final hash = _checkProof(server.requests.single, KmDeviceProofPurpose.signIn, b64urlDecode(state));
     expect(kmWithSecondKey(_session(), proofs).extra[kmSecondKeyMember], hash);
+  });
+
+  group('the combined sign-in of both protocols', () {
+    final state = b64urlEncode(List<int>.filled(48, 7));
+
+    Future<Map<String, Object?>?> finish(_Server server, KmDpop proofs) => KmApi(
+      server.client,
+      proofs: proofs,
+    ).call('POST', server.url, '/kem/v2/auth/sign-in/finish', body: {'loginState': state}, root: true);
+
+    http.Response signedIn() => _json(200, {
+      'status': 'signed_in',
+      'tokens': {'accessToken': 'access-1', 'refreshToken': _refresh(1)},
+    });
+
+    test('signs its login state', () async {
+      final server = _Server()..answers.add(signedIn());
+      final proofs = KmDpop(key, second: _Store());
+
+      await finish(server, proofs);
+
+      expect(proofs.secondKeyHash, _checkProof(server.requests.single, KmDeviceProofPurpose.signIn, b64urlDecode(state)));
+    });
+
+    test('sends none to a server that does not list the feature', () async {
+      final server = _Server(features: const [])..answers.add(signedIn());
+
+      await finish(server, KmDpop(key, second: _Store()));
+
+      expect(_body(server.requests.single).keys, isNot(contains('deviceProof')));
+    });
+
+    test('goes without the proof after a 400', () async {
+      final server = _Server()..answers.addAll([_problem(400, 'invalid-request'), signedIn()]);
+      final proofs = KmDpop(key, second: _Store());
+
+      await finish(server, proofs);
+
+      expect([for (final request in server.requests) _body(request).containsKey('deviceProof')], [true, false]);
+      expect(proofs.secondKeyHash, isNull);
+    });
+
+    test('sends the proof to a server that asks for it', () async {
+      final server = _Server(features: const []);
+      final api = KmApi(server.client, proofs: KmDpop(key, second: _Store()));
+      await api.config(server.url);
+      server.features = const [kmDeviceProofFeature];
+      server.answers.addAll([_problem(401, kmDeviceProofRequired), signedIn()]);
+      // A sign-in under way has a key: the one the server's answer asks for
+      final store = _Store()..seed = KmSoftwarePqDeviceKey.newSeed();
+
+      await finish(server, KmDpop(key, second: store));
+
+      expect([for (final request in server.requests) _body(request).containsKey('deviceProof')], [false, true]);
+    });
+
+    test('signs once more when the signature is refused, then says so', () async {
+      final server = _Server()..answers.addAll([_problem(401, kmDeviceProofInvalid), _problem(401, kmDeviceProofInvalid)]);
+
+      await expectLater(
+        finish(server, KmDpop(key, second: _Store())),
+        throwsA(isA<KmError>().having((e) => e.problem, 'problem', KmProblem.server).having((e) => e.slug, 'slug', kmDeviceProofInvalid)),
+      );
+      expect(server.requests, hasLength(2));
+    });
+
+    test('goes without the proof while the key is busy, as a sign-in does', () async {
+      final server = _Server()..answers.add(signedIn());
+
+      await finish(server, KmDpop(key, second: _Store()..busy = true));
+
+      expect(_body(server.requests.single).keys, isNot(contains('deviceProof')));
+    });
   });
 
   test('a step that asks for a second step remembers nothing', () async {
