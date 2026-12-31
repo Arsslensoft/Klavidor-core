@@ -11,6 +11,11 @@
 /// `kemlock-webauthn-result-v1`, AES-256-GCM with the `state` as additional data, `result` being the 12-byte nonce and the ciphertext
 /// with its tag. Only this app opens it; another app that reads the callback holds `epk`, a sealed blob and the state, nothing more.
 ///
+/// P-256 alone would not hold against a quantum computer and a callback that was kept, so a server that lists
+/// [kmConnectorSeal2Feature] is asked for the second seal: the request also names `v=2` and `rs`, 32 random bytes that only the
+/// fragment holds, the HKDF input is the ECDH secret followed by them, the info is `kemlock-webauthn-result-v2`, and the answer says
+/// `v=2`. A request for the second seal takes no other answer. A server without the feature is asked as before.
+///
 /// - [kmCreationAddress] is the page's address for a request, and [kmReadCreationAnswer] opens what comes back to a callback.
 /// - [KmPasskeyCreator] is what a client implements: open the address, wait for the callback, and read it.
 /// - [KmWebauthnEnrol] runs the routes: for a security key `POST /account/two-factor/webauthn` (options) then `.../confirm`, for a
@@ -52,23 +57,44 @@ const kmConnectorCallback = 'kemlock://sso';
 /// What the connector page's answer is sealed under (HKDF info).
 const kmConnectorSealInfo = 'kemlock-webauthn-result-v1';
 
-/// One request's one-time key pair for the page's sealed answer. Its private half stays here: make one per request, give
-/// [publicText] to [kmCreationAddress], open the answer with [kmReadCreationAnswer], then [wipe] it.
-class KmConnectorKey {
-  KmConnectorKey() : _pair = newP256KeyPair();
+/// What the second seal is under (HKDF info): the ECDH secret followed by the request's one-time secret.
+const kmConnectorSealInfo2 = 'kemlock-webauthn-result-v2';
 
-  /// A key from a given pair, for tests that know what the page would have sealed to.
-  KmConnectorKey.fromPair(P256KeyPair pair) : _pair = pair;
+/// What a server lists when its connector page takes the second seal.
+const kmConnectorSeal2Feature = 'webauthn-seal-2';
+
+/// One request's one-time key pair for the page's sealed answer, and its one-time secret when the answer is to be under the second
+/// seal. The private half stays here: make one per request, give it to [kmCreationAddress], open the answer with
+/// [kmReadCreationAnswer], then [wipeKey] it.
+class KmConnectorKey {
+  /// [seal2] for a server that lists [kmConnectorSeal2Feature].
+  KmConnectorKey({bool seal2 = false}) : _pair = newP256KeyPair(), _secret = seal2 ? randomBytes(32) : null;
+
+  /// A key from a given pair and secret, for tests that know what the page would have sealed to.
+  KmConnectorKey.fromPair(P256KeyPair pair, {this._secret}) : _pair = pair;
 
   final P256KeyPair _pair;
 
+  /// The second seal's secret (`rs`); null for the first seal.
+  final Uint8List? _secret;
+
+  /// Whether the answer must be under the second seal.
+  bool get seal2 => _secret != null;
+
   /// The public key as the page takes it in `rk`: base64url of the 65-byte uncompressed point.
   String get publicText => b64urlEncode(_pair.point);
+
+  /// The secret as the page takes it in `rs`, base64url; null for the first seal. It goes in the address's fragment and nowhere else.
+  String? get secretText {
+    final secret = _secret;
+    return secret == null ? null : b64urlEncode(secret);
+  }
 
   /// The answer the page sealed to this key (`epk`, and `result` as nonce then ciphertext and tag, both base64url) for [state], or a
   /// [KmWebauthnError] when it does not open: not sealed to this key, for another request, or changed on the way.
   Future<Uint8List> open(String epk, String result, String state) async {
     Uint8List? shared;
+    Uint8List? material;
     Uint8List? key;
     try {
       final point = b64urlDecode(epk);
@@ -78,7 +104,13 @@ class KmConnectorKey {
         throw const KmWebauthnError(KmWebauthnIssue.failed, 'a malformed sealed answer');
       }
       shared = p256SharedSecret(_pair.d, point);
-      key = hkdfSha256(shared, salt: concatBytes([point, _pair.point]), info: utf8.encode(kmConnectorSealInfo));
+      final secret = _secret;
+      material = secret == null ? shared : concatBytes([shared, secret]);
+      key = hkdfSha256(
+        material,
+        salt: concatBytes([point, _pair.point]),
+        info: utf8.encode(secret == null ? kmConnectorSealInfo : kmConnectorSealInfo2),
+      );
       return await aesGcmDecrypt(key, sealed.sublist(0, 12), sealed.sublist(12), aad: utf8.encode(state));
     } on KmWebauthnError {
       rethrow;
@@ -86,12 +118,17 @@ class KmConnectorKey {
       throw const KmWebauthnError(KmWebauthnIssue.failed, 'the answer did not open');
     } finally {
       if (shared != null) wipe(shared);
+      if (material != null) wipe(material);
       if (key != null) wipe(key);
     }
   }
 
-  /// Forgets the private half.
-  void wipeKey() => wipe(_pair.d);
+  /// Forgets the private half and the secret.
+  void wipeKey() {
+    wipe(_pair.d);
+    final secret = _secret;
+    if (secret != null) wipe(secret);
+  }
 }
 
 /// A credential the connector page made: `PublicKeyCredential.toJSON()` of it, and the PRF output when asked for and given.
@@ -127,9 +164,10 @@ class KmWebauthnError implements Exception {
 }
 
 /// Opens the connector page for [asked] and returns the credential it made, or null when the person dismissed the prompt or closed
-/// the sheet. Throws a [KmWebauthnError].
+/// the sheet. [seal2] when the server lists [kmConnectorSeal2Feature]: the request asks for the second seal, and only an answer under
+/// it is taken. Throws a [KmWebauthnError].
 abstract interface class KmPasskeyCreator {
-  Future<KmNewCredential?> create(Map<String, Object?> options, Uri server, {required bool prf});
+  Future<KmNewCredential?> create(Map<String, Object?> options, Uri server, {required bool prf, required bool seal2});
 }
 
 String _text(List<int> bytes) => b64urlEncode(bytes);
@@ -140,7 +178,8 @@ const _connector = 'connector';
 /// The connector page's address for making a credential from [options] (the server's `PublicKeyCredentialCreationOptions`, binary
 /// values base64url, with or without a `publicKey` wrapper). The request is in the fragment, which no server sees. [prf] false asks for
 /// a security key (`prf=0`), true for a passkey that may open the vault. The page answers [redirect], the app's `kemlock://sso`, sealed
-/// to [key]'s public half (`rk`), without which the page does nothing for that address.
+/// to [key]'s public half (`rk`), without which the page does nothing for that address, and, for a [key] made for the second seal,
+/// to its secret too (`v=2`, `rs`). The address then holds a secret: never log it or put it in an error.
 ///
 /// Options the server signed for the page (the `connector` member [KmWebauthnEnrol] adds beside them) are sent exactly as signed, with
 /// their signature (`sig`): the page takes no others, and only for five minutes.
@@ -159,6 +198,7 @@ Uri kmCreationAddress(
     {'options': final String options, 'signature': final String signature} => (options, signature),
     _ => (_text(utf8.encode(jsonEncode({...inner, 'timeout': 120000}))), null),
   };
+  final secret = key.secretText;
   final fragment = Uri(
     queryParameters: {
       'options': encoded,
@@ -166,6 +206,7 @@ Uri kmCreationAddress(
       'state': state,
       'redirect': redirect,
       'rk': key.publicText,
+      if (secret != null) ...{'v': '2', 'rs': secret},
       'mode': 'create',
       if (!prf) 'prf': '0',
     },
@@ -175,8 +216,8 @@ Uri kmCreationAddress(
 
 /// What the callback [redirect] carries for the request that made [state] and [key]: the credential and PRF output, null when the
 /// person cancelled on the page. The answer is opened with [key] (it is sealed, see above). A redirect that is not for [state] (in the
-/// query and in the answer), is not sealed to [key] (a page too old to seal throws [KmWebauthnIssue.connectorOld]), or is not an answer,
-/// throws.
+/// query and in the answer), is not sealed to [key] (a page too old to seal, or to seal as [key] asked, throws
+/// [KmWebauthnIssue.connectorOld]), or is not an answer, throws.
 Future<KmNewCredential?> kmReadCreationAnswer(Uri redirect, String state, KmConnectorKey key) async {
   bool same(String? got) => constantTimeEquals(Uint8List.fromList(utf8.encode(got ?? '')), Uint8List.fromList(utf8.encode(state)));
   if (!same(redirect.queryParameters['state'])) throw const KmWebauthnError(KmWebauthnIssue.failed, 'the callback is for another request');
@@ -185,6 +226,11 @@ Future<KmNewCredential?> kmReadCreationAnswer(Uri redirect, String state, KmConn
   final epk = redirect.queryParameters['epk'];
   // A page that does not seal ignored `rk` and answered in the clear: nothing in that is trusted or read
   if (epk == null || epk.isEmpty) throw const KmWebauthnError(KmWebauthnIssue.connectorOld, 'an answer that is not sealed');
+  // Only the seal the request asked for is read: never the first in place of the second
+  final version = redirect.queryParameters['v'];
+  if (version != (key.seal2 ? '2' : null)) {
+    throw KmWebauthnError(version == null ? KmWebauthnIssue.connectorOld : KmWebauthnIssue.failed, 'an answer under another seal');
+  }
   final plain = await key.open(epk, result, state);
   final Object? body;
   try {
@@ -280,6 +326,10 @@ class KmWebauthnEnrol {
     return same;
   }
 
+  /// What the server lists, read before the page is opened: which seal to ask for is never guessed, so a server that can't say
+  /// opens no page.
+  Future<List<String>> _features() async => (await connection.api.config(connection.server)).features;
+
   Future<Map<String, Object?>> _call(String method, String route, {Object? body}) async {
     final json = await connection.call(
       (token) => connection.api.call(method, connection.server, route, token: token, body: body),
@@ -303,7 +353,8 @@ class KmWebauthnEnrol {
   Future<List<KmSecurityKey>?> addSecurityKey(String name, {KmFreshProof? proof}) async {
     const factor = '/account/two-factor/webauthn';
     final options = _optionsOf(await _call('POST', factor));
-    final made = await creator.create(options, connection.server, prf: false);
+    final seal2 = (await _features()).contains(kmConnectorSeal2Feature);
+    final made = await creator.create(options, connection.server, prf: false, seal2: seal2);
     if (made == null) return null;
     // A security key needs no PRF output: if the page gave one, it goes nowhere
     final unused = made.prfOutput;
@@ -330,8 +381,9 @@ class KmWebauthnEnrol {
     final options = _optionsOf(await _call('POST', '$passkeys/options'));
     final key = secretKey;
     _secretKeyNotice = null;
-    final copies = key != null && (await connection.api.config(connection.server)).features.contains('prf-wrap-2') && await _mayCopy(key);
-    final made = await creator.create(options, connection.server, prf: copies);
+    final features = await _features();
+    final copies = key != null && features.contains('prf-wrap-2') && await _mayCopy(key);
+    final made = await creator.create(options, connection.server, prf: copies, seal2: features.contains(kmConnectorSeal2Feature));
     if (made == null) return null;
     final output = made.prfOutput;
     try {

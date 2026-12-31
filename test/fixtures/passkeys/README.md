@@ -43,3 +43,10 @@ order; its key is HKDF-SHA-256 as above but with the info
 `kemlock-login-inbox-v1`, and the record is written in the order the case
 shows it. Dart, Kotlin and Swift must each seal every record to its file,
 byte for byte, and open it.
+
+## The passkey page's second seal
+
+`webauthn-seal-2.json` is the server's `web/src/lib/webauthnSeal2.vector.json`,
+the same bytes, written by its `web/scripts/webauthn-seal-vector.mjs` (Node's
+own crypto) and never edited. The page's tests reproduce its `result` byte for
+byte and `km_webauthn_create_test.dart` opens it.
