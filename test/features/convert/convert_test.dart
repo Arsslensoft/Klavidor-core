@@ -342,6 +342,17 @@ void main() {
       expect(key.note, 'The server key:\n\nKeep it safe.');
     });
 
+    test('a PEM with \n for its line breaks, as .env and JSON files hold it', () async {
+      final escaped = '${pkcs8.replaceAll('\r', '').replaceAll('\n', r'\n')}\\n';
+      for (final text in [escaped, '"$escaped"', "'$escaped'"]) {
+        final key = await keyOf(text);
+        expect(key.algorithm, 'ed25519', reason: text.substring(0, 12));
+        expect(key.note, isNull, reason: text.substring(0, 12));
+      }
+      expect((await keyOf('PRIVATE_KEY="$escaped"\nHOST=example.com')).note, 'PRIVATE_KEY=\nHOST=example.com');
+      expect((await keyOf('{"private_key": "$escaped"}')).algorithm, 'ed25519');
+    });
+
     test('base64 without markers, wrapped and unwrapped', () async {
       final wrapped = bodyLines(openssh);
       expect(wrapped.length, greaterThan(1));

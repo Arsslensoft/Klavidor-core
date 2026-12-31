@@ -56,6 +56,34 @@ List<({String label, String text})> _blocks(String text) {
   return out;
 }
 
+/// [block] with its line breaks, when it is written on one line with `\n` for them, as `.env` and JSON files hold it.
+String _unescaped(String block) =>
+    block.contains('\n') || !block.contains(r'\n') ? block : block.replaceAll(r'\r', '').replaceAll(r'\n', '\n').replaceAll(r'\/', '/');
+
+/// Where [block] is in [text], with the `\n` and the quotes around a block written on one line.
+({int start, int end}) _spanOf(String text, String block) {
+  var start = text.indexOf(block);
+  var end = start + block.length;
+  if (!block.contains('\n')) {
+    while (text.startsWith(r'\r', end) || text.startsWith(r'\n', end)) {
+      end += 2;
+    }
+    if (start > 0 && end < text.length && (text[start - 1] == '"' || text[start - 1] == "'") && text[end] == text[start - 1]) {
+      start--;
+      end++;
+    }
+  }
+  return (start: start, end: end);
+}
+
+String _withoutBlock(String text, String block) {
+  final span = _spanOf(text, block);
+  return tidyText(text.replaceRange(span.start, span.end, ''));
+}
+
+/// Whether [value] is [block] and nothing else.
+bool _isOnly(String value, String block) => _spanOf(value, block) == (start: 0, end: value.length);
+
 final _base64 = RegExp(r'^[A-Za-z0-9+/]+={0,2}$');
 final _tokens = RegExp(r'[\s:"]+');
 
@@ -136,7 +164,7 @@ Iterable<_Candidate> _candidates(String text, List<CustomField> fields) sync* {
     final blocks = _blocks(text);
     for (final block in blocks) {
       if (block.label.contains('PRIVATE KEY')) {
-        yield (input: block.text, text: tidyText(text.replaceFirst(block.text, '')), field: null);
+        yield (input: _unescaped(block.text), text: _withoutBlock(text, block.text), field: null);
       }
     }
     // A key without markers: each run of base64, then the whole text when it is base64 and nothing else
@@ -157,7 +185,9 @@ Iterable<_Candidate> _candidates(String text, List<CustomField> fields) sync* {
     tried++;
     final blocks = _blocks(value);
     for (final block in blocks) {
-      if (block.label.contains('PRIVATE KEY')) yield (input: block.text, text: text, field: block.text == value ? index : null);
+      if (block.label.contains('PRIVATE KEY')) {
+        yield (input: _unescaped(block.text), text: text, field: _isOnly(value, block.text) ? index : null);
+      }
     }
     if (blocks.isEmpty) {
       final bytes = _keyBytes(value.replaceAll(RegExp(r'\s'), ''));
@@ -193,14 +223,25 @@ String? _certificateIn(String text) => _blocks(text).firstWhereOrNull((block) =>
 FoundKey _withCertificate(crypto.ParsedKey key, _Candidate candidate, List<CustomField> fields) {
   if (key.kind == crypto.KeyKind.ssh || key.kind == crypto.KeyKind.pgp) return FoundKey(key, text: candidate.text, field: candidate.field);
   if (_certificateIn(candidate.text) case final certificate?) {
-    return FoundKey(key, text: tidyText(candidate.text.replaceFirst(certificate, '')), field: candidate.field, certificate: certificate);
+    return FoundKey(
+      key,
+      text: _withoutBlock(candidate.text, certificate),
+      field: candidate.field,
+      certificate: _unescaped(certificate),
+    );
   }
   for (final (index, field) in fields.indexed) {
     if (index == candidate.field || !field.isEditable || field.isAdmin || field.value.length > _maxKeyText) continue;
     // Only a field that is a certificate and nothing else is taken
     final certificate = _certificateIn(field.value);
-    if (certificate != null && certificate == field.value.trim()) {
-      return FoundKey(key, text: candidate.text, field: candidate.field, certificate: certificate, certificateField: index);
+    if (certificate != null && _isOnly(field.value.trim(), certificate)) {
+      return FoundKey(
+        key,
+        text: candidate.text,
+        field: candidate.field,
+        certificate: _unescaped(certificate),
+        certificateField: index,
+      );
     }
   }
   return FoundKey(key, text: candidate.text, field: candidate.field);
