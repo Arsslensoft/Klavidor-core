@@ -593,6 +593,17 @@ void main() {
   });
 
   group('a note and back', () {
+    test('a login with urls alone keeps the whole addresses', () async {
+      final login = Login.fromJson({
+        'id': 'l',
+        'name': 'Shop',
+        'urls': ['https://example.com/account/sign-in?from=app'],
+        'addedAt': 1,
+      });
+      final made = (await convert(login, ConvertKind.note)).entry as SecureNote;
+      expect(made.text, 'website: https://example.com/account/sign-in?from=app');
+    });
+
     test('a note over its limit keeps the long values in fields', () async {
       final login = Login(id: 'l', name: 'Shop', username: 'ada', password: 'made-up-password', note: 'n' * 9990, addedAt: 1);
       final made = (await convert(login, ConvertKind.note)).entry as SecureNote;

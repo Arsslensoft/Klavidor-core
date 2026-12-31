@@ -132,6 +132,13 @@ Future<Source> sourceOf(VaultEntry<Object?> entry) async {
       for (final old in [login.extra['totp'], login.extra['otp']]) {
         if (old is String) add('secret', old, secret: true);
       }
+      // A body with `urls` alone is read as their hosts: the addresses themselves are what is carried
+      final urls = login.extra['urls'];
+      final addresses = [
+        if (login.sitesFromUrls && urls is List)
+          for (final url in urls)
+            if (url is String && url.isNotEmpty) WebsiteRule(url),
+      ];
       return Source(
         kind: ConvertKind.login,
         title: login.name,
@@ -140,7 +147,7 @@ Future<Source> sourceOf(VaultEntry<Object?> entry) async {
         pinned: login.isPinned,
         spaceId: login.spaceId,
         fields: login.fields,
-        rules: login.rules,
+        rules: addresses.isEmpty ? login.rules : addresses,
         values: values,
       );
     case final SecureNote note:
