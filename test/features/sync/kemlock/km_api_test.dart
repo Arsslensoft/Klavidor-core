@@ -41,11 +41,13 @@ http.Response _problem(int status, String slug, [Map<String, Object?> extra = co
       headers: {'content-type': 'application/problem+json', ...headers},
     );
 
+// No client features, so that no device request reads the config first: the tests that are about them give their own
 KmApi _api(Future<http.Response> Function(http.Request request) handler, {List<http.Request>? seen}) => KmApi(
   MockClient((request) async {
     seen?.add(request);
     return handler(request);
   }),
+  clientFeatures: const [],
 );
 
 /// A client whose answers never end.

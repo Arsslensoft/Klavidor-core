@@ -604,9 +604,9 @@ void main() {
       server.features = [...server.features, 'client-features'];
       final url = at('newer');
       final (:done, :key) = await signedInAt(server, url);
-      expect(server.devicesSeen.single['clientFeatures'], isEmpty);
+      expect(server.devicesSeen.single['clientFeatures'], ['opaque2']);
       await KmApi(server.client, proofs: KmDpop(key)).refresh(url, done.session.tokens.refresh);
-      expect(body(server.requests.last)['clientFeatures'], isEmpty);
+      expect(body(server.requests.last)['clientFeatures'], ['opaque2']);
     });
 
     test('a build with something to report reads the config first where nothing had', () async {

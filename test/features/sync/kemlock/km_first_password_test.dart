@@ -50,6 +50,8 @@ void main() {
         return answer ?? http.Response('', 204);
       case 'GET /account/keys':
         return jsonResponse({'keyVersion': 1, 'sealedSecretKey': ?keptCopy, 'wrappedRootKey': ?keptWrap});
+      case 'GET /account/profile':
+        return jsonResponse({'userId': kmTestUser, 'email': 'me@example.com', 'hasPassword': false});
       case 'GET /config':
         return jsonResponse({
           'server': 'kemlock-server',
