@@ -474,6 +474,20 @@ void main() {
       expect(made.note, isNull);
     });
 
+    test('several encrypted keys are all tried with the passphrase', () async {
+      final first = crypto.exportPkcs8Pem(
+        await crypto.readPrivateKey(keyFixture('openssl/p256.pkcs8.pem')),
+        passphrase: 'another passphrase',
+        iterations: 1000,
+      );
+      final both = '${first.trim()}\n${keyFixture('openssl/ed25519.pbes2-sha512-aes256.pem')}';
+      expect((await keyOf(both, passphrase: passphrase)).algorithm, 'ed25519');
+      expect((await keyOf(both, passphrase: 'another passphrase')).algorithm, 'ecdsa-p256');
+      await expectLater(keyOf(both, passphrase: 'neither'), _fails(ConvertProblem.wrongPassphrase));
+      // An open key is not the one the passphrase was for
+      await expectLater(keyOf('${first.trim()}\n$pkcs8', passphrase: 'neither'), _fails(ConvertProblem.wrongPassphrase));
+    });
+
     test('base64 without markers, wrapped and unwrapped', () async {
       final wrapped = bodyLines(openssh);
       expect(wrapped.length, greaterThan(1));

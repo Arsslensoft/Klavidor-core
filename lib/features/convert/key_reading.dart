@@ -213,26 +213,50 @@ bool _isWhole(Object input, crypto.ParsedKey key) {
   }
 }
 
+final _whitespace = RegExp(r'\s');
+
+/// [input] as one run of characters, by which a candidate that is a part of another is known.
+String _compact(Object input) => input is String ? input.replaceAll(_whitespace, '') : base64.encode(input as List<int>);
+
+/// Whether [input] is opened by a passphrase.
+Future<bool> _isLocked(Object input) async {
+  try {
+    await crypto.readPrivateKey(input);
+    return false;
+  } on crypto.KeyFormatException catch (error) {
+    return error.problem == crypto.KeyProblem.passphraseNeeded;
+  } on Object {
+    return false;
+  }
+}
+
 /// The first private key in [text] or else in [fields]; null when there is none (a public key alone is none). Throws a
-/// [ConvertException] for an encrypted key without its [passphrase], or with a wrong one.
+/// [ConvertException] for an encrypted key without its [passphrase], or when the passphrase opens none of the keys.
 Future<FoundKey?> findKey(String text, List<CustomField> fields, {String? passphrase}) async {
   final secret = passphrase == null || passphrase.isEmpty ? null : passphrase;
+  // The candidates the passphrase didn't open
+  final refused = <String>[];
   for (final candidate in _candidates(text, fields)) {
+    final compact = refused.isEmpty ? '' : _compact(candidate.input);
+    if (refused.any((tried) => tried.contains(compact))) continue;
     final crypto.ParsedKey key;
     try {
       key = await crypto.readPrivateKey(candidate.input, passphrase: secret);
     } on crypto.KeyFormatException catch (error) {
       if (error.problem == crypto.KeyProblem.passphraseNeeded) throw const ConvertException(ConvertProblem.passphraseNeeded);
-      if (error.problem == crypto.KeyProblem.wrongPassphrase) throw const ConvertException(ConvertProblem.wrongPassphrase);
+      if (error.problem == crypto.KeyProblem.wrongPassphrase) refused.add(_compact(candidate.input));
       continue;
     } on Object {
       // Nothing of a key leaves in an error
       continue;
     }
+    // A key that opens without the passphrase is not the one it was given for
+    if (refused.isNotEmpty && !await _isLocked(candidate.input)) continue;
     // A key that is only a part of what held it takes nothing away from it
     final from = _isWhole(candidate.input, key) ? candidate : (input: candidate.input, text: text, field: null);
     return _withCertificate(key, from, fields);
   }
+  if (refused.isNotEmpty) throw const ConvertException(ConvertProblem.wrongPassphrase);
   return null;
 }
 
