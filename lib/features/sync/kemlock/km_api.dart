@@ -1230,10 +1230,12 @@ class KmApi {
     _expect(res);
   }
 
-  /// Deletes this device's copy: the phone is no longer trusted.
+  /// Deletes this device's copy: the phone is no longer trusted. A 404 counts only as the server's own, as for
+  /// [keyCopy].
   Future<void> deleteKeyCopy(Uri server, String token) async {
     final res = await _send('DELETE', _api(server, '/devices/key-copy'), token: token);
-    if (res.statusCode != 204 && res.statusCode != 404) throw _failure(res, _jsonOrNull(res));
+    if (res.statusCode == 404 && _slug(_jsonOrNull(res)) == 'not-found') return;
+    if (res.statusCode != 204) throw _failure(res, _jsonOrNull(res));
   }
 
   // ─── Files ─────────────────────────────────────────────────────────────

@@ -339,6 +339,14 @@ void main() {
     expect(keys.keys, isEmpty);
   });
 
+  test('removing the copy takes only the server’s own 404 as nothing to remove', () async {
+    server.respond = (request) async => http.Response('404 page not found', 404);
+    await expectLater(api.deleteKeyCopy(FakeKemlockServer.url, token), throwsA(isA<KmError>()));
+
+    server.respond = (request) async => server.problem(404, 'not-found');
+    await api.deleteKeyCopy(FakeKemlockServer.url, token);
+  });
+
   test('the tags of all three generations are listed', () {
     expect(kmTrustTags(_tag), [
       'trust3.main.account',
