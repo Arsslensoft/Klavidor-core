@@ -191,18 +191,19 @@ PasskeyKey? importMlDsaPasskeyKey(Uint8List pkcs8) {
     if (seed == null) throw const ExpandedMlDsaKey();
     final expanded = parts.expanded;
     final publicKey = parts.publicKey;
-    if (expanded != null || publicKey != null) {
-      final pair = switch (_mlDsaOf(parts.algorithm)!.level) {
+    final level = _mlDsaOf(parts.algorithm)!.level;
+    var agrees = publicKey == null || constantTimeEquals(mlDsa.publicKeyFromSeed(level, seed), publicKey);
+    if (expanded != null) {
+      // A provider gives no expanded key, so this comparison is the Dart code's alone
+      final pair = switch (level) {
         MlDsaLevel.l44 => MlDsa44.keygen(seed),
         MlDsaLevel.l65 => MlDsa65.keygen(seed),
         MlDsaLevel.l87 => MlDsa87.keygen(seed),
       };
-      final agrees =
-          (expanded == null || constantTimeEquals(pair.secretKey, expanded)) &&
-          (publicKey == null || constantTimeEquals(pair.publicKey, publicKey));
+      agrees = agrees && constantTimeEquals(pair.secretKey, expanded);
       pair.secretKey.fillRange(0, pair.secretKey.length, 0);
-      if (!agrees) throw const FormatException('an ML-DSA key whose parts don’t belong together');
     }
+    if (!agrees) throw const FormatException('an ML-DSA key whose parts don’t belong together');
     return PasskeyKey.fromSeed(parts.algorithm, seed);
   } on KeyFormatException catch (error) {
     throw FormatException('not a key: ${error.problem.name}');
