@@ -364,8 +364,17 @@ CreatedPasskey createPasskey({
   }
   final pair = key ?? newPasskeyKey(algorithm);
   final credential = credentialId ?? randomBytes(16);
-  final authData = registrationAuthData(rpId: rpId, credentialId: credential, coseKey: pair.coseKey(), userVerified: userVerified);
-  final publicKey = pair.spki();
+  final Uint8List authData;
+  final Uint8List publicKey;
+  final String privateKey;
+  try {
+    authData = registrationAuthData(rpId: rpId, credentialId: credential, coseKey: pair.coseKey(), userVerified: userVerified);
+    publicKey = pair.spki();
+    privateKey = b64(pair.toPkcs8());
+  } finally {
+    // Only a key made here: one the caller gave is the caller's
+    if (key == null) pair.wipe();
+  }
   final credentialText = b64url(credential);
   final clientData = utf8.encode(passkeyClientData('webauthn.create', request.challenge, origin, topOrigin: topOrigin));
   final passkey = Passkey(
@@ -376,12 +385,10 @@ CreatedPasskey createPasskey({
     userHandle: b64url(request.userHandle),
     userName: request.userName,
     userDisplayName: request.userDisplayName,
-    privateKey: b64(pair.toPkcs8()),
+    privateKey: privateKey,
     algorithm: algorithm.cose,
     addedAt: now,
   );
-  // Only a key made here: one the caller gave is the caller's
-  if (key == null) pair.wipe();
   final response = <String, Object?>{
     'id': credentialText,
     'rawId': credentialText,
@@ -445,20 +452,24 @@ Future<AssertedPasskey> signPasskey({
   if (!canUsePasskey(passkey)) {
     throw const PasskeyRequestError(PasskeyFailure.notSupported, 'this version of Klavidor can’t use this passkey');
   }
-  final PasskeyKey key;
-  try {
-    key = await readPasskeyKey(unb64(passkey.privateKey), passkey.algorithm);
-  } on FormatException {
-    throw const PasskeyRequestError(PasskeyFailure.encoding, 'the passkey’s key can’t be read');
-  }
   final nextCount = passkey.nextSignCount;
   // The relying party that was matched ([matchingPasskeys] compares lower case and without a trailing dot), which is the one the site
   // hashes: a passkey stored as `example.com.` signs for `example.com`
   final authData = assertionAuthData(_comparableRp(passkey.rpId), userVerified: userVerified, signCount: nextCount);
   final clientData = Uint8List.fromList(utf8.encode(passkeyClientData('webauthn.get', challenge, origin, topOrigin: topOrigin)));
   final hash = Uint8List.fromList(sha256.convert(clientData).bytes);
-  final signature = await key.sign(assertionSignedBytes(authData, hash));
-  key.wipe();
+  final PasskeyKey key;
+  try {
+    key = await readPasskeyKey(unb64(passkey.privateKey), passkey.algorithm);
+  } on FormatException {
+    throw const PasskeyRequestError(PasskeyFailure.encoding, 'the passkey’s key can’t be read');
+  }
+  final Uint8List signature;
+  try {
+    signature = await key.sign(assertionSignedBytes(authData, hash));
+  } finally {
+    key.wipe();
+  }
   final id = b64url(unb64url(passkey.credentialId));
   final response = <String, Object?>{
     'id': id,

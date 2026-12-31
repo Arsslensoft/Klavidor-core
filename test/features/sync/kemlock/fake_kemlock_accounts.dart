@@ -27,7 +27,7 @@ Future<Uint8List> cheapArgon2(Uint8List password, Uint8List salt, Argon2idSettin
 final fakeSalt = Uint8List.fromList(List.generate(16, (i) => i + 1));
 
 /// The members of the server's `DeviceDto`.
-const _deviceMembers = {'id', 'name', 'kind'};
+const _deviceMembers = {'id', 'name', 'kind', 'clientFeatures'};
 
 /// OPAQUE as bytes with no group arithmetic: the server's record is a hash of the master key, and the messages are hashes of
 /// the record, so a wrong password fails at the phone's check of the server's proof, as the real client's does, and a server

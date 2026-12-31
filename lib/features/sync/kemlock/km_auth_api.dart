@@ -607,6 +607,14 @@ class KmAuthApi {
     }
   }
 
+  /// A request that names the device: [request] gets its `device` member, which says what this build supports where the
+  /// server takes that ([KmApi.withClientFeatures]).
+  Future<Map<String, Object?>> _asDevice(
+    Uri server,
+    KmDeviceInfo device,
+    Future<Map<String, Object?>?> Function(Map<String, Object?> device) request,
+  ) => api.withClientFeatures(server, (features) async => (await request({...device.toJson(), ...features}))!);
+
   // ─── OPAQUE ────────────────────────────────────────────────────────────
 
   /// The first message: KE1 in, `{response, loginState}` out. The login state is bound to the DPoP key.
@@ -620,12 +628,16 @@ class KmAuthApi {
 
   /// The last message: KE3 and the device. A wrong password is a 401 `auth` error.
   Future<KmSignInAnswer> opaqueFinish(Uri server, String email, String loginState, Uint8List finalization, KmDeviceInfo device) async {
-    final json = (await api.call(
-      'POST',
+    final json = await _asDevice(
       server,
-      '/auth/opaque/finish',
-      body: {'email': email.trim(), 'loginState': loginState, 'finalization': b64urlEncode(finalization), 'device': device.toJson()},
-    ))!;
+      device,
+      (named) => api.call(
+        'POST',
+        server,
+        '/auth/opaque/finish',
+        body: {'email': email.trim(), 'loginState': loginState, 'finalization': b64urlEncode(finalization), 'device': named},
+      ),
+    );
     return _answer(json);
   }
 
@@ -679,13 +691,17 @@ class KmAuthApi {
     Uint8List finalization,
     KmDeviceInfo device,
   ) async {
-    final json = (await api.call(
-      'POST',
+    final json = await _asDevice(
       server,
-      '/kem/v2/auth/login/finish',
-      body: {'email': email.trim(), 'loginState': loginState, 'finalization': b64urlEncode(finalization), 'device': device.toJson()},
-      root: true,
-    ))!;
+      device,
+      (named) => api.call(
+        'POST',
+        server,
+        '/kem/v2/auth/login/finish',
+        body: {'email': email.trim(), 'loginState': loginState, 'finalization': b64urlEncode(finalization), 'device': named},
+        root: true,
+      ),
+    );
     return _answer(json);
   }
 
@@ -810,12 +826,16 @@ class KmAuthApi {
   /// browser's `PublicKeyCredential.toJSON()` (`kmPasskeyCredential` writes it, with no PRF output in it). A
   /// challenge is good once, right answer or wrong; "Require SSO" answers a 403.
   Future<KmPasskeyGrant> passkeyVerify(Uri server, String challenge, Map<String, Object?> credential, KmDeviceInfo device) async {
-    final json = (await api.call(
-      'POST',
+    final json = await _asDevice(
       server,
-      '/auth/passkey/verify',
-      body: {'challenge': challenge, 'credential': kmCredentialWithoutPrfResults(credential), 'device': device.toJson()},
-    ))!;
+      device,
+      (named) => api.call(
+        'POST',
+        server,
+        '/auth/passkey/verify',
+        body: {'challenge': challenge, 'credential': kmCredentialWithoutPrfResults(credential), 'device': named},
+      ),
+    );
     try {
       return KmPasskeyGrant.fromJson(json, _now);
     } on FormatException catch (e) {
@@ -893,12 +913,11 @@ class KmAuthApi {
 
   /// Ends SSO: the one-time [code] from the redirect and the PKCE [verifier], with a proof of the same key.
   Future<KmSignInAnswer> ssoFinish(Uri server, String code, String verifier, KmDeviceInfo device) async {
-    final json = (await api.call(
-      'POST',
+    final json = await _asDevice(
       server,
-      '/auth/sso/finish',
-      body: {'code': code, 'verifier': verifier, 'device': device.toJson()},
-    ))!;
+      device,
+      (named) => api.call('POST', server, '/auth/sso/finish', body: {'code': code, 'verifier': verifier, 'device': named}),
+    );
     return _answer(json);
   }
 
@@ -906,12 +925,16 @@ class KmAuthApi {
 
   /// Asks the account's open devices to approve this one, with its one-time `kx1` [publicKey].
   Future<KmApprovalTicket> approvalRequest(Uri server, String email, Uint8List publicKey, KmDeviceInfo device) async {
-    final json = (await api.call(
-      'POST',
+    final json = await _asDevice(
       server,
-      '/auth/device/request',
-      body: {'email': email.trim(), 'publicKey': b64urlEncode(publicKey), 'device': device.toJson()},
-    ))!;
+      device,
+      (named) => api.call(
+        'POST',
+        server,
+        '/auth/device/request',
+        body: {'email': email.trim(), 'publicKey': b64urlEncode(publicKey), 'device': named},
+      ),
+    );
     final id = json['requestId'];
     final expires = DateTime.tryParse(asString(json['expiresAt']));
     if (id is! String || !isKmPathId(id) || expires == null) throw const KmError(KmProblem.server, message: 'an approval answer');
