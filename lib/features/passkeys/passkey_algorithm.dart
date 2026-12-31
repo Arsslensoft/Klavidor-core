@@ -137,7 +137,12 @@ class PasskeyKey {
 
 /// A new key of [algorithm], from the platform's secure random source.
 PasskeyKey newPasskeyKey(PasskeyAlgorithm algorithm) {
-  if (algorithm == PasskeyAlgorithm.es256) return PasskeyKey.fromP256(newP256KeyPair());
+  if (algorithm == PasskeyAlgorithm.es256) {
+    final pair = newP256KeyPair();
+    final key = PasskeyKey.fromP256(pair);
+    pair.d.fillRange(0, pair.d.length, 0);
+    return key;
+  }
   final seed = randomBytes(_seedLength);
   final key = PasskeyKey.fromSeed(algorithm, seed);
   seed.fillRange(0, seed.length, 0);
