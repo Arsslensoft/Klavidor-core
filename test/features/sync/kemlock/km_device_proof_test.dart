@@ -43,6 +43,30 @@ class _Store implements KmSecondKeyStore {
   }
 }
 
+/// A key that is found gone only when it is asked to sign, as a hardware key can be.
+class _GoneKey implements KmPqDeviceKey {
+  final _key = KmSoftwarePqDeviceKey(KmSoftwarePqDeviceKey.newSeed());
+
+  @override
+  String get protection => _key.protection;
+
+  @override
+  Future<Uint8List> publicKey() => _key.publicKey();
+
+  @override
+  Future<Uint8List> sign(Uint8List message) async => throw const KmSecondKeyGone();
+}
+
+class _GoneStore implements KmSecondKeyStore {
+  final key = _GoneKey();
+
+  @override
+  Future<KmPqDeviceKey?> read() async => key;
+
+  @override
+  Future<KmPqDeviceKey?> readOrMake() async => key;
+}
+
 var _servers = 0;
 
 /// A server that answers its config, and every other request with the next of [answers], else with new tokens.
@@ -252,6 +276,25 @@ void main() {
     await expectLater(
       connection.renewIfDue(),
       throwsA(isA<KmError>().having((e) => e.problem, 'problem', KmProblem.server).having((e) => e.slug, 'slug', kmDeviceKeyBusy)),
+    );
+    expect(server.requests, isEmpty);
+  });
+
+  test('a key found gone while signing asks for a sign-in and sends nothing', () async {
+    final server = _Server();
+    final store = _GoneStore();
+    final connection = KmConnection(
+      api: KmApi(server.client, proofs: KmDpop(key, second: store)),
+      server: server.url,
+      session: _session(secondKey: kmSecondKeyHash(await store.key.publicKey())),
+      save: (_) async {},
+    );
+
+    await expectLater(
+      connection.renewIfDue(),
+      throwsA(
+        isA<KmError>().having((e) => e.problem, 'problem', KmProblem.sessionEnded).having((e) => e.reason, 'reason', kmDeviceKeyLost),
+      ),
     );
     expect(server.requests, isEmpty);
   });

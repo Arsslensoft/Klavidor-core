@@ -138,6 +138,16 @@ class KmSecondKeyBusy implements Exception {
   String toString() => 'KmSecondKeyBusy(${message ?? ''})';
 }
 
+/// The key is there no longer: found out when it was asked to sign. An enrolled device signs in again.
+class KmSecondKeyGone implements Exception {
+  const KmSecondKeyGone([this.message]);
+
+  final String? message;
+
+  @override
+  String toString() => 'KmSecondKeyGone(${message ?? ''})';
+}
+
 /// What a request asks of the second key: the purpose, and the raw bytes of its subject.
 typedef KmDeviceProofAsk = ({KmDeviceProofPurpose purpose, Uint8List subject});
 
@@ -241,6 +251,8 @@ Future<http.Response> kmSendWithDeviceProof(
   final purpose = ask.purpose;
   // The hash of the key the last sending carried a proof of
   String? sent;
+  // Whether the server said it holds a second key for this device
+  var required = false;
 
   Future<http.Response> attempt(KmPqDeviceKey? key) {
     sent = null;
@@ -254,6 +266,10 @@ Future<http.Response> kmSendWithDeviceProof(
         return {
           'deviceProof': {'publicKey': b64urlEncode(publicKey), 'signature': b64urlEncode(signature)},
         };
+      } on KmSecondKeyGone {
+        // The same as a key that can't be opened: an enrolled device signs in again, any other sends no proof
+        if (purpose != KmDeviceProofPurpose.signIn && (required || dpop.secondKeyHash != null)) throw _lost();
+        return const <String, Object?>{};
       } catch (error) {
         // A sign-in without it lowers the device to one key and ends nothing; a refresh is never sent without a proof
         // because the signing failed
@@ -286,6 +302,7 @@ Future<http.Response> kmSendWithDeviceProof(
       }
       // The server has a key and this device has none: any new one would be refused
       if (held == null) throw _lost();
+      required = true;
       response = await attempt(key = held);
     } else if (status == 401 && slug == kmDeviceProofInvalid && sent != null && !signedAgain) {
       signedAgain = true;
