@@ -1,0 +1,20 @@
+{
+  "format": "webauthn-seal",
+  "version": 2,
+  "description": "The passkey page's answer under the second seal: ECDH P-256 of the page's one-time key and the app's (rk), followed by the app's one-time secret (rs), through HKDF-SHA-256 with salt epk || rk and info kemlock-webauthn-result-v2; AES-256-GCM with the state's UTF-8 bytes as additional data; result is nonce || ciphertext || tag. Binary values are lower-case hex; state and body are UTF-8 text.",
+  "cases": [
+    {
+      "app_private": "1297ce675c79df6e08dd55c7cf7aa58403e1b410060f3fe9027ecbef7af4a340",
+      "app_public": "043d7b564e73fef1b4c5198ebe4ebde83342aaf1b40aa833c751a478e1a235a32728e6ceaf1f5fae421a992e96fc86da0b4b5add2d164ae9028439ae550e453637",
+      "secret": "090428ebc982f1da0a47046f9eed6c9223d75a69c9e693fca090f691e9de967e",
+      "page_private": "3bb789f2c1cce3db911fd008bb579f116b2127cc59b4b97e95aaeed8c0e16d8b",
+      "epk": "046f2ff42da60a2866d4a2c31eca9ebd3384e8bdca873b667b9ebed88798ce9a4bdd9e91301809bf7dc3152269109e9a371bf11f6b13b78a0650cc137d3194e7f4",
+      "shared": "35c89f13eea2958a3b05962544ef895bcdf7b99cc459240d62a05bff8acbd213",
+      "key": "49c6eaae23b20ac91a3b04f879905eb8df9aa7e7d3d13c5b5ad0947c3f178c87",
+      "state": "c3RhdGUtZm9yLXRoaXMtcmVxdWVzdA",
+      "nonce": "d84248e18ea9dbe1f42d820e",
+      "body": "{\"state\":\"c3RhdGUtZm9yLXRoaXMtcmVxdWVzdA\",\"credential\":{\"id\":\"AAECAwQFBgcICQoLDA0ODw\",\"rawId\":\"AAECAwQFBgcICQoLDA0ODw\",\"type\":\"public-key\",\"response\":{\"attestationObject\":\"YXR0\",\"clientDataJSON\":\"Y2xp\",\"transports\":[\"usb\"]},\"clientExtensionResults\":{}},\"prf\":\"CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk\"}",
+      "result": "d84248e18ea9dbe1f42d820ea91f7d7e395f035e1ce16ed8387e20ae4d0f6dc4ebe4f2fdab9f084af8e4de81acc68998f7941db7d64343d0c2ecba0dca9caf896da5f9bd7540a8bd4a17e0c47e33c5629eb6fe9286cb83064bebf7ac9fac2115cf936ef0dcd41dbc4f6d10f0be4e6d4105c370a0ab84c4c87ebb93d90c82a13907b1266cb2eeeba0133e7bd0c248623cd5162d668de144585a40e78809d15826ce80119beea7dd75d17774e8f5ebe5376b3f808ca64cfc35893207141224de596164bc627ebeb12aa08b75a8a9d939f03c052243c83ba6431218c302e262a7b8d859cf8439a0e009afe931061f3cbab27393583f259e58c20ef028b0d9a7f75e145186e55817a1b76c026f650791955621b373ea7ddbaff76a97a2cefe04fd6b6a48df823c806ad617e8624da44967527f3d5ab2bf29d94e425b18ff1e631970cb41b2fa973cea98440b401c42"
+    }
+  ]
+}
