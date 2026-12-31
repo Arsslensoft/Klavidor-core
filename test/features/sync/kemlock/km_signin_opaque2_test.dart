@@ -6,6 +6,7 @@ library;
 // identity keys, their signatures and every MAC are the real ones.
 import 'dart:typed_data';
 
+import 'package:kemlock_core/crypto/account/secret_key.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_auth_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_device_key.dart';
@@ -151,6 +152,29 @@ void main() {
         expect(server.moveCalls, isEmpty);
         expect(_paths(server), isNot(contains('/account/keys')));
       }
+    });
+  });
+
+  group('after a restored server', () {
+    test('the held Secret Key can be left out, and a pinned Secret Key version still stops that', () async {
+      final server = await _server();
+      KmSignIn signIn({int minSecretKeyVersion = 0}) => KmSignIn(
+        api: KmApi(server.client, proofs: KmDpop(SoftwareDeviceKey.generate())),
+        server: FakeKemlockServer.url,
+        device: _device,
+        opaque: FakeKmOpaque(),
+        opaque2: FakeKmOpaque2(),
+        secretKeyV2: KmSecretKeyV2.generate(),
+        minSecretKeyVersion: minSecretKeyVersion,
+        argon2: cheapArgon2,
+      );
+
+      await expectLater(signIn().password(_email, _password), _stopsWith(KmSignInIssue.wrongPassword));
+      expect(await signIn().password(_email, _password, withoutSecretKey: true), isA<KmSignedIn>());
+      await expectLater(
+        signIn(minSecretKeyVersion: 2).password(_email, _password, withoutSecretKey: true),
+        _stopsWith(KmSignInIssue.secretKeyRequired),
+      );
     });
   });
 
