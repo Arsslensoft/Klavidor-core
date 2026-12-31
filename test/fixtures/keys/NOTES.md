@@ -307,6 +307,19 @@ them:
   commitment (34, 42) or message (35, 39), with `testPassed` and NIST's
   `reason`.
 
+`ml-dsa-44*.json` and `ml-dsa-87*.json` are the same three files for the
+other two parameter sets, cut from the `internalProjection.json` of
+`ML-DSA-keyGen-FIPS204`, `ML-DSA-sigGen-FIPS204` and `ML-DSA-sigVer-FIPS204`
+at the same commit, downloaded on 2026-12-31:
+
+- key generation: tcId 1 to 3 (44) and 51 to 53 (87);
+- signing, deterministic (`rnd` is 32 zero bytes): tcId 1, 2, 3, 5, 7 and 13
+  (44, tgId 1) and 61 to 64, 66 and 72 (87, tgId 5); hedged with the given
+  `rnd`: tcId 181 to 183, 186, 189 and 194 (44, tgId 13) and 241 to 243, 251,
+  252 and 254 (87, tgId 17);
+- verification: eleven cases each (44, tgId 1: tcId 1 to 7, 9 to 11 and 15;
+  87, tgId 5: tcId 61 to 65, 67 to 70, 72 and 73).
+
 ## `kemlock/`: written by Kemlock
 
 `tool/keys/write_samples.dart` wrote these with Kemlock's exporters, so the
