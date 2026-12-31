@@ -149,9 +149,7 @@ List<BackupCode>? datedCodes(List<BackupCode> codes, String value) {
     if (at == null || !held.contains(code)) return null;
     times[code] = at;
   }
-  return [
-    for (final code in codes) times.containsKey(code.code) ? code.copyWith(usedAt: times[code.code]) : code,
-  ];
+  return [for (final code in codes) times.containsKey(code.code) ? code.copyWith(usedAt: times[code.code]) : code];
 }
 
 final _codesWords = RegExp(r'(?<![a-z0-9])(?:recovery codes?|backup codes?|codes? de recuperation|codes? de secours)(?![a-z0-9])');

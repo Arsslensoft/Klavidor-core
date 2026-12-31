@@ -516,7 +516,10 @@ void main() {
     test('a block of two PGP keys keeps both, wherever it is', () async {
       Uint8List packets(String name) => readArmor(readPemBlocks(keyFixture(name)).single);
       final two = writeArmor('PGP PRIVATE KEY BLOCK', [...packets('gnupg/ed25519.secret.asc'), ...packets('gnupg/rsa3072.secret.asc')]);
-      for (final text in [two.trim(), base64.encode([...packets('gnupg/ed25519.secret.asc'), ...packets('gnupg/rsa3072.secret.asc')])]) {
+      for (final text in [
+        two.trim(),
+        base64.encode([...packets('gnupg/ed25519.secret.asc'), ...packets('gnupg/rsa3072.secret.asc')]),
+      ]) {
         final key = await keyOf('Both keys:\n$text');
         expect(key.kind, 'pgp');
         expect(key.note, 'Both keys:\n$text', reason: text.substring(0, 12));

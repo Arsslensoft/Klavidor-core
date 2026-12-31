@@ -375,6 +375,7 @@ SecureNote _note(Reading reading, _Making making) {
       reading.source.note,
     ].where((part) => part.trim().isNotEmpty).join('\n\n');
   }
+
   var text = compose();
   // What the note has no room for is kept in a hidden field, where a change back finds it
   if (text.length > noteTextLimit && block.isNotEmpty) {
