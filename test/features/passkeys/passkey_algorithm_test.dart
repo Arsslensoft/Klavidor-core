@@ -38,6 +38,28 @@ const _levels = {
 
 const _oids = {-48: '2.16.840.1.101.3.4.3.17', -49: '2.16.840.1.101.3.4.3.18', -50: '2.16.840.1.101.3.4.3.19'};
 
+/// A provider whose keys and signatures are all one byte, so a test sees which provider made them.
+final class _MarkingMlDsa implements MlDsaProvider {
+  const _MarkingMlDsa();
+
+  @override
+  Uint8List publicKeyFromSeed(MlDsaLevel level, Uint8List seed) =>
+      Uint8List(level.publicKeyLength)..fillRange(0, level.publicKeyLength, 0x5a);
+
+  @override
+  Uint8List sign(MlDsaLevel level, Uint8List seed, Uint8List message, {Uint8List? context, Uint8List? randomness}) =>
+      Uint8List(level.signatureLength)..fillRange(0, level.signatureLength, 0x5a);
+
+  @override
+  bool verify(MlDsaLevel level, Uint8List publicKey, Uint8List message, Uint8List signature, {Uint8List? context}) =>
+      throw UnimplementedError();
+
+  @override
+  MlDsaExpandedKey expand(MlDsaLevel level, Uint8List seed) => throw UnimplementedError();
+}
+
+MlDsaProvider _markingMlDsa() => const _MarkingMlDsa();
+
 void main() {
   final shared = _json('passkeys.json');
   final credential = shared['credential']! as Map<String, Object?>;
@@ -160,6 +182,21 @@ void main() {
       });
     });
   }
+
+  group('the provider that was set', () {
+    setUp(() => mlDsaFactory = _markingMlDsa);
+    tearDown(() => mlDsaFactory = dartMlDsa);
+
+    test('gives an ML-DSA passkey its public key and its signatures', () async {
+      for (final cose in _levels.keys) {
+        final kind = _levels[cose]!;
+        final key = PasskeyKey.fromSeed(kind.algorithm, bytes(levelOf(cose), 'seed'));
+        final publicKey = key.spki().sublist(key.spki().length - kind.level.publicKeyLength);
+        expect(publicKey, everyElement(0x5a), reason: kind.algorithm.name);
+        expect(await key.sign(signed), everyElement(0x5a), reason: kind.algorithm.name);
+      }
+    });
+  });
 
   group('a key that disagrees with its algorithm', () {
     test('is refused', () async {
