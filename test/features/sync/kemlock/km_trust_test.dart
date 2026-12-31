@@ -44,6 +44,11 @@ class _Keys implements KmKeyWrapper {
   /// Whether the person turns the next request down.
   var refuses = false;
 
+  /// The phone's time, which [createAndWrap] dates a key with.
+  var now = DateTime.utc(2027);
+
+  final _dates = <String, DateTime>{};
+
   int _slot(String tag) => tag.endsWith('.2') ? 2 : 1;
 
   @override
@@ -54,6 +59,7 @@ class _Keys implements KmKeyWrapper {
     if (newest && !makesTrust3) throw const KmTrustUnavailable();
     if (noLock && !tag.startsWith('trust.')) throw const KmTrustUnavailable();
     final number = keys[tag] = ++_made;
+    _dates[tag] = now;
     final body = [
       if (newest) ...[3, _slot(tag)],
       number,
@@ -68,6 +74,9 @@ class _Keys implements KmKeyWrapper {
 
   @override
   Future<bool> usable(String tag) async => keys.containsKey(tag) && !dead.contains(tag);
+
+  @override
+  Future<DateTime?> madeAt(String tag) async => keys.containsKey(tag) ? _dates[tag] : null;
 
   @override
   Future<Uint8List> unwrap(String tag, Uint8List wrapped) async {
@@ -104,7 +113,7 @@ void main() {
   setUp(() {
     server = FakeKemlockServer();
     keys = _Keys();
-    trust = KmTrust(wrapper: keys);
+    trust = KmTrust(wrapper: keys, clock: () => keys.now);
     final device = SoftwareDeviceKey.generate();
     token = server.issueTokens(FakeKemlockServer.thumbprint(device.publicJwk))['accessToken']! as String;
     api = KmApi(server.client, proofs: KmDpop(device));
@@ -524,6 +533,34 @@ void main() {
 
       expect(uploads(), 0);
       expect(keys.keys.keys, [first]);
+    });
+
+    test('takes a slot back once two uploads with no answer can no longer arrive', () async {
+      await moveUnanswered(arrives: false);
+      await moveUnanswered(arrives: false);
+      expect(keys.keys.keys, unorderedEquals([old, first, second]));
+
+      keys.now = keys.now.add(const Duration(minutes: 1));
+      await move();
+      expect(uploads(), 2);
+
+      keys.now = keys.now.add(const Duration(minutes: 2));
+      await move();
+
+      expect(keys.keys.keys, [first]);
+      expect(await opened(), _root);
+    });
+
+    test('a copy sent with other things takes a slot back too, and never the one the stored copy names', () async {
+      await moveUnanswered(arrives: false);
+      await moveUnanswered(arrives: false);
+      Future<String?> made() async =>
+          (await trust.sealBeside(tag: _tag, rootKey: _root, accountId: _account, deviceId: _device, keyVersion: 2, stored: stored))?.made;
+
+      expect(await made(), isNull);
+      keys.now = keys.now.add(const Duration(minutes: 3));
+      expect(await made(), first);
+      expect(keys.keys.keys, containsAll([old, first, second]));
     });
 
     test('a removed trust makes no new copy and loses its keys', () async {

@@ -76,6 +76,10 @@ abstract interface class KmKeyWrapper {
   /// Whether the key under [tag] is there and can still be used, asked with no prompt.
   Future<bool> usable(String tag);
 
+  /// When the version 3 key under [tag] was made, or null when the phone can't say. A move takes a slot back from an
+  /// upload that got no answer only once its key is old enough.
+  Future<DateTime?> madeAt(String tag);
+
   /// Opens what [createAndWrap] returned. A key that is gone, or wrapped by another, throws. The phone asks the person
   /// to confirm it's them first, for a `trust2.` or `trust3.` key, and throws a [KmTrustCancelled] when they don't.
   Future<Uint8List> unwrap(String tag, Uint8List wrapped);
@@ -137,9 +141,24 @@ List<String> kmTrustTags(String tag) => [..._generation(tag, _newestPrefix), ...
 
 /// Trusts this phone, opens an account with the trust, and removes it.
 class KmTrust {
-  KmTrust({required this.wrapper});
+  KmTrust({required this.wrapper, DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
 
   final KmKeyWrapper wrapper;
+
+  final DateTime Function() _clock;
+
+  /// How long after a key was made its copy may still reach the server: it refuses a proof older than a minute.
+  static const _onItsWay = Duration(minutes: 2);
+
+  /// Whether no upload of a copy made under one of [tags] can still be on its way. A key whose age the phone can't say
+  /// may have one.
+  Future<bool> _settled(List<String> tags) async {
+    for (final candidate in tags) {
+      final made = await wrapper.madeAt(candidate);
+      if (made == null || _clock().difference(made) <= _onItsWay) return false;
+    }
+    return true;
+  }
 
   TrustedDevicePlatform get _platform =>
       wrapper.protection == 'secure-enclave' ? TrustedDevicePlatform.secureEnclave : TrustedDevicePlatform.androidKeystore;
@@ -275,19 +294,29 @@ class KmTrust {
   /// replacement of the root key): until the server has it, the stored copy still opens. `made` is the tag of the new
   /// key, and `spare` those of every other key here, to delete once the server has `blob`, so opening it asks the
   /// person once. Null, and the copy is then dropped, when this phone holds no key, or two of the version it makes, of
-  /// which the one in use would take a prompt to tell.
+  /// which the one in use would take a prompt to tell. A version 3 copy names its own, so with two version 3 keys
+  /// [stored], the wrap of the copy the server holds, is asked for and the other is taken, once no upload can still be on
+  /// its way.
   Future<({Uint8List blob, String made, List<String> spare})?> sealBeside({
     required String tag,
     required Uint8List rootKey,
     required List<int> accountId,
     required List<int> deviceId,
     required int keyVersion,
+    Future<Uint8List?> Function()? stored,
   }) => _oneAtATime(() async {
     final [first, second] = _current(tag);
     final hasFirst = await wrapper.exists(first);
     final hasSecond = await wrapper.exists(second);
-    if (hasFirst == hasSecond && (hasFirst || (await _present(_older(tag))).isEmpty)) return null;
-    final next = hasFirst ? second : first;
+    var next = hasFirst ? second : first;
+    if (hasFirst && hasSecond) {
+      if (!_makesNewest(tag) || stored == null || !await _settled([first, second])) return null;
+      final held = await stored();
+      if (held == null) return null;
+      next = _namedSlot(held) == 1 ? second : first;
+    } else if (!hasFirst && !hasSecond && (await _present(_older(tag))).isEmpty) {
+      return null;
+    }
     final spare = [
       for (final other in await _present(kmTrustTags(tag)))
         if (other != next) other,
@@ -494,9 +523,10 @@ class KmTrust {
   ///
   /// The order makes every step safe to cut short. No copy on the server: the trust was removed, and the keys go. A
   /// version 3 copy: an earlier run got that far, and the other keys go, once the one it names is usable; when it
-  /// isn't, a new copy is made under the other. An earlier copy: a version 3 key is made in a free slot (with both
-  /// taken, either may be named by a copy still on its way, so nothing is done until the server has one of them), its
-  /// copy is uploaded and read back, and only then do the older keys go. A phone that can't make the key (it has no
+  /// isn't, a new copy is made under the other. An earlier copy: a version 3 key is made in a free slot, its copy is
+  /// uploaded and read back, and only then do the older keys go. With both slots taken either may be named by a copy
+  /// still on its way, so a slot is taken back only once their keys are over two minutes old, as is one the new copy
+  /// would be made over. A phone that can't make the key (it has no
   /// screen lock) keeps the old ones. Does nothing on a phone that doesn't make version 3 keys.
   ///
   /// A phone with no older key mends here too: a copy of an earlier version, or one naming a key that isn't usable, as a
@@ -526,20 +556,21 @@ class KmTrust {
       }
       return;
     }
+    final named = _namedSlot(stored.wrappedKey);
+    if (named != null && await wrapper.usable(slots[named - 1])) {
+      if (older && await _may(mayMove)) await _deleteAllBut(tag, slots[named - 1]);
+      return;
+    }
+    // The server's copy is an earlier one, or opens with no key here
+    final held = await _present(slots);
     final String next;
-    if (_namedSlot(stored.wrappedKey) case final named?) {
-      final kept = slots[named - 1];
-      if (await wrapper.usable(kept)) {
-        if (older && await _may(mayMove)) await _deleteAllBut(tag, kept);
-        return;
-      }
-      // The server's copy opens with no key here. The other slot is named by nothing
+    if (named != null) {
       next = slots[2 - named];
     } else {
-      final held = await _present(slots);
-      if (held.length == slots.length) return;
-      next = held.contains(slots.first) ? slots.last : slots.first;
+      next = held.contains(slots.first) && !held.contains(slots.last) ? slots.last : slots.first;
     }
+    // A key made over, or with both slots taken, may be one an upload still on its way is of
+    if (held.contains(next) && !await _settled(held)) return;
     final Uint8List blob;
     try {
       blob = await seal(tag: next, rootKey: rootKey, accountId: accountId, deviceId: deviceId, keyVersion: keyVersion);

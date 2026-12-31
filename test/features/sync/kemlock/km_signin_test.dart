@@ -592,6 +592,9 @@ class _Wrapper implements KmKeyWrapper {
   bool get makesTrust3 => false;
 
   @override
+  Future<DateTime?> madeAt(String tag) async => null;
+
+  @override
   Future<Uint8List> createAndWrap(String tag, Uint8List key) async {
     made++;
     _tags.add(tag);
