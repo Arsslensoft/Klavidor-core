@@ -22,24 +22,33 @@ import '../../../crypto/vectors.dart';
 
 /// A second key held in memory, as a client's store keeps one: the first made wins.
 class _Store implements KmSecondKeyStore {
-  KmSoftwarePqDeviceKey? held;
+  Uint8List? seed;
   var made = 0;
   var busy = false;
+
+  /// The keys it opened, each on a seed of its own, as a client's store opens them.
+  final opened = <KmSoftwarePqDeviceKey>[];
+
+  KmPqDeviceKey _open() {
+    final key = KmSoftwarePqDeviceKey(Uint8List.fromList(seed!));
+    opened.add(key);
+    return key;
+  }
 
   @override
   Future<KmPqDeviceKey?> read() async {
     if (busy) throw const KmSecondKeyBusy('locked');
-    return held;
+    return seed == null ? null : _open();
   }
 
   @override
   Future<KmPqDeviceKey?> readOrMake() async {
     if (busy) throw const KmSecondKeyBusy('locked');
-    if (held == null) {
+    if (seed == null) {
       made++;
-      held = KmSoftwarePqDeviceKey(KmSoftwarePqDeviceKey.newSeed());
+      seed = KmSoftwarePqDeviceKey.newSeed();
     }
-    return held;
+    return _open();
   }
 }
 
@@ -318,6 +327,19 @@ void main() {
     }
   });
 
+  test('the seeds opened for a request are wiped after it', () async {
+    final server = _Server();
+    final store = _Store();
+
+    await KmApi(server.client, proofs: KmDpop(key, second: store)).refresh(server.url, _refresh(0));
+
+    expect(store.opened, isNotEmpty);
+    for (final opened in store.opened) {
+      expect(opened.seed, everyElement(0));
+      await expectLater(opened.sign(Uint8List(88)), throwsStateError);
+    }
+  });
+
   test('a 400 sends the request once more without the proof', () async {
     final server = _Server()..answers.add(_problem(400, 'invalid-request'));
     final api = KmApi(server.client, proofs: KmDpop(key, second: _Store()));
@@ -342,7 +364,7 @@ void main() {
 
   test('a server that asks for the proof gets it, once', () async {
     final server = _Server(features: const []);
-    final store = _Store()..held = KmSoftwarePqDeviceKey(KmSoftwarePqDeviceKey.newSeed());
+    final store = _Store()..seed = KmSoftwarePqDeviceKey.newSeed();
     final api = KmApi(server.client, proofs: KmDpop(key, second: store));
     await api.config(server.url);
     // The server was updated since its config was read

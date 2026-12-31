@@ -106,13 +106,23 @@ class KmSoftwarePqDeviceKey implements KmPqDeviceKey {
   @override
   final String protection;
 
+  var _wiped = false;
+
+  /// Overwrites the seed, once the key has signed what it was opened for. It signs nothing after that.
+  void wipe() {
+    _wiped = true;
+    seed.fillRange(0, seed.length, 0);
+  }
+
   Uint8List? _public;
 
   @override
-  Future<Uint8List> publicKey() async => _public ??= mlDsa.publicKeyFromSeed(MlDsaLevel.l87, seed);
+  Future<Uint8List> publicKey() async => _public ??= mlDsa.publicKeyFromSeed(MlDsaLevel.l87, _whole());
 
   @override
-  Future<Uint8List> sign(Uint8List message) async => mlDsa.sign(MlDsaLevel.l87, seed, message);
+  Future<Uint8List> sign(Uint8List message) async => mlDsa.sign(MlDsaLevel.l87, _whole(), message);
+
+  Uint8List _whole() => _wiped ? (throw StateError('the second key was wiped')) : seed;
 }
 
 /// The second key of one DPoP key, as a client stores it. All that shares the DPoP key (tabs, isolates, connections)
@@ -234,6 +244,31 @@ KmError _busy(KmDpop dpop) {
   return KmError(KmProblem.server, slug: slug, message: 'the device key can not be used just now');
 }
 
+/// The keys [_store] opened for one request, so that their seeds are wiped after it.
+class _OpenedKeys implements KmSecondKeyStore {
+  _OpenedKeys(this._store);
+
+  final KmSecondKeyStore _store;
+  final _keys = <KmPqDeviceKey>[];
+
+  @override
+  Future<KmPqDeviceKey?> read() async => _kept(await _store.read());
+
+  @override
+  Future<KmPqDeviceKey?> readOrMake() async => _kept(await _store.readOrMake());
+
+  KmPqDeviceKey? _kept(KmPqDeviceKey? key) {
+    if (key != null) _keys.add(key);
+    return key;
+  }
+
+  void wipe() {
+    for (final key in _keys) {
+      if (key is KmSoftwarePqDeviceKey) key.wipe();
+    }
+  }
+}
+
 /// Sends one request of a route that takes the second proof. [listed] says whether the server's config lists the
 /// feature, read again with `reread`. [send] sends the request once; what it is given makes the members to add to the
 /// body from the DPoP proof of that very sending, and is null to send none.
@@ -242,6 +277,21 @@ KmError _busy(KmDpop dpop) {
 /// as a `server` [KmError] with status 401 and its slug, never as `auth`: the session and the password are not what was
 /// refused.
 Future<http.Response> kmSendWithDeviceProof(
+  KmDpop dpop,
+  KmSecondKeyStore store,
+  KmDeviceProofAsk ask, {
+  required Future<bool> Function({bool reread}) listed,
+  required Future<http.Response> Function(Future<Map<String, Object?>> Function(String dpopProof)? second) send,
+}) async {
+  final opened = _OpenedKeys(store);
+  try {
+    return await _sendProven(dpop, opened, ask, listed: listed, send: send);
+  } finally {
+    opened.wipe();
+  }
+}
+
+Future<http.Response> _sendProven(
   KmDpop dpop,
   KmSecondKeyStore store,
   KmDeviceProofAsk ask, {
