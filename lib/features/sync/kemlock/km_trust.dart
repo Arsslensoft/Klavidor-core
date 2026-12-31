@@ -497,7 +497,10 @@ class KmTrust {
   /// isn't, a new copy is made under the other. An earlier copy: a version 3 key is made in a free slot (with both
   /// taken, either may be named by a copy still on its way, so nothing is done until the server has one of them), its
   /// copy is uploaded and read back, and only then do the older keys go. A phone that can't make the key (it has no
-  /// screen lock) keeps the old ones. Does nothing on a phone that doesn't make version 3 keys, or holds no older one.
+  /// screen lock) keeps the old ones. Does nothing on a phone that doesn't make version 3 keys.
+  ///
+  /// A phone with no older key mends here too: a copy of an earlier version, or one naming a key that isn't usable, as a
+  /// server restored from an older backup holds, opens with nothing on this phone, so a new one takes its place.
   Future<void> moveToTrust3({
     required KmApi api,
     required Uri server,
@@ -509,21 +512,25 @@ class KmTrust {
     required int keyVersion,
     Future<bool> Function()? mayMove,
   }) => _oneAtATime<void>(() async {
-    if (!_makesNewest(tag) || (await _present(_older(tag))).isEmpty || !await _may(mayMove)) return;
+    if (!_makesNewest(tag)) return;
+    final slots = _current(tag);
+    final older = (await _present(_older(tag))).isNotEmpty;
+    if (!older && (await _present(slots)).isEmpty) return;
+    if (!await _may(mayMove)) return;
     final stored = await api.keyCopy(server, token);
     if (stored == null) {
-      if (!await _may(mayMove)) return;
+      // The trust was removed. With no earlier key there is nothing to move
+      if (!older || !await _may(mayMove)) return;
       for (final candidate in kmTrustTags(tag)) {
         await wrapper.delete(candidate);
       }
       return;
     }
-    final slots = _current(tag);
     final String next;
     if (_namedSlot(stored.wrappedKey) case final named?) {
       final kept = slots[named - 1];
       if (await wrapper.usable(kept)) {
-        if (await _may(mayMove)) await _deleteAllBut(tag, kept);
+        if (older && await _may(mayMove)) await _deleteAllBut(tag, kept);
         return;
       }
       // The server's copy opens with no key here. The other slot is named by nothing

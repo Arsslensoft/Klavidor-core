@@ -503,6 +503,29 @@ void main() {
       });
     }
 
+    test('a copy restored from an older backup, which no key here opens, is replaced without a prompt', () async {
+      final restored = server.keyCopy;
+      await move();
+      server.keyCopy = restored;
+      keys.asked.clear();
+
+      await move();
+
+      expect(keys.asked, isEmpty);
+      expect(keys.keys.keys, [second]);
+      expect(await opened(), _root);
+    });
+
+    test('a moved phone whose copy opens is left as it is', () async {
+      await move();
+      server.requests.clear();
+
+      await move();
+
+      expect(uploads(), 0);
+      expect(keys.keys.keys, [first]);
+    });
+
     test('a removed trust makes no new copy and loses its keys', () async {
       await api.deleteKeyCopy(FakeKemlockServer.url, token);
       server.requests.clear();
