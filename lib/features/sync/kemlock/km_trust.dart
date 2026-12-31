@@ -157,7 +157,8 @@ class KmTrust {
   Future<bool> _settled(List<String> tags) async {
     for (final candidate in tags) {
       final made = await wrapper.madeAt(candidate);
-      if (made == null || _clock().difference(made) <= _onItsWay) return false;
+      // Either way from now: a key dated by a clock since set back would else never be old
+      if (made == null || _clock().difference(made).abs() <= _onItsWay) return false;
     }
     return true;
   }

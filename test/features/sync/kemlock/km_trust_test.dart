@@ -630,6 +630,19 @@ void main() {
       expect(keys.keys.keys, containsAll([old, first, second]));
     });
 
+    test('a key dated in the future does not hold its slot for good', () async {
+      final now = keys.now;
+      keys.now = now.add(const Duration(days: 1));
+      await moveUnanswered(arrives: false);
+      await moveUnanswered(arrives: false);
+      keys.now = now;
+
+      await move();
+
+      expect(keys.keys.keys, [first]);
+      expect(await opened(), _root);
+    });
+
     test('a removed trust makes no new copy and loses its keys', () async {
       await api.deleteKeyCopy(FakeKemlockServer.url, token);
       server.requests.clear();
