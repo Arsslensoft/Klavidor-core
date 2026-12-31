@@ -377,8 +377,9 @@ Built _backupCodes(Reading reading, _Making making) {
   var unsure = false;
   if (codes.isEmpty) {
     var found = sureCodes(reading.text, reading.names);
-    if (found.codes.isEmpty) {
-      found = everyCode(reading.text, reading.names);
+    // A note's lines are then taken as they are, to be checked; another item's note stays where it is
+    if (found.codes.isEmpty && reading.source.kind == ConvertKind.note) {
+      found = lineCodes(reading.text);
       unsure = found.codes.isNotEmpty;
     }
     codes = found.codes;

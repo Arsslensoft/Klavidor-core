@@ -155,7 +155,7 @@
       "body": {
         "id": "n3",
         "title": "GitHub backup codes",
-        "text": "apple banana\ncherry",
+        "text": "apple banana\n\ncherry\nThese are the words the bank read to me over the telephone when I opened it.",
         "addedAt": 1
       }
     },
@@ -167,11 +167,7 @@
         "serviceName": "GitHub",
         "codes": [
           {
-            "code": "apple",
-            "used": false
-          },
-          {
-            "code": "banana",
+            "code": "apple banana",
             "used": false
           },
           {
@@ -179,12 +175,37 @@
             "used": false
           }
         ],
+        "note": "These are the words the bank read to me over the telephone when I opened it.",
         "addedAt": 1800000000000
       }
     },
     "notices": [
       "codesUnsure"
     ]
+  },
+  {
+    "name": "a login whose note holds no code",
+    "from": {
+      "kind": "login",
+      "body": {
+        "id": "l9",
+        "name": "Shop",
+        "note": "cherry",
+        "addedAt": 1
+      }
+    },
+    "to": "backup-codes",
+    "expect": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "new",
+        "serviceName": "Shop",
+        "codes": [],
+        "note": "cherry",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
   },
   {
     "name": "a code to a note",

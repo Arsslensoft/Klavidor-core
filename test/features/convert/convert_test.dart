@@ -329,6 +329,24 @@ void main() {
       }
     });
 
+    test('each short line of a note is a code to check when none is one for certain', () async {
+      const long = 'These are the words the bank read to me over the telephone when I opened it.';
+      final made = await convert(note('apple banana\n\ncherry\n$long'), ConvertKind.backupCodes);
+      final draft = made.entry as BackupService;
+      expect([for (final code in draft.codes) code.code], ['apple banana', 'cherry']);
+      expect(draft.note, long);
+      expect(made.notices, {ConvertNotice.codesUnsure});
+    });
+
+    test('another item\'s note stays where it is when it holds no code', () async {
+      const login = Login(id: 'l', name: 'Shop', note: 'cherry', addedAt: 1);
+      final made = await convert(login, ConvertKind.backupCodes);
+      final draft = made.entry as BackupService;
+      expect(draft.codes, isEmpty);
+      expect(draft.note, 'cherry');
+      expect(made.notices, isEmpty);
+    });
+
     test('an otpauth address in a sentence is taken and the sentence stays', () async {
       final code = (await convert(note('Scan this $_uri today'), ConvertKind.code)).entry as OtpAccount;
       expect(code.secret, _secret);

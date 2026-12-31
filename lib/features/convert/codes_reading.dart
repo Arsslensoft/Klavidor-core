@@ -90,25 +90,17 @@ FoundCodes sureCodes(NoteText text, LabelNames names) {
   return (codes: _codesOf(codes), lines: taken);
 }
 
-/// Every line of [text] as `parseCodes` reads it, for a text where no line is a code for certain. A user name, a password and an
-/// address are still none.
-FoundCodes everyCode(NoteText text, LabelNames names) {
+/// The longest line of a note taken as one code when no line is a code for certain.
+const _maxCodeLine = 64;
+
+/// Each short line of [text] as one code, as it is, for a note where no line is a code for certain. A longer line is none.
+FoundCodes lineCodes(NoteText text) {
   final codes = <String, bool>{};
   final taken = <int>{};
   for (var i = 0; i < text.length; i++) {
-    final line = text[i];
-    if (line == null) continue;
-    final stripped = stripListMarker(line);
-    var bare = stripped.text;
-    final said = labelledLine(bare);
-    if (said != null) {
-      if (names.says(said.name, 'username') || names.says(said.name, 'password')) continue;
-      if (names.says(said.name, 'codes')) bare = said.value;
-    }
-    if (bare.isEmpty || bare.contains('://')) continue;
-    final pieces = parseCodes(bare);
-    if (pieces.isEmpty) continue;
-    _add(codes, pieces, stripped.used);
+    final code = text[i]?.trim() ?? '';
+    if (code.isEmpty || code.length > _maxCodeLine) continue;
+    _add(codes, [code], false);
     taken.add(i);
   }
   return (codes: _codesOf(codes), lines: taken);
