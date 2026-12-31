@@ -154,9 +154,14 @@ class KmHost implements KemlockBackend {
     this.excludeKinds = const [],
     this.flush,
     this.reads,
+    this.clientFeatures = kmClientFeatures,
   });
 
   final KmVaultValues values;
+
+  /// What this client supports, as every renewal of its session tells a server that takes it ([KmApi.clientFeatures]). A
+  /// client gives its own list here and to the [KmApi] it signs in with, or a renewal takes back what the sign-in said.
+  final List<String> clientFeatures;
 
   /// Completes once what [values] saved is in storage, and throws when it can't be written. A renewed session is waited
   /// for with it before it is used: the server has taken the old token by then.
@@ -578,7 +583,14 @@ class KmHost implements KemlockBackend {
     final client = clientFor(server.pin);
     _clients.add(client);
     try {
-      final api = KmApi(client, proofs: signIn.proofs, firstByte: failoverFirstByte, reads: reads, clock: clock);
+      final api = KmApi(
+        client,
+        proofs: signIn.proofs,
+        firstByte: failoverFirstByte,
+        reads: reads,
+        clock: clock,
+        clientFeatures: clientFeatures,
+      );
       final connection = await _connectionTo(server, api, signIn);
       final url = Uri.parse(server.url);
       final crypto = account.itemCrypto(accountSession);
@@ -720,7 +732,7 @@ class KmHost implements KemlockBackend {
     final client = clientFor(server.pin);
     try {
       final auth = KmAuthApi(
-        KmApi(client, proofs: signIn.proofs, firstByte: failoverFirstByte, reads: reads, clock: clock),
+        KmApi(client, proofs: signIn.proofs, firstByte: failoverFirstByte, reads: reads, clock: clock, clientFeatures: clientFeatures),
         clock: clock,
       );
       return await kmReplicaSignIn(auth, Uri.parse(server.url), signIn.session.deviceId);
@@ -863,7 +875,7 @@ class KmHost implements KemlockBackend {
       final client = clientFor(server.pin);
       _clients.add(client);
       try {
-        final api = KmApi(client, proofs: proofs, firstByte: failoverFirstByte, reads: reads, clock: clock);
+        final api = KmApi(client, proofs: proofs, firstByte: failoverFirstByte, reads: reads, clock: clock, clientFeatures: clientFeatures);
         final connection = await _connectionTo(server, api, signIn);
         return await _endedOnlyByHome(failover, server, signIn, () => action(connection, stored.account));
       } finally {
@@ -998,7 +1010,7 @@ class KmHost implements KemlockBackend {
       final client = clientFor(server.pin);
       _clients.add(client);
       try {
-        final api = KmApi(client, proofs: proofs, firstByte: failoverFirstByte, reads: reads, clock: clock);
+        final api = KmApi(client, proofs: proofs, firstByte: failoverFirstByte, reads: reads, clock: clock, clientFeatures: clientFeatures);
         final base = Uri.parse(server.url);
         final upgrade = base.replace(path: '${base.path}/kem/v1/live');
         final connection = await _connectionTo(server, api, signIn);
@@ -1091,7 +1103,7 @@ class KmHost implements KemlockBackend {
     try {
       final url = Uri.parse(signIn.server);
       final connection = KmConnection.shared(
-        api: KmApi(client, proofs: proofs, clock: clock),
+        api: KmApi(client, proofs: proofs, clock: clock, clientFeatures: clientFeatures),
         server: url,
         holder: _holderFor(signIn.server, true, stored),
         clock: clock,
@@ -1110,7 +1122,7 @@ class KmHost implements KemlockBackend {
     final client = clientFor(server.pin);
     try {
       final auth = KmAuthApi(
-        KmApi(client, proofs: signIn.proofs, clock: clock),
+        KmApi(client, proofs: signIn.proofs, clock: clock, clientFeatures: clientFeatures),
         clock: clock,
       );
       await auth.signOutDevice(Uri.parse(server.url), grant.tokens.access, signIn.session.deviceId);
