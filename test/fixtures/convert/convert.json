@@ -285,6 +285,62 @@
     "notices": []
   },
   {
+    "name": "a setup key in groups to a code",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n12",
+        "title": "Mail 2FA",
+        "text": "setup key: JBSW Y3DP EHPK 3PXP JBSW Y3DP",
+        "addedAt": 1
+      }
+    },
+    "to": "otp",
+    "expect": {
+      "kind": "otp",
+      "body": {
+        "id": "new",
+        "type": "totp",
+        "issuer": "Mail 2FA",
+        "label": "",
+        "secret": "JBSWY3DPEHPK3PXPJBSWY3DP",
+        "algorithm": "SHA1",
+        "digits": 6,
+        "period": 30,
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a secret in lower case groups of four, alone in a note",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n13",
+        "title": "Example",
+        "text": "jbsw y3dp ehpk 3pxp",
+        "addedAt": 1
+      }
+    },
+    "to": "otp",
+    "expect": {
+      "kind": "otp",
+      "body": {
+        "id": "new",
+        "type": "totp",
+        "issuer": "Example",
+        "label": "",
+        "secret": "JBSWY3DPEHPK3PXP",
+        "algorithm": "SHA1",
+        "digits": 6,
+        "period": 30,
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
     "name": "a login with an otpauth field to a code",
     "from": {
       "kind": "login",

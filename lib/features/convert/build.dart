@@ -141,7 +141,7 @@ FoundOtp? findOtp(Reading reading) {
   }
   for (final (index, field) in fields.indexed) {
     if (!readableField(field) || !names.says(field.name, 'secret')) continue;
-    if (bareSecret(field.value) case final secret?) {
+    if (secretIn(field.value, labelled: true) case final secret?) {
       return (account: null, secret: secret, consume: () => fields.removeAt(index));
     }
   }
@@ -150,11 +150,11 @@ FoundOtp? findOtp(Reading reading) {
     if (line == null) continue;
     final said = labelledLine(line);
     if (said == null || !names.says(said.name, 'secret')) continue;
-    if (bareSecret(said.value) case final secret?) {
+    if (secretIn(said.value, labelled: true) case final secret?) {
       return (account: null, secret: secret, consume: () => reading.text.drop(i));
     }
   }
-  if (bareSecret(text.original) case final secret?) {
+  if (secretIn(text.original) case final secret?) {
     return (account: null, secret: secret, consume: text.clear);
   }
   return null;

@@ -306,15 +306,32 @@ final _space = RegExp(r'\s');
 }
 
 final _oneWord = RegExp(r'^[A-Za-z2-7]+=*$');
-final _grouped = RegExp(r'^[A-Za-z2-7]{4}(?:[ \-][A-Za-z2-7]{4}){3,}(?:[ \-][A-Za-z2-7]{1,4})?$');
+final _secretGroups = RegExp(r'^[A-Za-z2-7]+(?:[ \-][A-Za-z2-7]+)+=*$');
+final _groupBreak = RegExp(r'[ \-]');
 final _digit = RegExp(r'[0-9]');
 
-/// The base32 secret [value] is, when it is nothing else: 16 characters or more in one word or in groups of four, with a digit or
-/// all in capitals, so that no word or sentence is taken for one.
-String? bareSecret(String value) {
+/// The base32 secret [value] is, when it is nothing else and 16 characters or more.
+///
+/// Without a label it is one word, with a digit or all in capitals, or groups of four (the last may be shorter) with a digit, so
+/// that no word or sentence is taken for one. A [labelled] value may also be groups of one length without a digit, as some services
+/// print them, or longer groups of several lengths with a digit.
+String? secretIn(String value, {bool labelled = false}) {
   final text = value.trim();
-  if (text.length > 200 || (!_oneWord.hasMatch(text) && !_grouped.hasMatch(text))) return null;
-  if (!_digit.hasMatch(text) && text != text.toUpperCase()) return null;
+  if (text.length > 200) return null;
+  final digit = _digit.hasMatch(text);
+  if (_oneWord.hasMatch(text)) {
+    if (!digit && text != text.toUpperCase()) return null;
+  } else {
+    if (!_secretGroups.hasMatch(text)) return null;
+    final groups = text.split(_groupBreak);
+    final leading = groups.take(groups.length - 1);
+    final size = groups.first.length;
+    final even = size >= 4 && leading.every((group) => group.length == size) && groups.last.length <= size;
+    final fits = labelled
+        ? even || (digit && leading.every((group) => group.length >= 4))
+        : even && digit && size == 4 && groups.length >= 4;
+    if (!fits) return null;
+  }
   final secret = normalizeSecret(text);
   return secret.length >= 16 && isValidSecret(secret) ? secret.replaceAll('=', '') : null;
 }

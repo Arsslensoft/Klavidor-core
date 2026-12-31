@@ -296,6 +296,24 @@ void main() {
       expect([for (final code in card.codes) code.code], ['4321', '9876-5432']);
     });
 
+    test('a secret written in groups, under its label or alone', () async {
+      Future<String> secretOf(String text) async =>
+          ((await convert(note(text, title: 'Mail 2FA'), ConvertKind.code)).entry as OtpAccount).secret;
+      const labels = ['setup key', 'Secret key', 'Setup code', 'Manual entry key', 'Authenticator key', 'Clé secrète', 'Clé de configuration'];
+      for (final label in labels) {
+        expect(await secretOf('$label: JBSW Y3DP EHPK 3PXP JBSW Y3DP'), 'JBSWY3DPEHPK3PXPJBSWY3DP', reason: label);
+      }
+      for (final text in ['jbsw y3dp ehpk 3pxp', 'jbsw-y3dp-ehpk-3pxp', 'key: abcd efgh ijkl mnop']) {
+        expect(await secretOf(text), hasLength(16), reason: text);
+      }
+    });
+
+    test('words in groups are no secret', () async {
+      for (final text in ['this that word some', 'KEEP SAFE THIS NOTE', 'key: under the blue pot 2', 'key: keep this safe for later']) {
+        expect(await _kinds(note(text)), isNot(contains(ConvertKind.code)), reason: text);
+      }
+    });
+
     test('an otpauth address in a sentence is taken and the sentence stays', () async {
       final code = (await convert(note('Scan this $_uri today'), ConvertKind.code)).entry as OtpAccount;
       expect(code.secret, _secret);
