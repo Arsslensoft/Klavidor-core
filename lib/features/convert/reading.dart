@@ -288,6 +288,21 @@ final _expiryInLine = RegExp(r'(?<![\d/.\-])(0[1-9]|1[0-2])\s?/\s?(\d{4}|\d{2})(
   return found == null ? null : (month: found.month, year: found.year, start: match!.start, end: match.end);
 }
 
+final _afterLabel = RegExp(r'(?<![\s.:=])[\s.:=]+$');
+final _wordUnit = RegExp(r'[a-z0-9]');
+
+/// Where the word that names an expiry starts, when one of [names] stands just before [start] in [line], so that `Exp 09/28` is
+/// taken whole; else [start].
+int expiryStart(String line, int start, Set<String> names) {
+  final head = foldText(line.substring(0, start)).replaceFirst(_afterLabel, '');
+  var from = start;
+  for (final name in names) {
+    final at = head.length - name.length;
+    if (at >= 0 && at < from && head.endsWith(name) && (at == 0 || !_wordUnit.hasMatch(head[at - 1]))) from = at;
+  }
+  return from;
+}
+
 final _isoDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
 /// Whether [value] is a `yyyy-mm-dd` date.

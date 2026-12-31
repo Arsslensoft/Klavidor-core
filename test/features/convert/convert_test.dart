@@ -347,6 +347,16 @@ void main() {
       expect(made.notices, isEmpty);
     });
 
+    test('the word before an expiry is taken with it', () async {
+      for (final said in ['Exp 09/28', 'exp. 09/28', 'Expires 09/28', 'Expiry 09/28', 'Valid thru 09/28', 'EXPIRE 09/28']) {
+        final card = (await convert(note('4111 1111 1111 1111\n$said'), ConvertKind.card)).entry as PaymentCard;
+        expect((card.expMonth, card.expYear), (9, 2028), reason: said);
+        expect(card.note, isNull, reason: said);
+      }
+      final card = (await convert(note('Visa 4111 1111 1111 1111 exp 09/28 blue'), ConvertKind.card)).entry as PaymentCard;
+      expect(card.note, 'Visa blue');
+    });
+
     test('an otpauth address in a sentence is taken and the sentence stays', () async {
       final code = (await convert(note('Scan this $_uri today'), ConvertKind.code)).entry as OtpAccount;
       expect(code.secret, _secret);

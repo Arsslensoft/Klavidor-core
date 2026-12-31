@@ -429,7 +429,7 @@ PaymentCard _card(Reading reading, _Making making) {
     if (said != null && reading.names.says(said.name, 'validFrom')) continue;
     if (expiryIn(line) case final found?) {
       expiry = (month: found.month, year: found.year);
-      text.cut(i, found.start, found.end);
+      text.cut(i, expiryStart(line, found.start, reading.names.of('expires')), found.end);
     }
   }
   final from = validFrom == null ? null : expiryOf(validFrom);

@@ -184,6 +184,31 @@
     ]
   },
   {
+    "name": "a card whose expiry has its word before it",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n14",
+        "title": "Travel card",
+        "text": "4111 1111 1111 1111\nExp 09/28",
+        "addedAt": 1
+      }
+    },
+    "to": "card",
+    "expect": {
+      "kind": "card",
+      "body": {
+        "id": "new",
+        "name": "Travel card",
+        "number": "4111111111111111",
+        "expMonth": 9,
+        "expYear": 2028,
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
     "name": "a login whose note holds no code",
     "from": {
       "kind": "login",
