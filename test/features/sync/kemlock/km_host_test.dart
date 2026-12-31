@@ -124,6 +124,24 @@ void main() {
       expect(rig.session.tokens.accessExpiresAt, greaterThan(0));
     });
 
+    test('a renewal tells a server that takes it what the client named', () async {
+      final rig = await _rig(accessExpiresAt: 0);
+      rig.server.features = [...rig.server.features, 'client-features'];
+      final host = KmHost(
+        values: rig.values,
+        clientFor: (pin) => rig.server.client,
+        proofsFor: (session) async => KmDpop(rig.key),
+        clientFeatures: const ['passkey-mldsa'],
+      );
+      // What the config last said is kept by address, so it is read before the renewal asks
+      await KmApi(rig.server.client).config(Uri.parse(kmTarget.servers.single.url));
+
+      await host.withAccount(kmTarget, (connection, account) => connection.call((token) async => token));
+
+      final renewal = rig.server.requests.lastWhere((request) => request.url.path.endsWith('/auth/token'));
+      expect((jsonDecode(renewal.body) as Map<String, Object?>)['clientFeatures'], ['passkey-mldsa']);
+    });
+
     test('a sync and another call that find the token ended renew it once, not twice', () async {
       final rig = await _rig(accessExpiresAt: 0);
 
