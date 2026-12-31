@@ -2,8 +2,11 @@
 library;
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:kemlock_core/crypto/keys/keys.dart' as crypto;
+import 'package:kemlock_core/crypto/keys/openpgp/armor.dart';
+import 'package:kemlock_core/crypto/keys/pem.dart';
 import 'package:kemlock_core/features/convert/convert.dart';
 import 'package:kemlock_core/features/keys/key_bridge.dart';
 import 'package:kemlock_core/models/backup_service.dart';
@@ -444,6 +447,20 @@ void main() {
       }
       expect((await keyOf('PRIVATE_KEY="$escaped"\nHOST=example.com')).note, 'PRIVATE_KEY=\nHOST=example.com');
       expect((await keyOf('{"private_key": "$escaped"}')).algorithm, 'ed25519');
+    });
+
+    test('a block of two PGP keys keeps both, wherever it is', () async {
+      Uint8List packets(String name) => readArmor(readPemBlocks(keyFixture(name)).single);
+      final two = writeArmor('PGP PRIVATE KEY BLOCK', [...packets('gnupg/ed25519.secret.asc'), ...packets('gnupg/rsa3072.secret.asc')]);
+      for (final text in [two.trim(), base64.encode([...packets('gnupg/ed25519.secret.asc'), ...packets('gnupg/rsa3072.secret.asc')])]) {
+        final key = await keyOf('Both keys:\n$text');
+        expect(key.kind, 'pgp');
+        expect(key.note, 'Both keys:\n$text', reason: text.substring(0, 12));
+      }
+      final field = CustomField(name: 'Keys', value: two.trim(), kind: CustomFieldKind.hidden);
+      final source = SecureNote(id: 'n', title: 'Sample', addedAt: 1, fields: [field]);
+      final key = (await convert(source, ConvertKind.key)).entry as VaultKey;
+      expect([for (final kept in key.fields) kept.value], [field.value]);
     });
 
     test('only the key\'s own certificate is taken', () async {

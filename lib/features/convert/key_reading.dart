@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:collection/collection.dart';
 
 import '../../crypto/keys/keys.dart' as crypto;
+import '../../crypto/keys/openpgp/armor.dart' show readArmor;
 import '../../crypto/keys/openssh.dart' show hasOpenSshMagic;
 import '../../crypto/keys/pem.dart';
 import '../../crypto/keys/x509.dart' show readCertificate;
@@ -197,6 +198,21 @@ Iterable<_Candidate> _candidates(String text, List<CustomField> fields) sync* {
   }
 }
 
+/// Whether [key] is all that [input] holds. A PGP file can hold several secret keys and a text several blocks, of which only the
+/// first is read.
+bool _isWhole(Object input, crypto.ParsedKey key) {
+  try {
+    final bytes = input is List<int> ? input : null;
+    final text = bytes == null ? input as String : utf8.decode(bytes, allowMalformed: true);
+    if (!text.contains('-----BEGIN ')) return bytes == null || key.kind != crypto.KeyKind.pgp || bytes.length == key.private.length;
+    final blocks = readPemBlocks(text);
+    if (blocks.length != 1 || blocks.single.text != text.trim()) return false;
+    return key.kind != crypto.KeyKind.pgp || readArmor(blocks.single).length == key.private.length;
+  } on Object {
+    return false;
+  }
+}
+
 /// The first private key in [text] or else in [fields]; null when there is none (a public key alone is none). Throws a
 /// [ConvertException] for an encrypted key without its [passphrase], or with a wrong one.
 Future<FoundKey?> findKey(String text, List<CustomField> fields, {String? passphrase}) async {
@@ -213,7 +229,9 @@ Future<FoundKey?> findKey(String text, List<CustomField> fields, {String? passph
       // Nothing of a key leaves in an error
       continue;
     }
-    return _withCertificate(key, candidate, fields);
+    // A key that is only a part of what held it takes nothing away from it
+    final from = _isWhole(candidate.input, key) ? candidate : (input: candidate.input, text: text, field: null);
+    return _withCertificate(key, from, fields);
   }
   return null;
 }
