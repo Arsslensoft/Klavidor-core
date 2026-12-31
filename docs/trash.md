@@ -66,7 +66,7 @@ does the same on what it lists or offers:
 |---|---|
 | Security reports | `reportInputFromVault`, so `spaceReportFromVault` too |
 | Duplicate finder | `dedupItems` |
-| Passkey provider | `matchingPasskeys`, which `createPasskey` uses for the credentials a site excludes |
+| Passkey provider | `heldPasskeys`, which `matchingPasskeys` offers from and `createPasskey` checks a site's excluded credentials against |
 | Exports | `exportVault` and `exportVaultPlaintext` (unless `includeTrash`), `exportScope` and so the Credential Exchange plan and the QR transfer (unless `includeTrash`), `exportLoginsCsv`, `exportCodeLinks`, `exportVaultQr*` |
 | Backup-code coverage and breach alerts | `coverage`, `scanBreaches` |
 | Linked items | `linkedItemsOf` does not return an item in the Trash. The link is kept on both items and shows again after a restore |

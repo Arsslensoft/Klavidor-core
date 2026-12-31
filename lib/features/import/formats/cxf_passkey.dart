@@ -1,10 +1,11 @@
 // A Credential Exchange passkey as Klavidor keeps it (the
 // add-credential-exchange plan, design decision 4 "Passkeys").
 //
-// Klavidor's authenticator signs ES256 only, so the PKCS#8
-// `AlgorithmIdentifier` decides: `id-ecPublicKey` on `prime256v1` is kept;
-// Ed25519, RSA, P-384 and anything else are skipped and named. Pure Dart,
-// like the reader.
+// Klavidor signs ES256 and ML-DSA passkeys, so the PKCS#8
+// `AlgorithmIdentifier` decides: `id-ecPublicKey` on `prime256v1` is kept, and
+// so is ML-DSA-44, -65 or -87, as its seed alone (an ML-DSA key without its
+// seed is skipped); Ed25519, RSA, P-384 and anything else are skipped and
+// named. Pure Dart, like the reader.
 import 'dart:typed_data';
 
 import '../../../crypto/bytes.dart';
@@ -12,6 +13,7 @@ import '../../../crypto/keys/algorithms.dart';
 import '../../../crypto/keys/key_error.dart';
 import '../../../crypto/keys/pkcs8.dart';
 import '../../../models/passkey.dart';
+import '../../passkeys/passkey_algorithm.dart';
 import 'cxf.dart';
 import 'import_extras.dart';
 
@@ -58,15 +60,34 @@ Future<CxfPasskeyResult> readCxfPasskey(CxfPasskey source, {required String id, 
     return skipped(SkipReason.passkeyKey);
   }
 
-  final KeyMaterial material;
+  // ML-DSA first: whatever form the file holds, the seed alone is kept
+  final PasskeyKey? mlDsaKey;
   try {
-    material = await readPkcs8(key);
-  } on KeyFormatException catch (error) {
-    // A multi-prime RSA key is a kind of key; any other failure is a key that can't be read
-    return error.problem == KeyProblem.unsupportedKeyType ? skipped(SkipReason.passkeyAlgorithm, 'rsa') : skipped(SkipReason.passkeyKey);
+    mlDsaKey = importMlDsaPasskeyKey(key);
+  } on ExpandedMlDsaKey {
+    return skipped(SkipReason.passkeyKey, 'ml-dsa without seed');
+  } on FormatException {
+    return skipped(SkipReason.passkeyKey);
   }
-  if (material is! EcMaterial || material.curve != EcCurve.p256) {
-    return skipped(SkipReason.passkeyAlgorithm, _kindOf(material));
+  final Uint8List stored;
+  final int algorithm;
+  if (mlDsaKey != null) {
+    stored = mlDsaKey.toPkcs8();
+    algorithm = mlDsaKey.algorithm.cose;
+    mlDsaKey.wipe();
+  } else {
+    final KeyMaterial material;
+    try {
+      material = await readPkcs8(key);
+    } on KeyFormatException catch (error) {
+      // A multi-prime RSA key is a kind of key; any other failure is a key that can't be read
+      return error.problem == KeyProblem.unsupportedKeyType ? skipped(SkipReason.passkeyAlgorithm, 'rsa') : skipped(SkipReason.passkeyKey);
+    }
+    if (material is! EcMaterial || material.curve != EcCurve.p256) {
+      return skipped(SkipReason.passkeyAlgorithm, _kindOf(material));
+    }
+    stored = key;
+    algorithm = coseEs256;
   }
 
   final displayName = source.userDisplayName.trim();
@@ -77,7 +98,8 @@ Future<CxfPasskeyResult> readCxfPasskey(CxfPasskey source, {required String id, 
     userHandle: b64url(userHandle),
     userName: source.username,
     userDisplayName: displayName.isEmpty ? null : source.userDisplayName,
-    privateKey: b64(key),
+    privateKey: b64(stored),
+    algorithm: algorithm,
     addedAt: addedAt,
     tags: tags == null || tags.isEmpty ? null : tags,
   );

@@ -1,11 +1,12 @@
 /// What a browser's passkey provider does with a WebAuthn request, with no browser in it: the relying party
-/// checked against the origin that asks, a new ES256 passkey and the response a site gets for it, and the
+/// checked against the origin that asks, a new passkey and the response a site gets for it, and the
 /// assertion that signs a person in.
 ///
 /// It makes the same bytes as the phone's providers (`passkey_bytes.dart`, held by the fixtures in
 /// `test/fixtures/passkeys`), so a passkey made here signs in on the phone and the other way round:
 ///
-/// - the credential id is 16 random bytes, the key is P-256 and is kept as PKCS#8 DER in base64, and the user handle as the site gave it;
+/// - the credential id is 16 random bytes, the key is P-256 or ML-DSA (`passkey_algorithm.dart`) and is kept as PKCS#8 DER in
+///   base64, and the user handle as the site gave it. ML-DSA passkeys are signed with, and made only when the caller allows it;
 /// - authenticator data has the flags user present, user verified (when verified), backup eligible and backup
 ///   state (0x5D / 0x59 with attested credential data on creation, 0x1D / 0x19 when signing in), a signature
 ///   counter (0 on creation or when untracked, incremented on each assertion when non-zero) and Klavidor's AAGUID;
@@ -25,10 +26,12 @@ import 'package:crypto/crypto.dart';
 import '../../core/ids.dart';
 import '../../core/public_suffix_list.dart';
 import '../../crypto/bytes.dart';
-import '../../crypto/p256.dart';
 import '../../models/passkey.dart';
 import '../../models/trash.dart' show TrashableItem;
+import 'passkey_algorithm.dart';
 import 'passkey_bytes.dart';
+
+export 'passkey_bytes.dart' show p256Spki;
 
 /// What a request that Klavidor cannot answer is, in the DOM's own words: the extension answers the page with
 /// that exception, or hands the request to the browser.
@@ -60,7 +63,7 @@ class PasskeyRequestError implements Exception {
   String toString() => 'PasskeyRequestError(${failure.name}${detail.isEmpty ? '' : ': $detail'})';
 }
 
-/// COSE's number for ES256, the only algorithm Klavidor makes.
+/// COSE's number for ES256.
 const passkeyEs256 = coseEs256;
 
 /// WebAuthn's `UserVerificationRequirement` values: `'required'`, `'preferred'` (the default) and `'discouraged'`.
@@ -256,10 +259,18 @@ class AssertionRequest {
   final String userVerification;
 }
 
+/// Whether this version of Klavidor can sign with [passkey]. One of an algorithm it doesn't know is kept, and never offered.
+bool canUsePasskey(Passkey passkey) => PasskeyAlgorithm.of(passkey.algorithm) != null;
+
+/// The passkeys of [all] that can answer a sign-in: those of [heldPasskeys] this version can sign with ([canUsePasskey]).
+List<Passkey> matchingPasskeys(String rpId, List<Uint8List> allowed, Iterable<Passkey> all) =>
+    heldPasskeys(rpId, allowed, all.where(canUsePasskey));
+
 /// The passkeys of [all] for exactly [rpId], never a subdomain or a parent of it, that [allowed] takes when it names any,
-/// each credential once. A passkey in the Trash is never one of them: it can't sign in, and a site that excludes its credential can
-/// register a new one.
-List<Passkey> matchingPasskeys(String rpId, List<Uint8List> allowed, Iterable<Passkey> all) {
+/// each credential once, those this version can't sign with included: what a site's `excludeCredentials` is checked against,
+/// so that no second passkey is made for an account. A passkey in the Trash is never one of them: it can't sign in, and a site
+/// that excludes its credential can register a new one.
+List<Passkey> heldPasskeys(String rpId, List<Uint8List> allowed, Iterable<Passkey> all) {
   final rp = _comparableRp(rpId);
   final seen = <String>{};
   final out = <Passkey>[];
@@ -291,39 +302,6 @@ bool _same(Uint8List a, Uint8List b) {
   return true;
 }
 
-/// A P-256 public key as SubjectPublicKeyInfo DER, as `getPublicKey()` hands it to a site.
-Uint8List p256Spki(Uint8List point) {
-  const prefix = [
-    0x30,
-    0x59,
-    0x30,
-    0x13,
-    0x06,
-    0x07,
-    0x2a,
-    0x86,
-    0x48,
-    0xce,
-    0x3d,
-    0x02,
-    0x01,
-    0x06,
-    0x08,
-    0x2a,
-    0x86,
-    0x48,
-    0xce,
-    0x3d,
-    0x03,
-    0x01,
-    0x07,
-    0x03,
-    0x42,
-    0x00, //
-  ];
-  return Uint8List.fromList([...prefix, ...point]);
-}
-
 /// The client data of a WebAuthn operation: what the browser would write, in the order the phone's providers write it.
 /// A request from a frame that is not same-origin with all its ancestors carries `crossOrigin: true` and the top page's
 /// [topOrigin], which may equal [origin] (a frame of this site inside another site's inside this one). The caller says so by
@@ -350,9 +328,11 @@ class CreatedPasskey {
   final Map<String, Object?> response;
 }
 
-/// A new ES256 passkey for [request] at [rpId] (already checked against [origin] by [checkPasskeyRp]), with attestation `none`.
-/// [held] are the passkeys the vault has, to refuse one the site excludes. [now] is epoch ms. [key], [credentialId] and [id]
-/// are fresh unless given, as the tests do. [userVerified] says whether the host verified the user for this ceremony: when false,
+/// A new passkey for [request] at [rpId] (already checked against [origin] by [checkPasskeyRp]), with attestation `none`. It is
+/// ES256, or the strongest ML-DSA the site takes when [mlDsa] allows it ([choosePasskeyAlgorithm]): off until every device of
+/// the account can use one. [held] are the passkeys the vault has, to refuse one the site excludes. [now] is epoch ms. [key],
+/// [credentialId] and [id] are fresh unless given, as the tests do; a [key] of another kind than the request takes is an
+/// [ArgumentError]. [userVerified] says whether the host verified the user for this ceremony: when false,
 /// the UV flag is cleared, and a request with `userVerification == 'required'` is refused with [PasskeyFailure.notAllowed].
 CreatedPasskey createPasskey({
   required CreationRequest request,
@@ -361,23 +341,31 @@ CreatedPasskey createPasskey({
   String? topOrigin,
   required int now,
   Iterable<Passkey> held = const [],
-  P256KeyPair? key,
+  PasskeyKey? key,
   Uint8List? credentialId,
   String? id,
   bool userVerified = true,
+  bool mlDsa = false,
 }) {
-  if (!request.acceptsEs256) throw const PasskeyRequestError(PasskeyFailure.notSupported, 'Klavidor makes ES256 passkeys only');
+  final algorithm = choosePasskeyAlgorithm(request.algorithms, mlDsa: mlDsa);
+  if (algorithm == null) {
+    throw const PasskeyRequestError(PasskeyFailure.notSupported, 'no algorithm the site takes is one Klavidor makes');
+  }
+  if (key != null && key.algorithm != algorithm) {
+    throw ArgumentError.value(key.algorithm, 'key', 'is not of the algorithm this request takes');
+  }
   if (request.userVerification == passkeyUserVerificationRequired && !userVerified) {
     throw const PasskeyRequestError(PasskeyFailure.notAllowed, 'user verification required');
   }
   // Credentials the vault holds for this relying party, as the ids a site writes them
-  final known = {for (final passkey in matchingPasskeys(rpId, const [], held)) b64url(unb64url(passkey.credentialId))};
+  final known = {for (final passkey in heldPasskeys(rpId, const [], held)) b64url(unb64url(passkey.credentialId))};
   for (final excluded in request.excluded) {
     if (known.contains(b64url(excluded))) throw const PasskeyRequestError(PasskeyFailure.invalidState, 'already registered');
   }
-  final pair = key ?? newP256KeyPair();
+  final pair = key ?? newPasskeyKey(algorithm);
   final credential = credentialId ?? randomBytes(16);
-  final authData = registrationAuthData(rpId: rpId, credentialId: credential, point: pair.point, userVerified: userVerified);
+  final authData = registrationAuthData(rpId: rpId, credentialId: credential, coseKey: pair.coseKey(), userVerified: userVerified);
+  final publicKey = pair.spki();
   final credentialText = b64url(credential);
   final clientData = utf8.encode(passkeyClientData('webauthn.create', request.challenge, origin, topOrigin: topOrigin));
   final passkey = Passkey(
@@ -389,8 +377,11 @@ CreatedPasskey createPasskey({
     userName: request.userName,
     userDisplayName: request.userDisplayName,
     privateKey: b64(pair.toPkcs8()),
+    algorithm: algorithm.cose,
     addedAt: now,
   );
+  // Only a key made here: one the caller gave is the caller's
+  if (key == null) pair.wipe();
   final response = <String, Object?>{
     'id': credentialText,
     'rawId': credentialText,
@@ -401,8 +392,8 @@ CreatedPasskey createPasskey({
       'attestationObject': b64url(attestationObject(authData)),
       'authenticatorData': b64url(authData),
       'transports': const ['internal'],
-      'publicKeyAlgorithm': passkeyEs256,
-      'publicKey': b64url(p256Spki(pair.point)),
+      'publicKeyAlgorithm': algorithm.cose,
+      'publicKey': b64url(publicKey),
     },
     'clientExtensionResults': request.credProps
         ? <String, Object?>{
@@ -451,14 +442,23 @@ Future<AssertedPasskey> signPasskey({
   if (_userVerification(userVerification) == passkeyUserVerificationRequired && !userVerified) {
     throw const PasskeyRequestError(PasskeyFailure.notAllowed, 'user verification required');
   }
-  final key = await P256KeyPair.fromPkcs8(unb64(passkey.privateKey));
+  if (!canUsePasskey(passkey)) {
+    throw const PasskeyRequestError(PasskeyFailure.notSupported, 'this version of Klavidor can’t use this passkey');
+  }
+  final PasskeyKey key;
+  try {
+    key = await readPasskeyKey(unb64(passkey.privateKey), passkey.algorithm);
+  } on FormatException {
+    throw const PasskeyRequestError(PasskeyFailure.encoding, 'the passkey’s key can’t be read');
+  }
   final nextCount = passkey.nextSignCount;
   // The relying party that was matched ([matchingPasskeys] compares lower case and without a trailing dot), which is the one the site
   // hashes: a passkey stored as `example.com.` signs for `example.com`
   final authData = assertionAuthData(_comparableRp(passkey.rpId), userVerified: userVerified, signCount: nextCount);
   final clientData = Uint8List.fromList(utf8.encode(passkeyClientData('webauthn.get', challenge, origin, topOrigin: topOrigin)));
   final hash = Uint8List.fromList(sha256.convert(clientData).bytes);
-  final signature = es256Sign(key, assertionSignedBytes(authData, hash));
+  final signature = await key.sign(assertionSignedBytes(authData, hash));
+  key.wipe();
   final id = b64url(unb64url(passkey.credentialId));
   final response = <String, Object?>{
     'id': id,

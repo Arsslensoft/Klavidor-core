@@ -10,8 +10,10 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:kemlock_core/core/public_suffix_list.dart';
 import 'package:kemlock_core/crypto/bytes.dart';
+import 'package:kemlock_core/crypto/ml_dsa.dart';
 import 'package:kemlock_core/crypto/p256.dart';
 import 'package:kemlock_core/features/import/importers.dart';
+import 'package:kemlock_core/features/passkeys/passkey_algorithm.dart';
 import 'package:kemlock_core/features/passkeys/passkey_bytes.dart';
 import 'package:kemlock_core/features/passkeys/passkey_provider.dart';
 import 'package:kemlock_core/models/passkey.dart';
@@ -233,7 +235,7 @@ void main() {
           topOrigin: topOrigin,
           now: 1763200000000,
           held: held,
-          key: key,
+          key: PasskeyKey.fromP256(key),
           credentialId: credentialId,
           id: 'passkey-1',
           userVerified: userVerified,
@@ -574,6 +576,121 @@ void main() {
       expect(AssertionRequest.parse({'challenge': challenge, 'userVerification': 'discouraged'}).userVerification, 'discouraged');
       expect(AssertionRequest.parse({'challenge': challenge, 'userVerification': 'bogus'}).userVerification, 'preferred');
       expect(() => AssertionRequest.parse({}), _fails(PasskeyFailure.encoding));
+    });
+  });
+
+  group('a passkey of another kind', () {
+    final vectors = jsonDecode(File('test/fixtures/passkeys/mldsa.json').readAsStringSync()) as Map<String, Object?>;
+    final level87 = (vectors['levels']! as List<Object?>).cast<Map<String, Object?>>().firstWhere((level) => level['cose'] == -50);
+    final publicKey = unb64(level87['publicKey']! as String);
+
+    Passkey held(int algorithm, {String privateKey = ''}) => Passkey(
+      id: 'passkey-ml',
+      credentialId: credential['credentialId']! as String,
+      rpId: 'webauthn.io',
+      userHandle: 'dXNlci1maXh0dXJlLTE',
+      userName: 'fixture@example.org',
+      privateKey: privateKey.isEmpty ? level87['pkcs8']! as String : privateKey,
+      algorithm: algorithm,
+      addedAt: 1,
+    );
+
+    Map<String, Object?> offers(List<int> algorithms, {Object? exclude}) => creation(
+      params: [
+        for (final alg in algorithms) {'type': 'public-key', 'alg': alg},
+      ],
+      exclude: exclude,
+    );
+
+    CreatedPasskey make(List<int> algorithms, {bool mlDsa = false, PasskeyKey? newKey, Iterable<Passkey> vault = const []}) =>
+        createPasskey(
+          request: CreationRequest.parse(offers(algorithms)),
+          rpId: 'webauthn.io',
+          origin: origin,
+          now: 1,
+          held: vault,
+          key: newKey,
+          credentialId: credentialId,
+          mlDsa: mlDsa,
+        );
+
+    bool verifies(Map<String, Object?> response, Uint8List public) {
+      final inner = response['response']! as Map<String, Object?>;
+      final hash = sha256.convert(unb64url(inner['clientDataJSON']! as String)).bytes;
+      final signed = Uint8List.fromList([...unb64url(inner['authenticatorData']! as String), ...hash]);
+      return MlDsa87.verify(public, signed, unb64url(inner['signature']! as String));
+    }
+
+    test('signs in with an ML-DSA-87 passkey', () async {
+      final response = await assertPasskey(passkey: held(-50), challenge: unb64url(challenge), origin: origin);
+      final inner = response['response']! as Map<String, Object?>;
+      expect(unb64url(inner['authenticatorData']! as String), unb64(assertion['authData']! as String));
+      expect(unb64url(inner['signature']! as String), hasLength(4627));
+      expect(verifies(response, publicKey), isTrue);
+    });
+
+    test('with an algorithm -999 is not offered, and can’t sign', () async {
+      final unknown = held(-999);
+      expect(canUsePasskey(unknown), isFalse);
+      expect(matchingPasskeys('webauthn.io', const [], [unknown]), isEmpty);
+      expect(matchingPasskeys('webauthn.io', [credentialId], [unknown]), isEmpty);
+      expect(heldPasskeys('webauthn.io', const [], [unknown]), [unknown]);
+      await expectLater(
+        assertPasskey(passkey: unknown, challenge: unb64url(challenge), origin: origin),
+        _fails(PasskeyFailure.notSupported),
+      );
+    });
+
+    test('that it can’t use still blocks a duplicate registration', () {
+      final options = offers(
+        [-7],
+        exclude: [
+          {'type': 'public-key', 'id': credential['credentialId']},
+        ],
+      );
+      expect(
+        () => createPasskey(request: CreationRequest.parse(options), rpId: 'webauthn.io', origin: origin, now: 1, held: [held(-999)]),
+        _fails(PasskeyFailure.invalidState),
+      );
+    });
+
+    test('keeps its key and algorithm when saved', () {
+      for (final passkey in [held(-50), held(-999)]) {
+        final saved = Passkey.fromJson(jsonDecode(jsonEncode(passkey.toJson())) as Map<String, Object?>);
+        expect((saved.algorithm, saved.privateKey), (passkey.algorithm, passkey.privateKey));
+        final changed = saved.copyWith(label: 'Work');
+        expect((changed.algorithm, changed.privateKey), (passkey.algorithm, passkey.privateKey));
+      }
+    });
+
+    test('whose key disagrees with its algorithm is not signed with', () async {
+      await expectLater(assertPasskey(passkey: held(-49), challenge: unb64url(challenge), origin: origin), _fails(PasskeyFailure.encoding));
+    });
+
+    test('is not made while ML-DSA is off: ES256, or nothing', () {
+      final made = make([-50, -7]);
+      expect(made.passkey.algorithm, -7);
+      expect((made.response['response']! as Map<String, Object?>)['publicKeyAlgorithm'], -7);
+      expect(() => make([-50]), _fails(PasskeyFailure.notSupported));
+    });
+
+    test('is made with ML-DSA-87 when that is on and offered', () {
+      final made = make([-7, -50], mlDsa: true, newKey: PasskeyKey.fromSeed(PasskeyAlgorithm.mlDsa87, unb64(level87['seed']! as String)));
+      final inner = made.response['response']! as Map<String, Object?>;
+      expect(inner['publicKeyAlgorithm'], -50);
+      expect(unb64url(inner['publicKey']! as String), unb64(level87['spki']! as String));
+      expect(unb64url(inner['authenticatorData']! as String), unb64(level87['authData']! as String));
+      expect(unb64url(inner['attestationObject']! as String), unb64(level87['attestationObject']! as String));
+      expect(made.passkey.algorithm, -50);
+      expect(made.passkey.privateKey, level87['pkcs8']);
+    });
+
+    test('made with a new key signs in', () async {
+      final made = make([-50], mlDsa: true);
+      expect(unb64(made.passkey.privateKey), hasLength(54));
+      final spki = unb64url((made.response['response']! as Map<String, Object?>)['publicKey']! as String);
+      final response = await assertPasskey(passkey: made.passkey, challenge: unb64url(challenge), origin: origin);
+      expect(verifies(response, spki.sublist(spki.length - 2592)), isTrue);
     });
   });
 }

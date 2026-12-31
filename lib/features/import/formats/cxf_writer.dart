@@ -6,8 +6,8 @@
 // - a login is an item with a `basic-auth` credential and its websites as
 //   scope URLs; its linked code is a `totp` in the same item; its note is a
 //   `note`;
-// - a code that no login links to is an item of its own, as a passkey (ES256),
-//   a note, a card, an identity (`person-name`, `address` and one document
+// - a code that no login links to is an item of its own, as a passkey (ES256 or
+//   ML-DSA), a note, a card, an identity (`person-name`, `address` and one document
 //   credential each) and an SSH key are;
 // - tags become collections, a tag written "Parent / Child" a collection inside
 //   another, and every item is linked from the collection of each of its tags;
@@ -38,6 +38,7 @@ import '../../../models/payment_card.dart';
 import '../../../models/secure_note.dart';
 import '../../../models/vault_key.dart';
 import '../../../vault/item_links.dart' show codeOfLogin;
+import '../../passkeys/passkey_algorithm.dart';
 import 'cxf_ssh_key.dart' show cxfKeyExpiryLabel;
 
 /// The relying party id Klavidor names itself with in an export's header.
@@ -177,9 +178,9 @@ const _sshKeyTypes = {'ed25519': 'ssh-ed25519', 'ecdsa-p256': 'ecdsa-sha2-nistp2
 CxfLeftOutReason? cxfCodeLeftOut(OtpAccount code) => code.kind == OtpType.totp && !code.hasUnknownType ? null : CxfLeftOutReason.notTotp;
 
 /// Why [passkey] can't be written, or null when it can. CXF's `passkey` credential carries a PKCS#8 key and names no
-/// algorithm, so the importer reads it as the P-256 key for ES256 that Klavidor makes. A passkey of another COSE
-/// algorithm would be read as that and never sign, so it is left out and listed.
-CxfLeftOutReason? cxfPasskeyLeftOut(Passkey passkey) => passkey.algorithm == coseEs256 ? null : CxfLeftOutReason.algorithm;
+/// algorithm beside it, so the importer takes it from the key: P-256 for ES256, or ML-DSA. A passkey of an algorithm
+/// Klavidor doesn't know could be read as another kind and never sign, so it is left out and listed.
+CxfLeftOutReason? cxfPasskeyLeftOut(Passkey passkey) => PasskeyAlgorithm.of(passkey.algorithm) == null ? CxfLeftOutReason.algorithm : null;
 
 /// Why [key] can't be written, or null when it can: an SSH key held in the clear, on this phone, of an
 /// algorithm CXF names.

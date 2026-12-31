@@ -37,8 +37,8 @@ const cxfMaxFieldChars = 4096;
 /// The most characters of a note.
 const cxfMaxNoteChars = 64 * 1024;
 
-/// A passkey's PKCS#8 key over this many bytes is skipped.
-const cxfMaxPasskeyKeyBytes = 2048;
+/// A passkey's PKCS#8 key over this many bytes is skipped. An ML-DSA-87 key with its seed and expanded key is about 5 KiB.
+const cxfMaxPasskeyKeyBytes = 8192;
 
 /// An SSH key's PKCS#8 key over this many bytes is skipped.
 const cxfMaxSshKeyBytes = 16 * 1024;

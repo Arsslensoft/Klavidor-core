@@ -401,7 +401,31 @@ void main() {
       expect([for (final item in left) (item.title, item.reason)], [('Larkspur p-eddsa', CxfLeftOutReason.algorithm)]);
     });
 
-    test('leave no item at all when none is ES256', () {
+    test('are written when they are ML-DSA, and come back with their key and algorithm', () async {
+      final levels = ((jsonDecode(File('test/fixtures/passkeys/mldsa.json').readAsStringSync()) as Json)['levels']! as List<Object?>)
+          .cast<Json>();
+      for (final level in levels) {
+        final held = Passkey(
+          id: 'p-mldsa',
+          credentialId: b64url([1, 2, 3]),
+          rpId: 'larkspur.example',
+          userHandle: b64url([9]),
+          userName: 'ada',
+          privateKey: level['pkcs8']! as String,
+          algorithm: level['cose']! as int,
+          addedAt: _added,
+        );
+        expect(cxfPasskeyLeftOut(held), isNull);
+
+        final written = writeCxf(CxfExportItems(passkeys: [held]), now: _now);
+        expect(written.leftOut, isEmpty);
+        final back = await mapCxf(readCxf(jsonDecode(written.json)), newId: _ids(), now: _now);
+
+        expect((back.passkeys.single.algorithm, back.passkeys.single.privateKey), (held.algorithm, held.privateKey));
+      }
+    });
+
+    test('leave no item at all when none is of an algorithm Klavidor knows', () {
       final result = writeCxf(CxfExportItems(passkeys: [passkey('p-eddsa', algorithm: -8)]), now: _now);
 
       expect(result.items, 0);
