@@ -439,6 +439,29 @@ void main() {
       }
     });
 
+    test('keep an ML-DSA key as its seed alone, with or without its expanded key in the file', () async {
+      final levels = ((jsonDecode(File('test/fixtures/passkeys/mldsa.json').readAsStringSync()) as Json)['levels']! as List<Object?>)
+          .cast<Json>();
+      for (final level in levels) {
+        for (final form in ['pkcs8', 'pkcs8SeedAndExpanded']) {
+          final made = await readCxfPasskey(passkeyOf({'privateKey': b64url(unb64(level[form]! as String))}), id: 'p1', addedAt: 7);
+
+          expect(made.skip, isNull, reason: '${level['name']} $form');
+          expect(made.passkey!.algorithm, level['cose']);
+          expect(made.passkey!.privateKey, level['pkcs8']);
+        }
+        final expanded = await readCxfPasskey(
+          passkeyOf({'privateKey': b64url(unb64(level['pkcs8Expanded']! as String))}),
+          id: 'p1',
+          addedAt: 7,
+        );
+
+        expect(expanded.passkey, isNull);
+        expect(expanded.skip, SkipReason.passkeyKey);
+        expect(expanded.detail, 'ml-dsa without seed');
+      }
+    });
+
     test('skip a key over 8 KiB or that can\'t be read, and ids that are empty', () async {
       final big = CxfPasskey(
         credentialId: 'AQID',
