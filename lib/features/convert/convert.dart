@@ -34,6 +34,9 @@ const _types = [
   ConvertKind.contact,
 ];
 
+/// Past this much text nothing is suggested from what an item says, only a key.
+const _maxSuggestedText = 256 * 1024;
+
 /// The types [entry] may become, before its content is looked at.
 List<ConvertKind> _allowed(VaultEntry<Object?> entry) {
   final kind = convertKindOf(entry);
@@ -119,6 +122,7 @@ Future<List<ConvertTarget>> convertTargets(VaultEntry<Object?> entry) async {
     }
   }
   final code = allowed.contains(ConvertKind.code) && findOtp(reading) != null;
+  final long = reading.text.original.length > _maxSuggestedText;
   bool suggested(ConvertKind to) => switch (to) {
     ConvertKind.key => key,
     ConvertKind.code => code,
@@ -131,7 +135,8 @@ Future<List<ConvertTarget>> convertTargets(VaultEntry<Object?> entry) async {
   };
   final targets = [
     for (final to in allowed)
-      if ((to != ConvertKind.key || key) && (to != ConvertKind.code || code)) ConvertTarget(to, suggested: suggested(to)),
+      if ((to != ConvertKind.key || key) && (to != ConvertKind.code || code))
+        ConvertTarget(to, suggested: (!long || to == ConvertKind.key) && suggested(to)),
   ];
   return [...targets.where((target) => target.suggested), ...targets.where((target) => !target.suggested)];
 }

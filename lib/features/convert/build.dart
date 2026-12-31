@@ -91,18 +91,8 @@ class Reading {
   }
 
   /// Whether a custom field or a line of the note gives [key] a value.
-  bool says(String key, [bool Function(String value)? valid]) {
-    if (fieldIndex(key, valid) >= 0) return true;
-    final names = this.names.of(key);
-    for (var i = 0; i < text.length; i++) {
-      final line = text[i];
-      if (line == null) continue;
-      final said = labelledLine(line);
-      if (said == null || said.value.isEmpty || !names.contains(labelName(said.name))) continue;
-      if (valid == null || valid(said.value)) return true;
-    }
-    return false;
-  }
+  bool says(String key, [bool Function(String value)? valid]) =>
+      fieldIndex(key, valid) >= 0 || text.has(names.of(key), valid: valid);
 }
 
 /// A one-time secret found: an otpauth address read into [account], or a bare [secret]; [consume] takes it out of where it was.
@@ -146,10 +136,8 @@ FoundOtp? findOtp(Reading reading) {
     }
   }
   for (var i = 0; i < text.length; i++) {
-    final line = text[i];
-    if (line == null) continue;
-    final said = labelledLine(line);
-    if (said == null || !names.says(said.name, 'secret')) continue;
+    final said = text.said(i);
+    if (said == null || !names.of('secret').contains(said.name)) continue;
     if (secretIn(said.value, labelled: true) case final secret?) {
       return (account: null, secret: secret, consume: () => reading.text.drop(i));
     }

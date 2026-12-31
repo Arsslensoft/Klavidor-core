@@ -199,8 +199,10 @@ String foldText(String text) {
   return out.toString();
 }
 
-/// [text] in the Unicode form the words here are written in.
-String composed(String text) => unorm.nfc(text);
+final _notAscii = RegExp(r'[^\x00-\x7f]');
+
+/// [text] in the Unicode form the words here are written in. Plain ASCII is in it already.
+String composed(String text) => _notAscii.hasMatch(text) ? unorm.nfc(text) : text;
 
 final _spaces = RegExp(r'\s+');
 final _marks = RegExp(r'^[*_ ]+|(?<![*_ .])[*_ .]+$');

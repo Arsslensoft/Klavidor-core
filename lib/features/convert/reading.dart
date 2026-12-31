@@ -56,6 +56,9 @@ final _marker = RegExp(r'\s*(?:\d{1,3}[.)](?=\s)|[-*](?=\s)|•|\[[ xX]?\])\s*')
   return (name: text.substring(0, at).trim(), value: text.substring(at + 1).trim());
 }
 
+/// What a line says under a label: the label as [labelName] compares it, and the value.
+typedef Said = ({String name, String value});
+
 /// A note's text read line by line: what a reader takes out of it leaves, and the rest stays in its order.
 class NoteText {
   NoteText(this.original) : _lines = original.isEmpty ? <String?>[] : <String?>[...original.split(lineBreak)];
@@ -64,13 +67,25 @@ class NoteText {
   final List<String?> _lines;
   var _changed = false;
 
+  /// What each line says under a label, read once: a note can be huge, and is asked about many labels.
+  late final List<Said?> _said = [for (final line in _lines) _read(line)];
+
+  static Said? _read(String? line) {
+    final said = line == null ? null : labelledLine(line);
+    return said == null ? null : (name: labelName(said.name), value: said.value);
+  }
+
   int get length => _lines.length;
+
+  /// What the line at [index] says under a label; null when it says nothing so, or was taken.
+  Said? said(int index) => _said[index];
 
   /// The line at [index]; null once taken.
   String? operator [](int index) => _lines[index];
 
   void drop(int index) {
     _lines[index] = null;
+    _said[index] = null;
     _changed = true;
   }
 
@@ -89,20 +104,23 @@ class NoteText {
       drop(index);
     } else {
       _lines[index] = next;
+      _said[index] = _read(next);
       _changed = true;
     }
+  }
+
+  bool _says(int index, Set<String> names, bool Function(String value)? valid) {
+    final said = _said[index];
+    return said != null && said.value.isNotEmpty && names.contains(said.name) && (valid == null || valid(said.value));
   }
 
   /// The value of the first line labelled with one of [names] and that [valid] takes; the line leaves the text.
   String? take(Set<String> names, {bool Function(String value)? valid}) {
     for (var i = 0; i < length; i++) {
-      final line = _lines[i];
-      if (line == null) continue;
-      final said = labelledLine(line);
-      if (said == null || said.value.isEmpty || !names.contains(labelName(said.name))) continue;
-      if (valid != null && !valid(said.value)) continue;
+      if (!_says(i, names, valid)) continue;
+      final value = _said[i]!.value;
       drop(i);
-      return said.value;
+      return value;
     }
     return null;
   }
@@ -111,23 +129,20 @@ class NoteText {
   List<String> takeAll(Set<String> names, {bool Function(String value)? valid}) {
     final out = <String>[];
     for (var i = 0; i < length; i++) {
-      final line = _lines[i];
-      if (line == null) continue;
-      final said = labelledLine(line);
-      if (said == null || said.value.isEmpty || !names.contains(labelName(said.name))) continue;
-      if (valid != null && !valid(said.value)) continue;
+      if (!_says(i, names, valid)) continue;
+      out.add(_said[i]!.value);
       drop(i);
-      out.add(said.value);
     }
     return out;
   }
 
-  /// Whether a line labelled with one of [names] has a value.
-  bool has(Set<String> names) => _lines.any((line) {
-    if (line == null) return false;
-    final said = labelledLine(line);
-    return said != null && said.value.isNotEmpty && names.contains(labelName(said.name));
-  });
+  /// Whether a line labelled with one of [names] has a value that [valid] takes.
+  bool has(Set<String> names, {bool Function(String value)? valid}) {
+    for (var i = 0; i < length; i++) {
+      if (_says(i, names, valid)) return true;
+    }
+    return false;
+  }
 
   /// What is left: the text exactly as it was when nothing was taken.
   String get rest => _changed ? tidyText(_lines.nonNulls.join('\n')) : original;

@@ -257,6 +257,21 @@ void main() {
       final huge = note('${'word ' * 40000}\n${'1234 ' * 20000}\n${'A' * 100000}\n${'-----BEGIN ' * 2000}');
       await convertTargets(huge);
     });
+
+    test('many labelled lines are read in linear time', () async {
+      final lines = [for (var i = 0; i < 40000; i++) 'line $i: word another 45678'].join('\n');
+      final watch = Stopwatch()..start();
+      // Under and over the length past which nothing is suggested
+      await convertTargets(note(lines.substring(0, 200000)));
+      await convertTargets(note(lines));
+      expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
+    });
+
+    test('past 256 KB of text nothing is suggested, and a secret is still found', () async {
+      final text = 'password: made-up-password\n$_uri\n${'a line of prose\n' * 20000}';
+      expect(await _suggested(note(text)), isEmpty);
+      expect(await _kinds(note(text)), contains(ConvertKind.code));
+    });
   });
 
   group('detection', () {

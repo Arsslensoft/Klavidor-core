@@ -54,8 +54,8 @@ FoundCodes sureCodes(NoteText text, LabelNames names) {
     }
     final stripped = stripListMarker(line);
     var bare = stripped.text;
-    final said = labelledLine(bare);
-    if (said != null && names.says(said.name, 'codes')) bare = said.value;
+    final said = text.said(i);
+    if (said != null && names.of('codes').contains(said.name)) bare = said.value;
     if (bare.isEmpty || _date.hasMatch(bare)) continue;
     final pieces = parseCodes(bare);
     if (pieces.isEmpty || !pieces.every(_isPiece)) continue;
