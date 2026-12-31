@@ -96,7 +96,7 @@ const _frozen = <String, List<String>>{
   'lib/crypto/account/emergency_sheet.dart': ["'$_lower-sk'", "'$_lower-sk://'"],
   'lib/features/sync/kemlock/km_secret_key_entry.dart': ["'$_lower-sk://'"],
   'lib/features/sync/kemlock/km_sso.dart': ["redirect.scheme != '$_lower'"],
-  'lib/features/sync/kemlock/km_webauthn_create.dart': ["'$_lower://sso'", "'$_lower-webauthn-result-v1'"],
+  'lib/features/sync/kemlock/km_webauthn_create.dart': ["'$_lower://sso'", "'$_lower-webauthn-result-v1'", "'$_lower-webauthn-result-v2'"],
 
   // What the server says and the clients read
   'lib/features/sync/kemlock/km_api.dart': ["'$_lower-server'", "'urn:$_lower:problem:'", "'x-$_lower-home'"],
