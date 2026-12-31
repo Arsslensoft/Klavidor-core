@@ -147,6 +147,9 @@ class FakeKemlockServer {
   /// The wrapped key copy, as `{wrappedKey, protection}`, or null.
   Map<String, String>? keyCopy;
 
+  /// The account's key version: a key copy that names another is refused.
+  int accountKeyVersion = 1;
+
   /// The `reason` the next refresh ends the session with, once set.
   String? endSession;
 
@@ -656,6 +659,9 @@ class FakeKemlockServer {
     switch (request.method) {
       case 'PUT':
         final body = jsonDecode(request.body) as Map<String, Object?>;
+        if (body['keyVersion'] case final int version when version != accountKeyVersion) {
+          return problem(409, 'key-version-stale', extra: {'currentKeyVersion': accountKeyVersion});
+        }
         keyCopy = {'wrappedKey': body['wrappedKey']! as String, 'protection': body['protection']! as String};
         return _ok({'deviceId': deviceId, ...keyCopy!, 'createdAt': '2026-11-21T00:00:00Z', 'updatedAt': '2026-11-21T00:00:00Z'});
       case 'GET':

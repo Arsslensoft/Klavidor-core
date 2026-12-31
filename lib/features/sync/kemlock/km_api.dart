@@ -1242,10 +1242,11 @@ class KmApi {
   // ─── The trusted-device copy ───────────────────────────────────────────
 
   /// This device's wrapped copy of the root key, with the `protection` it was stored under, or null
-  /// when the server holds none (the phone is not trusted).
+  /// when the server holds none (the phone is not trusted). Only the server's own answer says that: a proxy's 404, as
+  /// while the server restarts, throws, since the trusted keys go when there is no copy.
   Future<({Uint8List wrappedKey, String protection})?> keyCopy(Uri server, String token) async {
     final res = await _send('GET', _api(server, '/devices/key-copy'), token: token);
-    if (res.statusCode == 404) return null;
+    if (res.statusCode == 404 && _slug(_jsonOrNull(res)) == 'not-found') return null;
     final json = _expect(res);
     final wrapped = json['wrappedKey'];
     final protection = json['protection'];
@@ -1258,21 +1259,27 @@ class KmApi {
   }
 
   /// Stores this device's wrapped copy of the root key, 1 to 1,024 bytes. [protection] is one of
-  /// `secure-enclave`, `keystore`, `web-crypto` and `software`.
-  Future<void> putKeyCopy(Uri server, String token, Uint8List wrappedKey, String protection) async {
-    final res = await _send(
+  /// `secure-enclave`, `keystore`, `web-crypto` and `software`. With [keyVersion], the account's key version the copy
+  /// is of, the server refuses a copy of keys the account has replaced since.
+  Future<void> putKeyCopy(Uri server, String token, Uint8List wrappedKey, String protection, {int? keyVersion}) async {
+    Future<http.Response> send(int? version) => _send(
       'PUT',
       _api(server, '/devices/key-copy'),
       token: token,
-      json: {'wrappedKey': b64urlEncode(wrappedKey), 'protection': protection},
+      json: {'wrappedKey': b64urlEncode(wrappedKey), 'protection': protection, 'keyVersion': ?version},
     );
+    var res = await send(keyVersion);
+    // A server from before it took a key version refuses the member it doesn't know
+    if (keyVersion != null && res.statusCode == 400) res = await send(null);
     _expect(res);
   }
 
-  /// Deletes this device's copy: the phone is no longer trusted.
+  /// Deletes this device's copy: the phone is no longer trusted. A 404 counts only as the server's own, as for
+  /// [keyCopy].
   Future<void> deleteKeyCopy(Uri server, String token) async {
     final res = await _send('DELETE', _api(server, '/devices/key-copy'), token: token);
-    if (res.statusCode != 204 && res.statusCode != 404) throw _failure(res, _jsonOrNull(res));
+    if (res.statusCode == 404 && _slug(_jsonOrNull(res)) == 'not-found') return;
+    if (res.statusCode != 204) throw _failure(res, _jsonOrNull(res));
   }
 
   // ─── Files ─────────────────────────────────────────────────────────────

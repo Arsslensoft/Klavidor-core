@@ -21,15 +21,25 @@
 //        blob = u8(1) || u8(platform) || nonce (12) || AES-256-GCM(K_td, nonce, root key, aad)
 //      which for 0x03 is exactly the shape crypto.md pins for WebCrypto, with
 //      K_td in the place of the non-extractable key.
-//   2. The platform wraps K_td: on iOS by ECIES with a Secure Enclave P-256
-//      key, on Android by a non-exportable Keystore AES-256-GCM key. That is
-//      platform code on the `com.kemlock.app/device_keys` channel (`wrap` and
-//      `unwrap`, add-kemlock-server-sync task 4.1) and is not here.
+//   2. The platform wraps K_td, after the blob above. That is platform code on
+//      the `com.kemlock.app/device_keys` channel (`wrap` and `unwrap`) and is
+//      not here:
+//        - iOS, a `trust3.` key (version 3): K_td is sealed by AES-256-GCM
+//          under `HKDF-SHA-256(inner || local, "kemlock/v1/trust3" || tag)`,
+//          with no salt, and only `inner` is encrypted by ECIES to a Secure
+//          Enclave P-256 key; `local` is a random secret in the Keychain that
+//          is never sent anywhere. The wrap is `u8(3) || u8(slot) ||
+//          ECIES(inner) || nonce (12) || ciphertext and tag`, 175 bytes, with
+//          `u8(3) || u8(slot) || tag` as associated data. `inner` and `local`
+//          are 32 random bytes each.
+//        - Android: by the public half of a non-exportable Keystore RSA-2048
+//          key (OAEP), 256 bytes. An iPhone trusted by an earlier version has
+//          K_td encrypted by ECIES alone, 113 bytes, until it is moved.
 //
-// The two layers exist because iOS's ECIES takes no additional data. K_td is
-// the only thing the platform sees; the root is never given to it. The sealed
-// root opens nothing on another phone: K_td is wrapped by a key that stays in
-// the Secure Enclave or the Keystore of this one.
+// The sealed root and the wrap are separate layers because iOS's ECIES takes no
+// additional data. K_td is the only thing the platform sees; the root is never
+// given to it. The sealed root opens nothing on another phone: K_td is wrapped
+// by a key that stays in the Secure Enclave or the Keystore of this one.
 
 library;
 
