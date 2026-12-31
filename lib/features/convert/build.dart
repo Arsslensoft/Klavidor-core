@@ -344,21 +344,31 @@ Login _login(Reading reading, _Making making) {
 SecureNote _note(Reading reading, _Making making) {
   final label = making.label;
   final hidden = <CustomField>[];
-  final lines = <String>[];
-  final long = <String>[];
+  final plain = <Value>[];
   for (final value in [...reading.values.where((value) => !value.carried), for (final rule in reading.rules) _ruleValue(rule)]) {
-    final name = value.name(label);
     if (value.secret) {
-      hidden.add(CustomField(name: name, value: value.value, kind: CustomFieldKind.hidden));
-    } else if (value.value.contains('\n')) {
-      long.add('$name:\n${value.value}');
+      hidden.add(CustomField(name: value.name(label), value: value.value, kind: CustomFieldKind.hidden));
     } else {
-      lines.add('$name: ${value.value}');
+      plain.add(value);
     }
   }
   final codes = reading.codes;
   var block = codes.isNotEmpty ? codeLines(codes).join('\n') : [?reading.armour, ?reading.certificate].join('\n');
-  String compose() => [block, lines.join('\n'), ...long, reading.source.note].where((part) => part.trim().isNotEmpty).join('\n\n');
+  final moved = <Value>{};
+  // A value of several lines goes under its name, after those that fit on one
+  String compose() {
+    final kept = plain.where((value) => !moved.contains(value));
+    return [
+      block,
+      [
+        for (final value in kept)
+          if (!value.value.contains('\n')) '${value.name(label)}: ${value.value}',
+      ].join('\n'),
+      for (final value in kept)
+        if (value.value.contains('\n')) '${value.name(label)}:\n${value.value}',
+      reading.source.note,
+    ].where((part) => part.trim().isNotEmpty).join('\n\n');
+  }
   var text = compose();
   // What the note has no room for is kept in a hidden field, where a change back finds it
   if (text.length > noteTextLimit && block.isNotEmpty) {
@@ -369,6 +379,19 @@ SecureNote _note(Reading reading, _Making making) {
       hidden.add(CustomField(name: label('privateKey'), value: armour, kind: CustomFieldKind.hidden));
       block = reading.certificate ?? '';
     }
+    text = compose();
+  }
+  // Then the longest of the other values, until the note fits
+  final longest = [...plain];
+  mergeSort(longest, compare: (a, b) => b.value.length - a.value.length);
+  for (final value in longest) {
+    if (text.length <= noteTextLimit) break;
+    moved.add(value);
+    text = compose();
+  }
+  if (text.length > noteTextLimit && block.isNotEmpty) {
+    hidden.add(CustomField(name: label('certificate'), value: block, kind: CustomFieldKind.hidden));
+    block = '';
     text = compose();
   }
   if (_usedOn(reading) case final dates?) {
@@ -382,7 +405,12 @@ SecureNote _note(Reading reading, _Making making) {
     pinned: _pin(reading),
     spaceId: _space(reading),
     addedAt: making.now,
-    fields: [...reading.fields, ...hidden],
+    fields: [
+      ...reading.fields,
+      ...hidden,
+      for (final value in plain)
+        if (moved.contains(value)) CustomField(name: value.name(label), value: value.value, kind: CustomFieldKind.text),
+    ],
     extra: _kept(reading),
   );
 }

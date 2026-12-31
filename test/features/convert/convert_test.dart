@@ -585,6 +585,13 @@ void main() {
   });
 
   group('a note and back', () {
+    test('a note over its limit keeps the long values in fields', () async {
+      final login = Login(id: 'l', name: 'Shop', username: 'ada', password: 'made-up-password', note: 'n' * 9990, addedAt: 1);
+      final made = (await convert(login, ConvertKind.note)).entry as SecureNote;
+      expect(made.text, 'n' * 9990);
+      expect([for (final field in made.fields) (field.name, field.value)], [('password', 'made-up-password'), ('username', 'ada')]);
+    });
+
     test('a code of words stays one code in a field', () async {
       const field = CustomField(name: 'codes', value: '[x] apple banana, abcd-1234 efgh-5678', kind: CustomFieldKind.hidden);
       const source = SecureNote(id: 'n', title: 'Sample', addedAt: 1, fields: [field]);
