@@ -5,8 +5,8 @@
 /// - registration: authenticator data with the flags user present, user
 ///   verified (when verified), backup eligible, backup state and attested
 ///   credential data (0x5D when verified, 0x59 otherwise), a signature
-///   counter of 0, Klavidor's AAGUID, the credential id and the ES256
-///   public key as a COSE key; and the attestation object
+///   counter of 0, Klavidor's AAGUID, the credential id and the public key
+///   (ES256 or ML-DSA) as a COSE key; and the attestation object
 ///   `{"fmt": "none", "attStmt": {}, "authData": …}` in CTAP2 canonical CBOR;
 /// - assertion: authenticator data with user present, user verified (when
 ///   verified), backup eligible and backup state (0x1D when verified, 0x19
@@ -55,11 +55,49 @@ Uint8List coseEs256Key(Uint8List point) {
   ]);
 }
 
-/// A registration's authenticator data for a new passkey. Sets the UV flag (0x04) only when [userVerified] is true.
+/// An ML-DSA public key as a COSE key (RFC 9964): `{1: 7, 3: alg, -1: public key}`, in canonical order.
+Uint8List coseMlDsaKey(int algorithm, Uint8List publicKey) =>
+    Cbor.map([(Cbor.integer(1), Cbor.integer(7)), (Cbor.integer(3), Cbor.integer(algorithm)), (Cbor.integer(-1), Cbor.bytes(publicKey))]);
+
+/// A P-256 public key as SubjectPublicKeyInfo DER, as `getPublicKey()` hands it to a site.
+Uint8List p256Spki(Uint8List point) {
+  const prefix = [
+    0x30,
+    0x59,
+    0x30,
+    0x13,
+    0x06,
+    0x07,
+    0x2a,
+    0x86,
+    0x48,
+    0xce,
+    0x3d,
+    0x02,
+    0x01,
+    0x06,
+    0x08,
+    0x2a,
+    0x86,
+    0x48,
+    0xce,
+    0x3d,
+    0x03,
+    0x01,
+    0x07,
+    0x03,
+    0x42,
+    0x00, //
+  ];
+  return Uint8List.fromList([...prefix, ...point]);
+}
+
+/// A registration's authenticator data for a new passkey, whose public key is [coseKey]. Sets the UV flag (0x04) only when
+/// [userVerified] is true.
 Uint8List registrationAuthData({
   required String rpId,
   required Uint8List credentialId,
-  required Uint8List point,
+  required Uint8List coseKey,
   bool userVerified = true,
 }) {
   final flags = userVerified ? registrationFlags : registrationFlags & ~userVerifiedFlag;
@@ -70,7 +108,7 @@ Uint8List registrationAuthData({
     ..add(kemlockAaguidBytes)
     ..add([credentialId.length >> 8, credentialId.length & 0xff])
     ..add(credentialId)
-    ..add(coseEs256Key(point));
+    ..add(coseKey);
   return out.takeBytes();
 }
 

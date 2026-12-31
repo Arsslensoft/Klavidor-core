@@ -30,6 +30,8 @@ import '../../models/passkey.dart';
 import '../../models/trash.dart' show TrashableItem;
 import 'passkey_bytes.dart';
 
+export 'passkey_bytes.dart' show p256Spki;
+
 /// What a request that Klavidor cannot answer is, in the DOM's own words: the extension answers the page with
 /// that exception, or hands the request to the browser.
 enum PasskeyFailure {
@@ -291,39 +293,6 @@ bool _same(Uint8List a, Uint8List b) {
   return true;
 }
 
-/// A P-256 public key as SubjectPublicKeyInfo DER, as `getPublicKey()` hands it to a site.
-Uint8List p256Spki(Uint8List point) {
-  const prefix = [
-    0x30,
-    0x59,
-    0x30,
-    0x13,
-    0x06,
-    0x07,
-    0x2a,
-    0x86,
-    0x48,
-    0xce,
-    0x3d,
-    0x02,
-    0x01,
-    0x06,
-    0x08,
-    0x2a,
-    0x86,
-    0x48,
-    0xce,
-    0x3d,
-    0x03,
-    0x01,
-    0x07,
-    0x03,
-    0x42,
-    0x00, //
-  ];
-  return Uint8List.fromList([...prefix, ...point]);
-}
-
 /// The client data of a WebAuthn operation: what the browser would write, in the order the phone's providers write it.
 /// A request from a frame that is not same-origin with all its ancestors carries `crossOrigin: true` and the top page's
 /// [topOrigin], which may equal [origin] (a frame of this site inside another site's inside this one). The caller says so by
@@ -377,7 +346,12 @@ CreatedPasskey createPasskey({
   }
   final pair = key ?? newP256KeyPair();
   final credential = credentialId ?? randomBytes(16);
-  final authData = registrationAuthData(rpId: rpId, credentialId: credential, point: pair.point, userVerified: userVerified);
+  final authData = registrationAuthData(
+    rpId: rpId,
+    credentialId: credential,
+    coseKey: coseEs256Key(pair.point),
+    userVerified: userVerified,
+  );
   final credentialText = b64url(credential);
   final clientData = utf8.encode(passkeyClientData('webauthn.create', request.challenge, origin, topOrigin: topOrigin));
   final passkey = Passkey(
