@@ -12,6 +12,7 @@ import 'dart:typed_data';
 
 import '../../../crypto/account/argon2id.dart';
 import '../../../crypto/account/encoding.dart';
+import '../../../crypto/opaque/opaque2_client.dart' show opaque2LoginRequestLength;
 import '../../../models/json.dart';
 import 'km_account_changes.dart' show KmAccountError, KmAccountIssue;
 import 'km_api.dart';
@@ -92,6 +93,9 @@ class KmPrelogin {
     this.oprfSuite,
     this.serverKx1Public,
     this.serverKx1Sig,
+    this.serverIdentityPublic,
+    this.signIn,
+    this.serverKeys = const [],
   });
 
   factory KmPrelogin.fromJson(Map<String, Object?> json) {
@@ -137,7 +141,20 @@ class KmPrelogin {
       oprfSuite: oprfSuite,
       serverKx1Public: optBytes('serverKx1Public'),
       serverKx1Sig: optBytes('serverKx1Sig'),
+      serverIdentityPublic: optBytes('serverIdentityPublic'),
+      signIn: asInt(json['signIn']),
+      serverKeys: _serverKeys(json['serverKeys']),
     );
+  }
+
+  /// The entries of `serverKeys`; none when any entry is not one, which the checks before a sign-in refuse.
+  static List<KmServerKey> _serverKeys(Object? json) {
+    if (json is! List<Object?>) return const [];
+    try {
+      return [for (final entry in json) KmServerKey.fromJson(entry)];
+    } on FormatException {
+      return const [];
+    }
   }
 
   /// The Argon2id settings OPAQUE's master key takes, or null when the account has no OPAQUE record.
@@ -162,25 +179,91 @@ class KmPrelogin {
   /// `sig2` signature (`4,691` B) pinning `(opaqueEpoch, serverKx1Public)` under `"opaque2-server-key"`.
   final Uint8List? serverKx1Sig;
 
+  /// The server's long-term `sig2` public key (`2,624` B), as it advertises it.
+  final Uint8List? serverIdentityPublic;
+
+  /// `2` where the server takes one sign-in request for both protocols (`docs/opaque2-pq-spec.md`, 4.3).
+  final int? signIn;
+
+  /// The keys of every live epoch, newest first, where [signIn] is `2`.
+  final List<KmServerKey> serverKeys;
+
   /// Whether the server says this account signs in through OPAQUE.
   bool get opaque => settings != null;
 }
 
+/// One entry of prelogin's `serverKeys`: the `kx1` key of a live epoch and the server identity's signature of it.
+class KmServerKey {
+  const KmServerKey({required this.epoch, required this.kx1Public, required this.signature});
+
+  factory KmServerKey.fromJson(Object? json) {
+    if (json is! Map<String, Object?>) throw const FormatException('a server key is an object');
+    final epoch = json['epoch'];
+    final key = json['kx1Public'];
+    final signature = json['signature'];
+    if (epoch is! int || key is! String || signature is! String) throw const FormatException('a server key');
+    try {
+      return KmServerKey(epoch: epoch, kx1Public: b64urlDecode(key), signature: b64urlDecode(signature));
+    } on MalformedException catch (e) {
+      throw FormatException(e.message);
+    }
+  }
+
+  final int epoch;
+  final Uint8List kx1Public;
+  final Uint8List signature;
+}
+
+/// One entry of the `attempts` of a sign-in start: an `opaque2` login request (3,296 bytes, `docs/opaque2-pq-spec.md`
+/// 4.2), sent as its members.
+class KmSignInAttempt {
+  KmSignInAttempt(this.request) {
+    requireLength(request, opaque2LoginRequestLength, 'an opaque2 login request');
+  }
+
+  final Uint8List request;
+
+  int get epoch => (request[0] << 24) | (request[1] << 16) | (request[2] << 8) | request[3];
+
+  Map<String, Object?> toJson() => {
+    'epoch': epoch,
+    'clientNonce': b64urlEncode(request.sublist(4, 36)),
+    'ctS': b64urlEncode(request.sublist(36, 1636)),
+    'ephCPk': b64urlEncode(request.sublist(1636, 3236)),
+    'sealedOprfReq': b64urlEncode(request.sublist(3236)),
+  };
+}
+
+/// What `POST /kem/v2/auth/sign-in/start` answers: the sealed state, the `opaque1` answer when one was asked for, and one
+/// `opaque2` answer for each attempt, each as the 3,608-byte login response of 4.2.
+typedef KmSignInStart = ({String loginState, Uint8List? opaque1Response, List<({int epoch, Uint8List response})> answers});
+
+/// The server's proof of its long-term key, beside a sign-in answer.
+typedef KmServerIdentity = ({Uint8List publicKey, Uint8List mac});
+
 /// The tokens a sign-in gives, with the account and device they belong to.
 class KmGrant {
-  const KmGrant({required this.tokens, required this.userId, required this.deviceId});
+  const KmGrant({required this.tokens, required this.userId, required this.deviceId, this.moveGrant});
 
   /// Reads a token answer. A body without tokens, or without the ids, is a [FormatException].
   factory KmGrant.fromJson(Map<String, Object?> json, int now) {
     final userId = json['userId'];
     final deviceId = json['deviceId'];
     if (userId is! String || deviceId is! String) throw const FormatException('a token answer names its user and device');
-    return KmGrant(tokens: KmTokens.fromResponse(json, now), userId: userId, deviceId: deviceId);
+    return KmGrant(
+      tokens: KmTokens.fromResponse(json, now),
+      userId: userId,
+      deviceId: deviceId,
+      moveGrant: asOptionalString(json['moveGrant']),
+    );
   }
 
   final KmTokens tokens;
   final String userId;
   final String deviceId;
+
+  /// With a password sign-in's tokens, when the account can move to the stronger sign-in now.
+  final String? moveGrant;
 }
 
 /// A sign-in's answer: tokens, or the second step the account owes (`status` `signed_in` or `two_factor_required`).
@@ -192,18 +275,24 @@ class KmSignInAnswer {
     this.newAccount = false,
     this.mfaViaSso = false,
     this.rekeyOpaqueEpoch,
+    this.identity,
+    this.moveGrant,
   });
 
   factory KmSignInAnswer.fromJson(Map<String, Object?> json, int now) {
     final status = json['status'];
     final tokens = json['tokens'];
     final rekeyEpoch = asInt(json['rekeyOpaqueEpoch']);
+    final identity = _identity(json['identity']);
     if (status == 'signed_in' && tokens is Map<String, Object?>) {
+      final grant = KmGrant.fromJson(tokens, now);
       return KmSignInAnswer(
-        grant: KmGrant.fromJson(tokens, now),
+        grant: grant,
         newAccount: json['newAccount'] == true,
         mfaViaSso: json['mfaViaSso'] == true,
         rekeyOpaqueEpoch: rekeyEpoch,
+        identity: identity,
+        moveGrant: asOptionalString(json['moveGrant']) ?? grant.moveGrant,
       );
     }
     final challenge = json['challenge'];
@@ -214,9 +303,24 @@ class KmSignInAnswer {
         newAccount: json['newAccount'] == true,
         mfaViaSso: json['mfaViaSso'] == true,
         rekeyOpaqueEpoch: rekeyEpoch,
+        identity: identity,
       );
     }
     throw FormatException('a sign-in answer with status $status');
+  }
+
+  /// The `identity` member, or null when it is missing or isn't two base64url values: a client that needs it refuses the
+  /// sign-in.
+  static KmServerIdentity? _identity(Object? json) {
+    if (json is! Map<String, Object?>) return null;
+    final publicKey = json['publicKey'];
+    final mac = json['mac'];
+    if (publicKey is! String || mac is! String) return null;
+    try {
+      return (publicKey: b64urlDecode(publicKey), mac: b64urlDecode(mac));
+    } on MalformedException {
+      return null;
+    }
   }
 
   /// Set when the sign-in is done.
@@ -237,6 +341,12 @@ class KmSignInAnswer {
   /// Target active OPRF epoch when the account's `opaque_record` needs background migration.
   final int? rekeyOpaqueEpoch;
 
+  /// The server's proof of its identity key, on a password sign-in of `/kem/v2/auth/`.
+  final KmServerIdentity? identity;
+
+  /// With tokens: the grant to move the account to the stronger sign-in.
+  final String? moveGrant;
+
   bool get needsSecondStep => grant == null;
 }
 
@@ -250,6 +360,8 @@ class KmAccountMaterial {
     this.bundleSignature,
     this.sealedPrivateKeys,
     this.sealedSecretKey,
+    this.authProtocolVersion,
+    this.opaqueEpoch,
   });
 
   factory KmAccountMaterial.fromJson(Map<String, Object?> json) {
@@ -283,10 +395,16 @@ class KmAccountMaterial {
       bundleSignature: bytes('bundleSignature'),
       sealedPrivateKeys: bytes('sealedPrivateKeys'),
       sealedSecretKey: sealedSecretKey,
+      authProtocolVersion: asInt(json['authProtocolVersion']),
+      opaqueEpoch: asInt(json['opaqueEpoch']),
     );
   }
 
   final int keyVersion;
+
+  /// The protocol and epoch of the password record [wrappedRootKey] goes with; null on a server that doesn't say.
+  final int? authProtocolVersion;
+  final int? opaqueEpoch;
 
   /// The root key under the master key and the OPAQUE export key (`crypto.md` "The password wrap").
   final Uint8List? wrappedRootKey;
@@ -643,27 +761,195 @@ class KmAuthApi {
 
   // ─── opaque2 (`/kem/v2/auth/*`) ─────────────────────────────────────────
 
-  /// `POST /kem/v2/auth/register/start`: tunneled `opaque2` registration request (`1,664` bytes).
-  Future<({Uint8List response, String registrationState})> opaque2RegisterStart(Uri server, String email, Uint8List request) async {
+  /// `POST /kem/v2/auth/register/start`: the `opaque2` registration request (1,664 bytes) for [epoch]; answers the epoch
+  /// the server made its 60-byte answer under.
+  Future<({int epoch, Uint8List response})> opaque2RegisterStart(
+    Uri server,
+    String email,
+    Uint8List request, {
+    required int epoch,
+    String? inviteToken,
+  }) async {
     final json = (await api.call(
       'POST',
       server,
       '/kem/v2/auth/register/start',
-      body: {'email': email.trim(), 'request': b64urlEncode(request)},
+      body: {'email': email.trim(), 'epoch': epoch, 'request': b64urlEncode(request), 'inviteToken': ?inviteToken},
       root: true,
+      proof: false,
     ))!;
     final response = json['response'];
-    final state = json['registrationState'];
-    if (response is! String || state is! String) {
+    final answered = asInt(json['epoch']);
+    if (response is! String || answered == null) {
       throw const KmError(KmProblem.server, message: 'an opaque2 register start answer');
     }
-    return (response: _bytes(response), registrationState: state);
+    return (epoch: answered, response: _bytes(response));
   }
 
-  /// `POST /kem/v2/auth/register/finish`: commits the `1,854`-byte `opaque2_record` and account keys.
-  Future<KmGrant> opaque2RegisterFinish(Uri server, Map<String, Object?> body) async {
-    final json = (await api.call('POST', server, '/kem/v2/auth/register/finish', body: body, root: true))!;
-    return _grant(json);
+  /// `POST /kem/v2/auth/register/finish`: stores the account. Answers `{userId, admin, emailConfirmationRequired?}` and
+  /// no tokens: the client signs in next.
+  Future<Map<String, Object?>> opaque2RegisterFinish(Uri server, Map<String, Object?> body) async =>
+      (await api.call('POST', server, '/kem/v2/auth/register/finish', body: body, root: true, proof: false))!;
+
+  // ─── One request for both protocols (`docs/opaque2-pq-spec.md`, 4.4 and 4.6) ───
+
+  /// `POST /kem/v2/auth/sign-in/start`: [opaque1Request] (left out by a device that only uses `opaque2`) and one
+  /// [attempts] entry for each offered epoch.
+  Future<KmSignInStart> signInStart(Uri server, String email, {Uint8List? opaque1Request, required List<KmSignInAttempt> attempts}) async {
+    final json = (await api.call(
+      'POST',
+      server,
+      '/kem/v2/auth/sign-in/start',
+      body: {
+        'email': email.trim(),
+        if (opaque1Request != null) 'opaque1Request': b64urlEncode(opaque1Request),
+        'attempts': [for (final attempt in attempts) attempt.toJson()],
+      },
+      root: true,
+    ))!;
+    final state = json['loginState'];
+    final first = json['opaque1Response'];
+    final answers = json['answers'];
+    if (state is! String || (first != null && first is! String) || answers is! List<Object?>) {
+      throw const KmError(KmProblem.server, message: 'a sign-in start answer');
+    }
+    return (
+      loginState: state,
+      opaque1Response: first is String ? _bytes(first) : null,
+      answers: [for (final answer in answers) _signInAnswerPart(answer)],
+    );
+  }
+
+  /// One entry of `answers`, put together as the login response of 4.2.
+  ({int epoch, Uint8List response}) _signInAnswerPart(Object? json) {
+    if (json is Map<String, Object?>) {
+      final epoch = asInt(json['epoch']);
+      if (epoch != null) {
+        Uint8List part(String name, int length) {
+          final value = json[name];
+          final bytes = value is String ? _bytes(value) : null;
+          if (bytes == null || bytes.length != length) throw KmError(KmProblem.server, message: 'a sign-in answer: $name');
+          return bytes;
+        }
+
+        return (
+          epoch: epoch,
+          response: Uint8List.fromList([
+            ...part('serverNonce', 32),
+            ...part('ctE', 1600),
+            ...part('ctC', 1600),
+            ...part('sealedOprfAndEnvelope', 312),
+            ...part('serverMac', 64),
+          ]),
+        );
+      }
+    }
+    throw const KmError(KmProblem.server, message: 'a sign-in answer');
+  }
+
+  /// `POST /kem/v2/auth/sign-in/finish`: the part that finished, the device's MAC, and the device. [epoch] goes with
+  /// [protocol] 2 only. A wrong password is a 401 `auth` error.
+  Future<KmSignInAnswer> signInFinish(
+    Uri server,
+    String email, {
+    required String loginState,
+    required int protocol,
+    int? epoch,
+    required Uint8List finalization,
+    required Uint8List deviceMac,
+    required KmDeviceInfo device,
+  }) async {
+    final json = await _asDevice(
+      server,
+      device,
+      (named) => api.call(
+        'POST',
+        server,
+        '/kem/v2/auth/sign-in/finish',
+        body: {
+          'email': email.trim(),
+          'loginState': loginState,
+          'protocol': protocol,
+          'epoch': ?epoch,
+          'finalization': b64urlEncode(finalization),
+          'deviceMac': b64urlEncode(deviceMac),
+          'device': named,
+        },
+        root: true,
+      ),
+    );
+    return _answer(json);
+  }
+
+  // ─── Moving an account to `opaque2` (4.10) ───
+
+  /// `POST /kem/v2/account/sign-in/start`: the sign-in's [grant] and an `opaque2` registration request.
+  Future<({int epoch, Uint8List response, String ticket})> accountMoveStart(
+    Uri server,
+    String token,
+    String grant,
+    Uint8List request,
+  ) async {
+    final json = (await api.call(
+      'POST',
+      server,
+      '/kem/v2/account/sign-in/start',
+      token: token,
+      body: {'grant': grant, 'request': b64urlEncode(request)},
+      root: true,
+    ))!;
+    final epoch = asInt(json['epoch']);
+    final response = json['response'];
+    final ticket = json['ticket'];
+    if (epoch == null || response is! String || ticket is! String) {
+      throw const KmError(KmProblem.server, message: 'an account move start answer');
+    }
+    return (epoch: epoch, response: _bytes(response), ticket: ticket);
+  }
+
+  /// `POST /kem/v2/account/sign-in/prove`: the new record and wrap, their MAC and a trial login against them. Nothing is
+  /// stored by it.
+  Future<({String pending, Uint8List loginResponse})> accountMoveProve(
+    Uri server,
+    String token, {
+    required String ticket,
+    required Uint8List upload,
+    required Uint8List wrappedRootKey,
+    required int keyVersion,
+    required Uint8List loginRequest,
+    required Uint8List recordMac,
+  }) async {
+    final json = (await api.call(
+      'POST',
+      server,
+      '/kem/v2/account/sign-in/prove',
+      token: token,
+      body: {
+        'ticket': ticket,
+        'upload': b64urlEncode(upload),
+        'wrappedRootKey': b64urlEncode(wrappedRootKey),
+        'keyVersion': keyVersion,
+        'loginRequest': b64urlEncode(loginRequest),
+        'recordMac': b64urlEncode(recordMac),
+      },
+      root: true,
+    ))!;
+    final pending = json['pending'];
+    final response = json['loginResponse'];
+    if (pending is! String || response is! String) throw const KmError(KmProblem.server, message: 'an account move proof answer');
+    return (pending: pending, loginResponse: _bytes(response));
+  }
+
+  /// `POST /kem/v2/account/sign-in/commit` (204): the server writes what the trial proved. It may be sent again.
+  Future<void> accountMoveCommit(Uri server, String token, {required String pending, required Uint8List finalization}) async {
+    await api.call(
+      'POST',
+      server,
+      '/kem/v2/account/sign-in/commit',
+      token: token,
+      body: {'pending': pending, 'finalization': b64urlEncode(finalization)},
+      root: true,
+    );
   }
 
   /// `POST /kem/v2/auth/login/start`: 3-KEM AKE Msg 1 (`3,296` bytes) in, `{response, loginState}` out.
@@ -683,7 +969,8 @@ class KmAuthApi {
     return (response: _bytes(response), loginState: state);
   }
 
-  /// `POST /kem/v2/auth/login/finish`: 64-byte `clientMac` (`finalization`) + device info.
+  /// `POST /kem/v2/auth/login/finish`: 64-byte `clientMac` (`finalization`) + device info. Only for a server without
+  /// `signIn: 2` (4.11), which takes no `deviceMac`.
   Future<KmSignInAnswer> opaque2LoginFinish(
     Uri server,
     String email,

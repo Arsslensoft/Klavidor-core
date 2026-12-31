@@ -776,8 +776,9 @@ class KmFileStart {
 }
 
 /// What this build of the app supports, as it tells a server that lists `client-features` (`clientFeatures`): names such
-/// as `opaque2`, `passkey-mldsa` and `device-proof-2`. None yet.
-const List<String> kmClientFeatures = [];
+/// as `opaque2`, `passkey-mldsa` and `device-proof-2`. A server moves an account to `opaque2` only when every device of
+/// it named it here.
+const List<String> kmClientFeatures = ['opaque2'];
 
 /// Talks to Klavidor servers through [client], which tests replace with a
 /// `MockClient`, and which pins a certificate when setup asked for it.
@@ -1562,7 +1563,14 @@ KmError _failure(http.Response res, Map<String, Object?>? json) {
       retryAfter: asInt(json?['retryAfter']) ?? int.tryParse(res.headers['retry-after'] ?? ''),
       slug: slug,
     ),
-    _ => KmError(KmProblem.server, status: status, message: message, slug: slug),
+    _ => KmError(
+      KmProblem.server,
+      status: status,
+      message: message,
+      slug: slug,
+      // A server busy writing the account's keys says when to come back
+      retryAfter: status == 503 ? int.tryParse(res.headers['retry-after'] ?? '') : null,
+    ),
   };
 }
 

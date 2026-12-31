@@ -473,7 +473,7 @@ void main() {
       changes.newCredential(_profile(), testAccount(), 'new password 34'),
       throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.downgrade)),
     );
-    expect(seen, isEmpty);
+    expect(seen.map((s) => s.path).toSet(), {'/account/profile'}, reason: 'nothing but the profile is asked');
   });
 
   test('a 401 for a request that carries a login state is a wrong password and is not run again (L4)', () async {

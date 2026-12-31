@@ -114,9 +114,9 @@ enum KmRotationIssue {
   /// The sign-in is too old for a step that asks for nothing else: sign in again, then finish.
   signInAgain,
 
-  /// This device holds no identity key of the server from an earlier sign-in, so it derives nothing from the password:
-  /// sign in again on this device.
-  serverKeyUnknown,
+  /// The server names another identity key than the one this device remembers for it, so nothing is derived from the
+  /// password.
+  serverChanged,
 }
 
 /// An item of the vault, named when this device has opened it before.

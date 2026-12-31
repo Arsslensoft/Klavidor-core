@@ -1,10 +1,10 @@
 @TestOn('vm')
 library;
 
-// The account's own changes for an `opaque2` account (`authProtocolVersion` 2, `docs/opaque2-pq-spec.md`): the password is proved
-// again over `/kem/v2/auth/login/*` after the server's `kx1` key is checked against its `sig2` identity key (the server's own
-// vector), the new record is registered at the active epoch, and the same root key is wrapped again. The OPAQUE messages are a
-// fake's, as in the opaque1 tests; the signature check is the real one.
+// The account's own changes for an `opaque2` account (`authProtocolVersion` 2, `docs/opaque2-pq-spec.md`, 4.9): the password
+// is proved again over `/kem/v2/auth/login/*` after the server's `kx1` key of the account's epoch is checked against its `sig2`
+// identity key (the server's own vector), the new record is registered at the active epoch, and the same root key is wrapped
+// again. The OPAQUE messages are a fake's, as in the opaque1 tests; the signature check is the real one.
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -14,11 +14,14 @@ import 'package:kemlock_core/crypto/account/argon2id.dart';
 import 'package:kemlock_core/crypto/account/encoding.dart';
 import 'package:kemlock_core/crypto/account/password_wrap.dart';
 import 'package:kemlock_core/crypto/account/secret_key.dart';
+import 'package:kemlock_core/crypto/account/sig1.dart' show SignContext;
+import 'package:kemlock_core/crypto/account/sig2.dart';
 import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/crypto/opaque/opaque2_client.dart' show opaque2CredentialId;
+import 'package:kemlock_core/crypto/opaque/opaque2_client.dart' show opaque2CredentialId, opaque2ServerKeySigningInput;
 import 'package:kemlock_core/crypto/opaque/opaque_client.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_account_changes.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
+import 'package:kemlock_core/features/sync/kemlock/km_secret_key_store.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_signin.dart';
 import 'package:test/test.dart';
 
@@ -56,12 +59,16 @@ class _FakeOpaque2 implements KmOpaque2 {
   }
 
   @override
-  Future<({Uint8List finalization, Uint8List exportKey})> finish(Object state, Uint8List authSecret, Uint8List response) async {
+  Future<({Uint8List finalization, Uint8List exportKey, Uint8List sessionKey})> finish(
+    Object state,
+    Uint8List authSecret,
+    Uint8List response,
+  ) async {
     final secret = state as Uint8List;
     if (!constantTimeEquals(response, _FakeOpaque2.response(secret))) {
       throw const OpaqueException(OpaqueFailure.authentication, 'the server proof does not verify');
     }
-    return (finalization: mac(secret), exportKey: exportKey(secret));
+    return (finalization: mac(secret), exportKey: exportKey(secret), sessionKey: Uint8List(64));
   }
 
   @override
@@ -121,6 +128,22 @@ void main() {
   late Uint8List advertisedIdentity;
   late Uint8List currentSecret;
   late Uint8List registrationResponse;
+  late int accountEpoch;
+  late bool olderServer;
+
+  /// The epochs the server offers, newest first, after [newerKey] when a test adds it.
+  late bool renewed;
+  late Uint8List newerKey;
+  late Uint8List newerSig;
+
+  setUpAll(() async {
+    newerKey = Uint8List.fromList(kx1Public)..[0] ^= 1;
+    newerSig = await Sig2.sign(
+      fromHex(vector['server_sig2_private_key']! as String),
+      opaque2ServerKeySigningInput(epoch + 1, newerKey),
+      context: SignContext.opaque2ServerKey,
+    );
+  });
 
   Future<Uint8List> argon2(Uint8List password, Uint8List salt, Argon2idSettings settings) {
     argon2Calls++;
@@ -142,17 +165,28 @@ void main() {
           'setup': 'complete',
           'opaque2IdentityKey': b64urlEncode(advertisedIdentity),
         });
+      case 'GET /account/profile':
+        return jsonResponse({
+          'userId': kmTestUser,
+          'email': 'me@example.com',
+          'authProtocolVersion': reportedProtocol,
+          'opaqueEpoch': accountEpoch,
+          'secretKeyVersion': reportedSecretKeyVersion,
+        });
       case 'POST /auth/prelogin':
+        final keys = [
+          if (renewed) {'epoch': epoch + 1, 'kx1Public': b64urlEncode(newerKey), 'signature': b64urlEncode(newerSig)},
+          {'epoch': epoch, 'kx1Public': b64urlEncode(kx1Public), 'signature': b64urlEncode(reportedSig)},
+        ];
         return jsonResponse({
           'kdf': {'memoryKib': 65536, 'iterations': 3, 'parallelism': 4, 'salt': b64urlEncode(fakeSalt)},
-          'secretKeyVersion': reportedSecretKeyVersion,
-          'opaqueEpoch': epoch,
-          'authProtocolVersion': reportedProtocol,
-          if (reportedProtocol == 2) ...{
-            'oprfSuite': 1,
-            'serverKx1Public': b64urlEncode(kx1Public),
-            'serverKx1Sig': b64urlEncode(reportedSig),
-          },
+          'secretKeyVersion': 0,
+          'opaqueEpoch': renewed && !olderServer ? epoch + 1 : epoch,
+          'authProtocolVersion': olderServer ? reportedProtocol : 1,
+          'oprfSuite': 1,
+          'serverKx1Public': b64urlEncode(kx1Public),
+          'serverKx1Sig': b64urlEncode(reportedSig),
+          if (!olderServer) ...{'signIn': 2, 'serverKeys': keys, 'serverIdentityPublic': b64urlEncode(advertisedIdentity)},
         });
       case 'POST /kem/v2/auth/login/start':
         return jsonResponse({'response': b64urlEncode(_FakeOpaque2.response(currentSecret)), 'loginState': 'LS2'});
@@ -186,6 +220,9 @@ void main() {
     reportedSecretKeyVersion = 0;
     reportedSig = kx1Sig;
     advertisedIdentity = identityKey;
+    accountEpoch = epoch;
+    olderServer = false;
+    renewed = false;
     registrationResponse = _FakeOpaque2.registrationAnswer;
     currentSecret = await deriveMasterKey('old password 12', fakeSalt, runner: cheapArgon2);
   });
@@ -216,8 +253,9 @@ void main() {
     expect(put.containsKey('secretKeyVersion'), isFalse);
   });
 
-  test('the new record is registered at the active epoch, found as sign-up finds it, and wraps the same root key', () async {
+  test('the new record is registered at the active epoch of the server’s keys, and wraps the same root key', () async {
     final account = testAccount();
+    renewed = true;
     await changesFor().changePassword(
       profile: _profile(),
       account: account,
@@ -226,11 +264,11 @@ void main() {
       strength: _strong,
     );
 
-    final probes = seen.where((s) => s.path == '/auth/prelogin').map((s) => (s.body! as Map<String, Object?>)['email']! as String).toList();
-    expect(probes.first, 'me@example.com');
-    expect(probes.last, endsWith('@kemlock.invalid'), reason: 'an address with no account is answered with the active epoch');
-    expect(opaque2.registrations.single.epoch, epoch);
-    expect(opaque2.registrations.single.serverKx1Public, kx1Public);
+    final probes = seen.where((s) => s.path == '/auth/prelogin').map((s) => (s.body! as Map<String, Object?>)['email']! as String);
+    expect(probes.toSet(), {'me@example.com'});
+    expect(opaque2.logins.single.epoch, epoch, reason: 'the password is proved at the account’s epoch');
+    expect(opaque2.registrations.single.epoch, epoch + 1);
+    expect(opaque2.registrations.single.serverKx1Public, newerKey);
     expect(opaque2.registrations.single.credentialId, opaque2CredentialId('me@example.com'));
     final start = seen.firstWhere((s) => s.path == '/account/credentials/start').body! as Map<String, Object?>;
     expect(start['authProtocolVersion'], 2);
@@ -246,6 +284,37 @@ void main() {
       wrapped: b64urlDecode(put['wrappedRootKey']! as String),
     );
     expect(root, account.rootKey);
+  });
+
+  test('a server without serverKeys is asked for its active epoch as sign-up asks', () async {
+    olderServer = true;
+    await changesFor().changePassword(
+      profile: _profile(),
+      account: testAccount(),
+      current: 'old password 12',
+      next: 'new password 34',
+      strength: _strong,
+    );
+
+    final probes = seen.where((s) => s.path == '/auth/prelogin').map((s) => (s.body! as Map<String, Object?>)['email']! as String).toList();
+    expect(probes.last, endsWith('@kemlock.invalid'));
+    expect(opaque2.registrations.single.epoch, epoch);
+  });
+
+  test('an account whose epoch the server no longer offers is told to sign in again', () async {
+    accountEpoch = epoch + 5;
+    await expectLater(
+      changesFor().changePassword(
+        profile: _profile(),
+        account: testAccount(),
+        current: 'old password 12',
+        next: 'new password 34',
+        strength: _strong,
+      ),
+      throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.signInAgain)),
+    );
+    expect(argon2Calls, 0);
+    expect(asked('/kem/v2/auth/login/start'), isFalse);
   });
 
   test('an account with an sk2 Secret Key derives the v3 secret and sends its version', () async {
@@ -320,8 +389,8 @@ void main() {
   });
 
   group('a server that is not the one the account was made on', () {
-    Future<void> refused(Future<void> Function() change) async {
-      await expectLater(change(), throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.downgrade)));
+    Future<void> refused(Future<void> Function() change, [KmAccountIssue issue = KmAccountIssue.downgrade]) async {
+      await expectLater(change(), throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', issue)));
       expect(argon2Calls, 0, reason: 'nothing derived from the password is computed for it');
       expect(opaque2.logins, isEmpty);
       expect(asked('/kem/v2/auth/login/start'), isFalse);
@@ -361,6 +430,7 @@ void main() {
           next: 'new password 34',
           strength: _strong,
         ),
+        KmAccountIssue.serverChanged,
       );
     });
 
@@ -386,6 +456,7 @@ void main() {
           next: 'new password 34',
           strength: _strong,
         ),
+        KmAccountIssue.serverChanged,
       );
       expect(asked, kmTestServer);
     });
@@ -405,17 +476,43 @@ void main() {
     });
   });
 
-  test('with no identity key held from before, the one the server names is not taken', () async {
+  test('with no identity key held, the advertised one proves the password, and the record goes to the key it proved', () async {
+    await changesFor(
+      noPin: true,
+    ).changePassword(profile: _profile(), account: testAccount(), current: 'old password 12', next: 'new password 34', strength: _strong);
+
+    expect(opaque2.registrations.single.serverKx1Public, kx1Public);
+    expect(seen.any((s) => s.method == 'PUT'), isTrue);
+  });
+
+  test('with no identity key held, a record is not made under an epoch nothing proved', () async {
+    renewed = true;
     await expectLater(
       changesFor(
         noPin: true,
       ).changePassword(profile: _profile(), account: testAccount(), current: 'old password 12', next: 'new password 34', strength: _strong),
-      throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.serverKeyUnknown)),
+      throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.signInAgain)),
+    );
+    expect(opaque2.registrations, isEmpty);
+    expect(seen.where((s) => s.method == 'PUT'), isEmpty);
+  });
+
+  test('a device pinned to opaque2 refuses a profile that says opaque1', () async {
+    final pins = MemoryKmSecretKeyStore();
+    await pins.pinAuthProtocolVersion(kmTestServer, 'me@example.com', 2);
+    reportedProtocol = 1;
+    final changes = KmAccountChanges(
+      connection: testConnection(server, seen),
+      opaque: FakeKmOpaque(),
+      opaque2: opaque2,
+      pins: pins,
+      argon2: argon2,
+    );
+    await expectLater(
+      changes.proveCurrent(_profile(), 'old password 12'),
+      throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.downgrade)),
     );
     expect(argon2Calls, 0);
-    expect(opaque2.logins, isEmpty);
-    expect(asked('/kem/v2/auth/login/start'), isFalse);
-    expect(seen.where((s) => s.method == 'PUT'), isEmpty);
   });
 
   test('a pinned identity key that the server advertises is the one the signature is checked against', () async {
