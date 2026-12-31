@@ -86,9 +86,8 @@ class PgpKey {
 
   /// Whether the app can do this key's work with it. False for the
   /// post-quantum algorithms it reads, keeps and shows but does not use
-  /// (ML-DSA-87+Ed448, SLH-DSA, ML-KEM-1024+X448, and Kyber with another
-  /// curve than X25519, brainpoolP256r1 and brainpoolP384r1), and for an
-  /// algorithm it cannot name.
+  /// (SLH-DSA, and Kyber with another curve than X25519, brainpoolP256r1
+  /// and brainpoolP384r1), and for an algorithm it cannot name.
   final bool usable;
 
   /// The first octet of the features its self-signatures announce
