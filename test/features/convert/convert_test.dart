@@ -438,7 +438,7 @@ void main() {
       expect(key.note, 'The server key:\n\nKeep it safe.');
     });
 
-    test('a PEM with \n for its line breaks, as .env and JSON files hold it', () async {
+    test(r'a PEM with \n for its line breaks, as .env and JSON files hold it', () async {
       final escaped = '${pkcs8.replaceAll('\r', '').replaceAll('\n', r'\n')}\\n';
       for (final text in [escaped, '"$escaped"', "'$escaped'"]) {
         final key = await keyOf(text);
