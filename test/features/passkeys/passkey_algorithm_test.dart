@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:kemlock_core/crypto/bytes.dart';
+import 'package:kemlock_core/crypto/keys/der.dart';
 import 'package:kemlock_core/crypto/ml_dsa_provider.dart';
 import 'package:kemlock_core/crypto/p256.dart';
 import 'package:kemlock_core/features/passkeys/passkey_algorithm.dart';
@@ -34,6 +35,8 @@ const _levels = {
   -49: (algorithm: PasskeyAlgorithm.mlDsa65, level: MlDsaLevel.l65),
   -50: (algorithm: PasskeyAlgorithm.mlDsa87, level: MlDsaLevel.l87),
 };
+
+const _oids = {-48: '2.16.840.1.101.3.4.3.17', -49: '2.16.840.1.101.3.4.3.18', -50: '2.16.840.1.101.3.4.3.19'};
 
 void main() {
   final shared = _json('passkeys.json');
@@ -112,6 +115,36 @@ void main() {
         // The vault keeps the seed alone: a fuller form isn't its record's
         await expectLater(readPasskeyKey(bytes(vector, 'pkcs8SeedAndExpanded'), cose), throwsFormatException);
         await expectLater(readPasskeyKey(bytes(vector, 'pkcs8Expanded'), cose), throwsFormatException);
+      });
+
+      test('is not read from any other form of its seed', () async {
+        final version0 = derSmallInteger(0);
+        final identifier = derSequence([derOid(_oids[cose]!)]);
+        final tagged = derOctetString(derTlv(0x80, seed));
+        final forms = {
+          'a bare seed': derSequence([version0, identifier, derOctetString(seed)]),
+          'attributes': derSequence([version0, identifier, tagged, derTlv(0xa0, const [])]),
+          'version 1 with its public key': derSequence([
+            derSmallInteger(1),
+            identifier,
+            tagged,
+            derTlv(0x81, [0, ...bytes(vector, 'publicKey')]),
+          ]),
+          'version 1 without it': derSequence([derSmallInteger(1), identifier, tagged]),
+        };
+        for (final MapEntry(key: name, value: form) in forms.entries) {
+          await expectLater(readPasskeyKey(form, cose), throwsFormatException, reason: name);
+          // Each is a key all the same, which an import takes and keeps as the vault's form
+          expect(importMlDsaPasskeyKey(form)!.toPkcs8(), bytes(vector, 'pkcs8'), reason: name);
+        }
+        final wrong = Uint8List.fromList(bytes(vector, 'publicKey'))..[0] ^= 1;
+        final other = derSequence([
+          derSmallInteger(1),
+          identifier,
+          tagged,
+          derTlv(0x81, [0, ...wrong]),
+        ]);
+        expect(() => importMlDsaPasskeyKey(other), throwsFormatException);
       });
 
       test('is imported as its seed, checked against the expanded key that came with it', () {

@@ -150,7 +150,8 @@ PasskeyKey newPasskeyKey(PasskeyAlgorithm algorithm) {
 }
 
 /// The key a passkey record holds: [pkcs8] as the vault keeps it, for the COSE algorithm [cose] the record names. Throws a
-/// [FormatException] when the two disagree, or the file isn't such a key.
+/// [FormatException] when the two disagree, or the file isn't such a key. An ML-DSA file must be the 54 bytes [PasskeyKey.toPkcs8]
+/// writes, to the byte.
 Future<PasskeyKey> readPasskeyKey(Uint8List pkcs8, int cose) async {
   final algorithm = PasskeyAlgorithm.of(cose);
   if (algorithm == null) throw FormatException('no passkey algorithm $cose');
@@ -160,12 +161,15 @@ Future<PasskeyKey> readPasskeyKey(Uint8List pkcs8, int cose) async {
       if (material is! EcMaterial || material.curve != EcCurve.p256) throw const FormatException('not a P-256 key');
       return PasskeyKey._(PasskeyAlgorithm.es256, material.d, material.point);
     }
-    final parts = _mlDsaParts(pkcs8);
-    final seed = parts?.seed;
-    if (parts == null || parts.algorithm != algorithm || seed == null || parts.expanded != null) {
+    final seed = _mlDsaParts(pkcs8)?.seed;
+    if (seed == null) throw const FormatException('not the passkey’s ML-DSA key');
+    final key = PasskeyKey.fromSeed(algorithm, seed);
+    // The vault's one form, of this algorithm: no expanded key, attributes or public key beside the seed
+    if (!constantTimeEquals(key.toPkcs8(), pkcs8)) {
+      key.wipe();
       throw const FormatException('not the passkey’s ML-DSA key');
     }
-    return PasskeyKey.fromSeed(algorithm, seed);
+    return key;
   } on KeyFormatException catch (error) {
     throw FormatException('not a key: ${error.problem.name}');
   }
