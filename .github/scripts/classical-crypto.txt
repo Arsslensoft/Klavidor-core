@@ -1,0 +1,64 @@
+# Files that may use P-256, Ed25519, X25519, RSA or ristretto255, for check-classical-crypto.mjs.
+# One entry a line: a path, then why. "Partner" names the post-quantum half used beside it; "Outside"
+# who needs the older algorithm.
+
+# Tests
+test/  Tests of the listed code.
+
+# Our own protocols
+lib/crypto/account/bundle.dart  Partner: the ML-DSA half of sig1 and sig2.
+lib/crypto/account/sig1.dart  Partner: ML-DSA-65.
+lib/crypto/account/sig2.dart  Partner: ML-DSA-87.
+lib/crypto/account/ed25519_scalar.dart  Checks the Ed25519 half of sig1 and sig2.
+lib/crypto/account/kx1.dart  Partner: ML-KEM-1024.
+lib/crypto/account/agent1.dart  Agent approvals; partner: sig2 and kx1.
+lib/features/sync/kemlock/km_dpop.dart  Device proofs; partner: the ML-DSA-87 device key at sign-in and refresh.
+lib/features/sync/kemlock/km_device_key.dart  The device's P-256 key; partner: its ML-DSA-87 key.
+lib/features/sync/kemlock/km_webauthn_create.dart  The passkey page's answer; partner: the app's 32-byte secret (v=2).
+lib/crypto/p256.dart  P-256 for device proofs, the passkey page, passkeys, phone inboxes and security keys.
+lib/vault/vault_store.dart  The passkey inbox key, used with a secret held in the phone's hardware.
+
+# Password sign-in: no post-quantum OPRF is standardised
+lib/crypto/opaque/ristretto255.dart  The group of the OPRF; partner in opaque2: ML-KEM around it.
+lib/crypto/opaque/hash_to_group.dart  Part of the OPRF, as ristretto255.dart.
+lib/crypto/opaque/oprf.dart  The OPRF of both sign-ins, as ristretto255.dart.
+lib/crypto/opaque/opaque2_client.dart  Partner: ML-KEM around the OPRF.
+lib/crypto/opaque/opaque_client.dart  The old sign-in, refused once accounts have moved to opaque2 (end of 2027 at latest).
+
+# Passkeys: the website chooses, ML-DSA preferred
+lib/features/passkeys/passkey_algorithm.dart  Outside: ES256 for sites that take no ML-DSA.
+lib/features/passkeys/passkey_bytes.dart  Outside: an ES256 passkey's public key.
+lib/features/passkeys/passkey_provider.dart  Outside: makes ES256 passkeys for sites that take no ML-DSA.
+
+# Other parties and other programs' formats
+lib/features/sync/kemlock/km_auth_api.dart  Outside: a push subscription's P-256 key (browser push).
+lib/features/import/importers.dart  Outside: imports ES256 passkeys made elsewhere.
+lib/features/import/formats/bitwarden_json.dart  Outside: imports ES256 passkeys from Bitwarden's format.
+lib/features/import/formats/cxf_passkey.dart  Outside: passkeys in the Credential Exchange Format.
+lib/features/import/formats/cxf_writer.dart  Outside: writes the Credential Exchange Format.
+lib/features/keys/key_bridge.dart  Turns SSH, signing and PGP keys into vault entries.
+
+# SSH, signing, exchange and PGP keys people make or import: other programs need these formats, and
+# the post-quantum types are offered first
+lib/crypto/keys/algorithms.dart  Outside: every key algorithm, post-quantum ones among them.
+lib/crypto/keys/keygen.dart  Outside: makes keys; post-quantum first and by default.
+lib/crypto/keys/keys.dart  Outside: reads keys of every kind.
+lib/crypto/keys/key_warnings.dart  Warns that a key is not post-quantum or is weak.
+lib/crypto/keys/openssh.dart  Outside: OpenSSH key files.
+lib/crypto/keys/pkcs8.dart  Outside: PKCS#8 key files.
+lib/crypto/keys/sshsig.dart  Outside: SSH signatures.
+lib/crypto/keys/x509.dart  Outside: X.509 certificates made elsewhere.
+lib/crypto/keys/openpgp/agent_key.dart  Outside: keys as GnuPG's agent keeps them.
+lib/crypto/keys/openpgp/data_signature.dart  Outside: OpenPGP signatures, composite ML-DSA ones among them.
+lib/crypto/keys/openpgp/ecdh.dart  Outside: OpenPGP messages to Curve25519 keys.
+lib/crypto/keys/openpgp/edit.dart  Outside: changes a person's OpenPGP key.
+lib/crypto/keys/openpgp/key_info.dart  Outside: reads and names OpenPGP keys.
+lib/crypto/keys/openpgp/opened_key.dart  Outside: an OpenPGP key's secret parts.
+lib/crypto/keys/openpgp/pq_kem.dart  Partner: ML-KEM.
+lib/crypto/keys/openpgp/public_key.dart  Outside: reads OpenPGP public keys.
+lib/crypto/keys/openpgp/rsa.dart  Outside: RSA OpenPGP keys.
+lib/crypto/keys/openpgp/secret_key.dart  Outside: reads OpenPGP secret keys.
+lib/crypto/keys/openpgp/session_key.dart  Outside: OpenPGP session keys, ML-KEM ones among them.
+lib/crypto/keys/openpgp/signatures.dart  Outside: OpenPGP signatures, composite ML-DSA ones among them.
+lib/crypto/keys/openpgp/usable_keys.dart  Outside: which OpenPGP keys can be used.
+lib/crypto/keys/openpgp/writer.dart  Outside: makes OpenPGP keys; post-quantum by default.
