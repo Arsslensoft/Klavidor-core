@@ -2,16 +2,18 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'background_job.dart';
+import 'ml_dsa_provider.dart';
 
 /// Runs [computation] in a short-lived isolate and gives its result. It and
-/// everything it captures must be sendable to another isolate.
+/// everything it captures must be sendable to another isolate, which signs with
+/// this isolate's ML-DSA (ml_dsa_provider.dart).
 Future<T> runInBackground<T>(FutureOr<T> Function() computation, {String? debugName}) =>
-    runInBackgroundHere ? Future<T>.sync(computation) : Isolate.run<T>(computation, debugName: debugName);
+    runInBackgroundHere ? Future<T>.sync(computation) : Isolate.run<T>(withMlDsa(computation), debugName: debugName);
 
 /// Starts [computation] in an isolate that [BackgroundJob.cancel] kills. A
 /// value it returns, including an exception it returns instead of throwing,
 /// comes back as it is; anything it throws comes back as a [BackgroundError].
-BackgroundJob<T> startBackgroundJob<T extends Object>(FutureOr<T> Function() computation) => _IsolateJob<T>(computation);
+BackgroundJob<T> startBackgroundJob<T extends Object>(FutureOr<T> Function() computation) => _IsolateJob<T>(withMlDsa(computation));
 
 class _IsolateJob<T extends Object> implements BackgroundJob<T> {
   _IsolateJob(FutureOr<T> Function() computation) {
