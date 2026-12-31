@@ -70,13 +70,14 @@ class Reading {
   int fieldIndex(String key, [bool Function(String value)? valid]) =>
       fields.indexWhere((field) => readableField(field) && names.says(field.name, key) && (valid == null || valid(field.value)));
 
-  /// The value of [key], which leaves where it was: the source's own, else a custom field, else a line of the note.
-  String? take(String key, {bool Function(String value)? valid}) {
+  /// The value of [key], which leaves where it was: the source's own, else a custom field, else a line of the note before the
+  /// line [before].
+  String? take(String key, {bool Function(String value)? valid, int? before}) {
     final held = values.indexWhere((value) => value.key == key && value.of == null && (valid == null || valid(value.value)));
     if (held >= 0) return values.removeAt(held).value;
     final field = fieldIndex(key, valid);
     if (field >= 0) return fields.removeAt(field).value;
-    return text.take(names.of(key), valid: valid);
+    return text.take(names.of(key), valid: valid, before: before);
   }
 
   /// Every value of [key]: the source's own when it has any, else those of the fields and the note.
@@ -319,8 +320,13 @@ String? _personName(Reading reading) {
 
 Login _login(Reading reading, _Making making) {
   var username = reading.take('username');
-  username ??= reading.take('email', valid: isEmail);
-  final password = reading.take('password');
+  var said = 'username';
+  if (username == null) {
+    username = reading.take('email', valid: isEmail);
+    said = 'email';
+  }
+  // A password after a second user name in the note is that user's, not this one's
+  final password = reading.take('password', before: username == null ? null : reading.text.another(reading.names.of(said), username));
   final sites = websitesOf(_websites(reading, anyAddress: true));
   username ??= _emailLine(reading.text);
   final carried = _carried(reading, making.label);

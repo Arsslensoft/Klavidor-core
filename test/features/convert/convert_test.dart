@@ -462,6 +462,18 @@ void main() {
       expect(key.fields, isEmpty);
     });
 
+    test('a password after a second user name is not the first one\'s', () async {
+      Future<Login> loginOf(String text) async => (await convert(note(text), ConvertKind.login)).entry as Login;
+      final two = await loginOf('username: ada\nusername: bob\npassword: made-up-password');
+      expect((two.username, two.password), ('ada', null));
+      expect(two.note, 'username: bob\npassword: made-up-password');
+      final each = await loginOf('username: ada\npassword: first-made-up\nusername: bob\npassword: second-made-up');
+      expect((each.username, each.password), ('ada', 'first-made-up'));
+      expect((await loginOf('password: made-up-password\nusername: ada\nusername: bob')).password, 'made-up-password');
+      // An address beside the user name is no second user
+      expect((await loginOf('username: ada\nemail: ada@example.com\npassword: made-up-password')).password, 'made-up-password');
+    });
+
     test('an otpauth address in a sentence is taken and the sentence stays', () async {
       final code = (await convert(note('Scan this $_uri today'), ConvertKind.code)).entry as OtpAccount;
       expect(code.secret, _secret);

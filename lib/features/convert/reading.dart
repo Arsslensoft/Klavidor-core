@@ -125,9 +125,18 @@ class NoteText {
     return said != null && said.value.isNotEmpty && names.contains(said.name) && (valid == null || valid(said.value));
   }
 
-  /// The value of the first line labelled with one of [names] and that [valid] takes; the line leaves the text.
-  String? take(Set<String> names, {bool Function(String value)? valid}) {
+  /// The first line labelled with one of [names] whose value isn't [value], or [length] when there is none.
+  int another(Set<String> names, String value) {
     for (var i = 0; i < length; i++) {
+      if (_says(i, names, (said) => said != value)) return i;
+    }
+    return length;
+  }
+
+  /// The value of the first line labelled with one of [names] and that [valid] takes, among those before the line [before]; the
+  /// line leaves the text.
+  String? take(Set<String> names, {bool Function(String value)? valid, int? before}) {
+    for (var i = 0; i < (before ?? length); i++) {
       if (!_says(i, names, valid)) continue;
       final value = _said[i]!.value;
       drop(i);
