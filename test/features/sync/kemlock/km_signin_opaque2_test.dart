@@ -260,6 +260,18 @@ void main() {
       await expectLater(_Device(gone).go(), throwsA(isA<KmError>().having((e) => e.problem, 'problem', KmProblem.network)));
     });
 
+    test('once when the account changed before the finish, then the password is wrong', () async {
+      final once = await _server()
+        ..finishRefused = 1;
+      expect(await _Device(once).go(), isA<KmSignedIn>());
+      expect(once.signInStarts, hasLength(2));
+
+      final twice = await _server()
+        ..finishRefused = 2;
+      await expectLater(_Device(twice).go(), _stopsWith(KmSignInIssue.wrongPassword));
+      expect(twice.signInStarts, hasLength(2));
+    });
+
     test('over the older routes when the server has no sign-in route after all', () async {
       final server = await _server()
         ..startMissing = 1;

@@ -1013,7 +1013,13 @@ class KmSignIn {
         if (e.problem == KmProblem.auth) {
           final refused = _refused(e);
           if (refused.issue == KmSignInIssue.wrongPassword) {
-            throw KmSignInError(KmSignInIssue.wrongPassword, offerServerRestored: minAuthProtocolVersion >= 2);
+            // The password had proved right before the finish was sent, so the account changed since: another device moved
+            // it, or replaced its password. From prelogin, once
+            throw _StartOver(
+              _Again.finishLost,
+              KmSignInError(KmSignInIssue.wrongPassword, offerServerRestored: minAuthProtocolVersion >= 2),
+              stack,
+            );
           }
           throw refused;
         }

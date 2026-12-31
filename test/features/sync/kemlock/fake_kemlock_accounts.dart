@@ -290,6 +290,7 @@ class FakeKemlockAccountServer extends FakeKemlockServer {
   var startMissing = 0;
   var finishUnreadable = 0;
   var finishLost = 0;
+  var finishRefused = 0;
   var busy = 0;
 
   /// The second commit's answer is lost when 1, both when 2.
@@ -578,6 +579,10 @@ class FakeKemlockAccountServer extends FakeKemlockServer {
     if (finishUnreadable > 0) {
       finishUnreadable--;
       return problem(400, 'invalid-request');
+    }
+    if (finishRefused > 0) {
+      finishRefused--;
+      return problem(401, 'unauthorized');
     }
     if (finishLost > 0) {
       finishLost--;
