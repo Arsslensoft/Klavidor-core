@@ -439,14 +439,14 @@ void main() {
       }
     });
 
-    test('skip a key over 2 KiB or that can\'t be read, and ids that are empty', () async {
+    test('skip a key over 8 KiB or that can\'t be read, and ids that are empty', () async {
       final big = CxfPasskey(
         credentialId: 'AQID',
         rpId: 'a.example',
         username: 'u',
         userDisplayName: 'U',
         userHandle: 'AQ',
-        key: b64url(Uint8List(2049)),
+        key: b64url(Uint8List(8193)),
       );
       final damaged = CxfPasskey(
         credentialId: 'AQID',
