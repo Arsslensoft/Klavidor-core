@@ -12,6 +12,7 @@ import 'package:kemlock_core/core/public_suffix_list.dart';
 import 'package:kemlock_core/crypto/bytes.dart';
 import 'package:kemlock_core/crypto/p256.dart';
 import 'package:kemlock_core/features/import/importers.dart';
+import 'package:kemlock_core/features/passkeys/passkey_algorithm.dart';
 import 'package:kemlock_core/features/passkeys/passkey_bytes.dart';
 import 'package:kemlock_core/features/passkeys/passkey_provider.dart';
 import 'package:kemlock_core/models/passkey.dart';
@@ -233,7 +234,7 @@ void main() {
           topOrigin: topOrigin,
           now: 1763200000000,
           held: held,
-          key: key,
+          key: PasskeyKey.fromP256(key),
           credentialId: credentialId,
           id: 'passkey-1',
           userVerified: userVerified,
