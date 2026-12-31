@@ -126,6 +126,34 @@ List<BackupCode> fieldCodes(String value) {
 /// [codes] one to a line, `[x] ` before a used one.
 List<String> codeLines(List<BackupCode> codes) => [for (final code in codes) '${code.used ? '[x] ' : ''}${code.code}'];
 
+/// The furthest time, either side of 1970 in ms, that has a date.
+const _lastTime = 8640000000000000;
+
+/// When each used code of [codes] was, one to a line: the code, then the time in UTC in the ISO 8601 form.
+List<String> usedOnLines(List<BackupCode> codes) => [
+  for (final code in codes)
+    if (code.usedAt case final at?)
+      '${code.code} ${at.abs() > _lastTime ? at : DateTime.fromMillisecondsSinceEpoch(at, isUtc: true).toIso8601String()}',
+];
+
+/// [codes] with the times [value] says ([usedOnLines]), or null when a line of it says none or names no code of them.
+List<BackupCode>? datedCodes(List<BackupCode> codes, String value) {
+  final held = {for (final code in codes) code.code};
+  final times = <String, int>{};
+  for (final line in value.split(lineBreak)) {
+    final space = line.trim().lastIndexOf(' ');
+    if (space < 0) return null;
+    final code = line.trim().substring(0, space);
+    final said = line.trim().substring(space + 1);
+    final at = int.tryParse(said) ?? (said.endsWith('Z') ? DateTime.tryParse(said)?.millisecondsSinceEpoch : null);
+    if (at == null || !held.contains(code)) return null;
+    times[code] = at;
+  }
+  return [
+    for (final code in codes) times.containsKey(code.code) ? code.copyWith(usedAt: times[code.code]) : code,
+  ];
+}
+
 final _codesWords = RegExp(r'(?<![a-z0-9])(?:recovery codes?|backup codes?|codes? de recuperation|codes? de secours)(?![a-z0-9])');
 final _serviceNoise = RegExp(r'(?<![a-z0-9])(?:recovery codes?|backup codes?|codes? de recuperation|codes? de secours|2fa)(?![a-z0-9])');
 final _spaces = RegExp(r'\s+');

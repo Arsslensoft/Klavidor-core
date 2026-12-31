@@ -200,20 +200,27 @@ void main() {
   });
 
   group('what is deleted', () {
-    test('a used code\'s date is left out of the note, which reads back to the same code and mark', () async {
+    test('the dates codes were used on are kept in a hidden field, for every type, and read back', () async {
       const codes = BackupService(
         id: 'b',
         serviceName: 'Example',
         codes: [
           BackupCode(code: 'abcd-1234', used: true, usedAt: 1767571200000),
+          BackupCode(code: '1234 5678', used: true, usedAt: 1767571260500),
           BackupCode(code: 'efgh-5678'),
         ],
         addedAt: 1,
       );
+      const dates = 'abcd-1234 2026-01-05T00:00:00.000Z\n1234 5678 2026-01-05T00:01:00.500Z';
       final made = (await convert(codes, ConvertKind.note)).entry as SecureNote;
-      expect(made.text, '[x] abcd-1234\nefgh-5678');
+      expect(made.text, '[x] abcd-1234\n[x] 1234 5678\nefgh-5678');
+      expect([for (final field in made.fields) (field.name, field.value, field.kind)], [('usedOn', dates, CustomFieldKind.hidden)]);
       final back = (await convert(made, ConvertKind.backupCodes)).entry as BackupService;
-      expect([for (final code in back.codes) (code.code, code.used, code.usedAt)], [('abcd-1234', true, null), ('efgh-5678', false, null)]);
+      expect(back.codes, codes.codes);
+      expect(back.fields, isEmpty);
+      final login = (await convert(codes, ConvertKind.login)).entry as Login;
+      expect(login.fields.where((field) => field.name == 'usedOn').single.value, dates);
+      expect(((await convert(login, ConvertKind.backupCodes)).entry as BackupService).codes, codes.codes);
     });
   });
 

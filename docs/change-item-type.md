@@ -56,9 +56,8 @@ A value the new type has no place for becomes a custom field named by `ConvertLa
 goes to the note. Keys a model doesn't know stay with the old item and are never copied to another kind, as do earlier versions
 and previous passwords (`historyStays`). A note's files stay with the note (`filesStay`): the client keeps it.
 
-The one value that is not written anywhere is the date a recovery code was used (`usedAt`) when the codes become a note. The
-note keeps the code and its `[x]` mark; a date after it would be read back as one more code, so it stays with the old item only,
-and is gone if that is deleted.
+A recovery code's note line or field holds no date, so the times codes were used (`usedAt`) go to one hidden field, `usedOn`,
+a line per code: the code, then the time as `2026-01-05T00:00:00.000Z`. Reading the codes back puts each time on its code.
 
 ## For another implementation
 

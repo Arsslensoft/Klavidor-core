@@ -220,12 +220,19 @@ List<WebsiteRule> _takeRules(Reading reading) {
   return out;
 }
 
+/// When the codes were used, for a type whose codes keep no time.
+Value? _usedOn(Reading reading) {
+  final lines = usedOnLines(reading.codes);
+  return lines.isEmpty ? null : Value('usedOn', lines.join('\n'), secret: true);
+}
+
 /// The custom fields and note of a draft, once its form has taken what it has a place for.
 ({List<CustomField> fields, String? note}) _carried(Reading reading, ConvertLabel label) {
   final values = [
     ...reading.values,
     for (final rule in reading.rules) _ruleValue(rule),
     if (reading.codes.isNotEmpty) Value('codes', codeLines(reading.codes).join(', '), secret: true),
+    ?_usedOn(reading),
     if (reading.armour case final armour?) Value('privateKey', armour, secret: true),
     if (reading.certificate case final certificate?) Value('certificate', certificate),
   ];
@@ -364,6 +371,9 @@ SecureNote _note(Reading reading, _Making making) {
     }
     text = compose();
   }
+  if (_usedOn(reading) case final dates?) {
+    hidden.add(CustomField(name: dates.name(label), value: dates.value, kind: CustomFieldKind.hidden));
+  }
   return SecureNote(
     id: making.id,
     title: reading.source.title,
@@ -451,6 +461,8 @@ Built _backupCodes(Reading reading, _Making making) {
     codes = found.codes;
     found.lines.forEach(reading.text.drop);
   }
+  final dated = reading.fieldIndex('usedOn', (value) => datedCodes(codes, value) != null);
+  if (dated >= 0) codes = datedCodes(codes, reading.fields.removeAt(dated).value)!;
   final title = reading.source.title;
   final carried = _carried(reading, making.label);
   final entry = BackupService(
