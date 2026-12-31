@@ -515,6 +515,13 @@ void main() {
       expect([for (final kept in key.fields) kept.value], [field.value]);
     });
 
+    test('a PGP key takes no expiry from the note', () async {
+      final key = await keyOf('${keyFixture('gnupg/ed25519.secret.asc')}\nexpires: 2030-01-01');
+      expect(key.expiresOn, isNull);
+      expect(key.note, 'expires: 2030-01-01');
+      expect((await keyOf('$pkcs8\nexpires: 2030-01-01')).expiresOn, '2030-01-01');
+    });
+
     test('only the key\'s own certificate is taken', () async {
       final certificate = keyFixture('openssl/p256.cert.pem');
       final other = (await keyOf('$pkcs8\n$certificate'));

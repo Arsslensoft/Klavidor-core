@@ -685,7 +685,8 @@ Future<VaultKey> _key(Reading reading, _Making making, String? passphrase) async
   if (reading.take('keyKind', valid: (value) => value.toLowerCase() == KeyKind.ssh) != null && key.kind != crypto.KeyKind.pgp) {
     key = key.withKind(crypto.KeyKind.ssh);
   }
-  final expiresOn = reading.take('expires', valid: isIsoDate);
+  // A PGP key's expiry is inside the key: a date said about it stays where it is
+  final expiresOn = key.kind == crypto.KeyKind.pgp ? null : reading.take('expires', valid: isIsoDate);
   final certificate = found.certificate;
   final title = reading.source.title;
   final comment = key.comment?.trim() ?? '';
