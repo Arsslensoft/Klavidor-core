@@ -24,6 +24,7 @@ import '../../../crypto/account/encoding.dart';
 import '../../../crypto/bytes.dart' show randomBytes;
 import 'km_api.dart' show KmProofs;
 import 'km_device_key.dart';
+import 'km_device_proof.dart' show KmSecondKeyStore;
 
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const _dayName = '(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)';
@@ -60,9 +61,16 @@ const dpopClockTolerance = Duration(seconds: 60);
 
 /// Makes the proofs one device key signs. Nonces and clock offsets are kept per server (scheme, host and port).
 class KmDpop implements KmProofs {
-  KmDpop(this.key, {this.clock = DateTime.now, this.newJti = _randomJti});
+  KmDpop(this.key, {this.clock = DateTime.now, this.newJti = _randomJti, this.second});
 
   final DeviceKey key;
+
+  /// Where the second key of [key] is kept (`km_device_proof.dart`); null signs nothing beside the proofs.
+  final KmSecondKeyStore? second;
+
+  /// The hash of the second key the server last answered tokens to, as the session keeps it; null while this device is
+  /// not enrolled.
+  String? secondKeyHash;
   final DateTime Function() clock;
 
   /// A fresh `jti` for each proof; tests pass a counter.

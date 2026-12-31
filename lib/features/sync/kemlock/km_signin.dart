@@ -51,6 +51,7 @@ import 'km_account.dart';
 import 'km_account_changes.dart' show KmAccountError;
 import 'km_api.dart';
 import 'km_auth_api.dart';
+import 'km_device_proof.dart';
 import 'km_marks.dart';
 import 'km_session.dart';
 import 'km_trust.dart';
@@ -968,7 +969,10 @@ class KmSignIn {
   }
 
   Future<KmSignInStep> _afterGrant(KmGrant grant) async {
-    final session = KmSession(userId: grant.userId, deviceId: grant.deviceId, tokens: grant.tokens, deviceKey: deviceKey);
+    final session = kmWithSecondKey(
+      KmSession(userId: grant.userId, deviceId: grant.deviceId, tokens: grant.tokens, deviceKey: deviceKey),
+      api.proofs,
+    );
     try {
       final KmSignInStep step;
       if (_route == _Route.opaque) {
