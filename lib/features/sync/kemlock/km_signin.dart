@@ -1239,8 +1239,8 @@ class KmSignIn {
 
   /// Opens the account with this phone's trusted-device key, or returns null when the phone is not trusted
   /// (no copy, or no key for it) so the sign-in goes on to an approval or the password. A copy the phone
-  /// can't open throws a [KmTrustUnreadable]. [move] false leaves the trust's copy as it is ([KmTrust.openAfterSso]).
-  Future<KmAccount?> openWithTrust(KmSession session, KmTrust trust, String tag, {bool move = true}) async {
+  /// can't open throws a [KmTrustUnreadable]. [mayMove] says whether the trust's copy may move ([KmTrust.openAfterSso]).
+  Future<KmAccount?> openWithTrust(KmSession session, KmTrust trust, String tag, {Future<bool> Function()? mayMove}) async {
     final material = await _checkedMaterial(session);
     final root = await trust.openAfterSso(
       api: api,
@@ -1250,7 +1250,7 @@ class KmSignIn {
       accountId: uuidBytes(session.userId),
       deviceId: uuidBytes(session.deviceId),
       keyVersion: material.keyVersion,
-      move: move,
+      mayMove: mayMove,
     );
     if (root == null) return null;
     try {

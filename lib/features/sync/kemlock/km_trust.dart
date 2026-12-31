@@ -313,6 +313,8 @@ class KmTrust {
     }
   }
 
+  static Future<bool> _may(Future<bool> Function()? mayMove) async => mayMove == null || await mayMove();
+
   /// Deletes every key of [tag] but [kept], whose copy the server holds.
   Future<void> _deleteAllBut(String tag, String kept) async {
     for (final candidate in kmTrustTags(tag)) {
@@ -325,11 +327,19 @@ class KmTrust {
     }
   }
 
-  /// [_deleteAllBut] once the server is read to hold [blob], the copy made under [kept], and [kept] can still be used.
-  /// Short of either, every key stays.
-  Future<void> _keepOnly(KmApi api, Uri server, String token, String tag, String kept, Uint8List blob) async {
+  /// [_deleteAllBut] once the server is read to hold [blob], the copy made under [kept], [kept] can still be used and
+  /// [mayMove] still says so. Short of any, every key stays.
+  Future<void> _keepOnly(
+    KmApi api,
+    Uri server,
+    String token,
+    String tag,
+    String kept,
+    Uint8List blob,
+    Future<bool> Function()? mayMove,
+  ) async {
     final held = await api.keyCopy(server, token);
-    if (held == null || !constantTimeEquals(held.wrappedKey, blob) || !await wrapper.usable(kept)) return;
+    if (held == null || !constantTimeEquals(held.wrappedKey, blob) || !await wrapper.usable(kept) || !await _may(mayMove)) return;
     await _deleteAllBut(tag, kept);
   }
 
@@ -348,6 +358,9 @@ class KmTrust {
   /// server holds was made with, and that one goes only once the new copy is stored: a run cut short at any point
   /// leaves a copy this phone opens. A version 3 copy says which key is its own. With two `trust2.` keys already
   /// there, left by such a run, the stored copy goes first, since telling which of them opens it would ask the person.
+  ///
+  /// [mayMove] is asked once no other change of the keys is under way, for a caller the person didn't ask: false while
+  /// a replacement of the account's keys may still need one of them, and then nothing is made or deleted.
   Future<void> trust({
     required KmApi api,
     required Uri server,
@@ -357,6 +370,7 @@ class KmTrust {
     required List<int> accountId,
     required List<int> deviceId,
     required int keyVersion,
+    Future<bool> Function()? mayMove,
   }) => _oneAtATime(
     () => _trust(
       api: api,
@@ -367,6 +381,7 @@ class KmTrust {
       accountId: accountId,
       deviceId: deviceId,
       keyVersion: keyVersion,
+      mayMove: mayMove,
     ),
   );
 
@@ -379,7 +394,9 @@ class KmTrust {
     required List<int> accountId,
     required List<int> deviceId,
     required int keyVersion,
+    Future<bool> Function()? mayMove,
   }) async {
+    if (!await _may(mayMove)) return;
     final newest = _makesNewest(tag);
     final [first, second] = _current(tag);
     // Asked before any key is made: a server that can't be reached leaves the phone as it was
@@ -396,10 +413,11 @@ class KmTrust {
     };
     final blob = await seal(tag: next, rootKey: rootKey, accountId: accountId, deviceId: deviceId, keyVersion: keyVersion);
     await _upload(api, server, token, next, blob, keyVersion);
+    if (!await _may(mayMove)) return;
     await dropSpare(tag, next);
     if (!newest || (await _present(_older(tag))).isEmpty) return;
     try {
-      await _keepOnly(api, server, token, tag, next, blob);
+      await _keepOnly(api, server, token, tag, next, blob, mayMove);
     } catch (_) {
       // The phone is trusted all the same; [moveToTrust3] deletes the older keys another time
     }
@@ -415,6 +433,9 @@ class KmTrust {
   /// nothing to one that asks for the person, and deletes the old key. A phone that can't hold such a key (it has no
   /// screen lock) keeps the old one: the account may have no password to fall back on. A trust removed since, with no
   /// copy on the server, only loses its old key.
+  ///
+  /// [mayMove] is asked once no other change of the keys is under way, and again before a key is deleted: false while a
+  /// replacement of the account's keys may still need one of them.
   Future<void> upgrade({
     required KmApi api,
     required Uri server,
@@ -424,6 +445,7 @@ class KmTrust {
     required List<int> accountId,
     required List<int> deviceId,
     required int keyVersion,
+    Future<bool> Function()? mayMove,
   }) async {
     if (_makesNewest(tag)) {
       return moveToTrust3(
@@ -435,11 +457,12 @@ class KmTrust {
         accountId: accountId,
         deviceId: deviceId,
         keyVersion: keyVersion,
+        mayMove: mayMove,
       );
     }
     return _oneAtATime<void>(() async {
       final older = await _present(_older(tag));
-      if (older.isEmpty) return;
+      if (older.isEmpty || !await _may(mayMove)) return;
       final copy = await api.keyCopy(server, token);
       if (copy != null && await _anyOpens(older, copy.wrappedKey)) {
         try {
@@ -452,11 +475,13 @@ class KmTrust {
             accountId: accountId,
             deviceId: deviceId,
             keyVersion: keyVersion,
+            mayMove: mayMove,
           );
         } on KmTrustUnavailable {
           return;
         }
       }
+      if (!await _may(mayMove)) return;
       for (final candidate in older) {
         await wrapper.delete(candidate);
       }
@@ -464,8 +489,8 @@ class KmTrust {
   }
 
   /// Moves a trusted phone's copy to a version 3 key. [rootKey] is the open account's, so nothing is opened and the
-  /// person is asked nothing: an `unwrap` here could be cancelled, which would read as a key that doesn't work. Not to
-  /// be called while the account's keys are being replaced.
+  /// person is asked nothing: an `unwrap` here could be cancelled, which would read as a key that doesn't work.
+  /// [mayMove] is as for [upgrade].
   ///
   /// The order makes every step safe to cut short. No copy on the server: the trust was removed, and the keys go. A
   /// version 3 copy: an earlier run got that far, and the other keys go, once the one it names is usable; when it
@@ -482,10 +507,12 @@ class KmTrust {
     required List<int> accountId,
     required List<int> deviceId,
     required int keyVersion,
+    Future<bool> Function()? mayMove,
   }) => _oneAtATime<void>(() async {
-    if (!_makesNewest(tag) || (await _present(_older(tag))).isEmpty) return;
+    if (!_makesNewest(tag) || (await _present(_older(tag))).isEmpty || !await _may(mayMove)) return;
     final stored = await api.keyCopy(server, token);
     if (stored == null) {
+      if (!await _may(mayMove)) return;
       for (final candidate in kmTrustTags(tag)) {
         await wrapper.delete(candidate);
       }
@@ -496,7 +523,7 @@ class KmTrust {
     if (_namedSlot(stored.wrappedKey) case final named?) {
       final kept = slots[named - 1];
       if (await wrapper.usable(kept)) {
-        await _deleteAllBut(tag, kept);
+        if (await _may(mayMove)) await _deleteAllBut(tag, kept);
         return;
       }
       // The server's copy opens with no key here. The other slot is named by nothing
@@ -513,7 +540,7 @@ class KmTrust {
       return;
     }
     await _upload(api, server, token, next, blob, keyVersion);
-    await _keepOnly(api, server, token, tag, next, blob);
+    await _keepOnly(api, server, token, tag, next, blob, mayMove);
   });
 
   /// Whether one of the keys of an earlier version under [tags] opens the hardware's wrap in [blob]. It asks
@@ -534,8 +561,7 @@ class KmTrust {
   /// After SSO: fetches this device's copy and opens the root with it, or null when the phone is not
   /// trusted (no copy, or no key for it), so the sign-in goes on to an approval or the password.
   /// A copy this phone can't open throws a [KmTrustUnreadable], and a person who doesn't confirm it's
-  /// them a [KmTrustCancelled]. A copy an earlier version's key opened is moved ([upgrade]). [move] false leaves a
-  /// version 3 move for later, as while a replacement of the account's keys is under way.
+  /// them a [KmTrustCancelled]. A copy an earlier version's key opened is moved ([upgrade], which [mayMove] is for).
   Future<Uint8List?> openAfterSso({
     required KmApi api,
     required Uri server,
@@ -544,14 +570,15 @@ class KmTrust {
     required List<int> accountId,
     required List<int> deviceId,
     required int keyVersion,
-    bool move = true,
+    Future<bool> Function()? mayMove,
   }) async {
     if (!await holdsKey(tag)) return null;
     final copy = await api.keyCopy(server, token);
     if (copy == null) return null;
     final root = await open(tag: tag, blob: copy.wrappedKey, accountId: accountId, deviceId: deviceId, keyVersion: keyVersion);
-    if (move || !_makesNewest(tag)) {
-      try {
+    try {
+      // The copy opened, so only a move from an earlier key is left
+      if (await needsUpgrade(tag)) {
         await upgrade(
           api: api,
           server: server,
@@ -561,10 +588,11 @@ class KmTrust {
           accountId: accountId,
           deviceId: deviceId,
           keyVersion: keyVersion,
+          mayMove: mayMove,
         );
-      } catch (_) {
-        // The account opens all the same, and the move is tried again later
       }
+    } catch (_) {
+      // The account opens all the same, and the move is tried again later
     }
     return root;
   }

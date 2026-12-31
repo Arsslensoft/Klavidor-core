@@ -559,7 +559,7 @@ void main() {
         accountId: _account,
         deviceId: _device,
         keyVersion: 1,
-        move: false,
+        mayMove: () async => false,
       );
 
       expect(root, _root);
@@ -591,6 +591,47 @@ void main() {
       expect(sealed!.made, first);
       expect(sealed.spare, [old]);
       expect(sealed.blob.sublist(94, 96), [3, 1]);
+      expect(await opened(), _root);
+    });
+
+    test('a replacement that began while the move waited its turn leaves its key and the older ones', () async {
+      var pending = false;
+      final sealing = trust.sealBeside(tag: _tag, rootKey: _root, accountId: _account, deviceId: _device, keyVersion: 2);
+      final moving = trust.moveToTrust3(
+        api: api,
+        server: FakeKemlockServer.url,
+        token: token,
+        tag: _tag,
+        rootKey: _root,
+        accountId: _account,
+        deviceId: _device,
+        keyVersion: 1,
+        mayMove: () async => !pending,
+      );
+      pending = true;
+      final sealed = await sealing;
+      await moving;
+
+      expect(uploads(), 0);
+      expect(keys.keys.keys, unorderedEquals([old, sealed!.made]));
+    });
+
+    test('a replacement that began during the move stops it before any key goes', () async {
+      var asked = 0;
+
+      await trust.moveToTrust3(
+        api: api,
+        server: FakeKemlockServer.url,
+        token: token,
+        tag: _tag,
+        rootKey: _root,
+        accountId: _account,
+        deviceId: _device,
+        keyVersion: 1,
+        mayMove: () async => ++asked == 1,
+      );
+
+      expect(keys.keys.keys, unorderedEquals([old, first]));
       expect(await opened(), _root);
     });
 
