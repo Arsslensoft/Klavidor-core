@@ -1,0 +1,419 @@
+@TestOn('vm')
+library;
+
+import 'dart:convert';
+
+import 'package:kemlock_core/crypto/keys/keys.dart' as crypto;
+import 'package:kemlock_core/features/convert/convert.dart';
+import 'package:kemlock_core/features/keys/key_bridge.dart';
+import 'package:kemlock_core/models/backup_service.dart';
+import 'package:kemlock_core/models/contact.dart';
+import 'package:kemlock_core/models/custom_field.dart';
+import 'package:kemlock_core/models/identity.dart';
+import 'package:kemlock_core/models/login.dart';
+import 'package:kemlock_core/models/otp_account.dart';
+import 'package:kemlock_core/models/passkey.dart';
+import 'package:kemlock_core/models/payment_card.dart';
+import 'package:kemlock_core/models/safe_code.dart';
+import 'package:kemlock_core/models/secure_note.dart';
+import 'package:kemlock_core/models/vault_entry.dart';
+import 'package:kemlock_core/models/vault_file.dart';
+import 'package:kemlock_core/models/vault_key.dart';
+import 'package:test/test.dart';
+
+import 'samples.dart';
+
+const _secret = 'JBSWY3DPEHPK3PXP';
+const _uri = 'otpauth://totp/Example:ada?secret=$_secret&issuer=Example';
+
+Future<List<ConvertKind>> _kinds(VaultEntry<Object?> entry) async => [for (final target in await convertTargets(entry)) target.kind];
+
+Future<List<ConvertKind>> _suggested(VaultEntry<Object?> entry) async => [
+  for (final target in await convertTargets(entry))
+    if (target.suggested) target.kind,
+];
+
+Matcher _fails(ConvertProblem problem) => throwsA(isA<ConvertException>().having((error) => error.problem, 'problem', problem));
+
+/// Every text the draft holds, so that a value can be looked for wherever it went.
+String _everything(VaultEntry<Object?> entry) => jsonEncode(entry.toJson());
+
+const _editable = {
+  ConvertKind.login,
+  ConvertKind.note,
+  ConvertKind.code,
+  ConvertKind.backupCodes,
+  ConvertKind.card,
+  ConvertKind.identity,
+  ConvertKind.contact,
+  ConvertKind.key,
+};
+
+void main() {
+  final pkcs8 = keyFixture('openssl/ed25519.pkcs8.pem');
+  final openssh = keyFixture('openssh/ed25519');
+  final protected = keyFixture('openssh/ed25519.protected');
+
+  group('every pair of types', () {
+    const colour = CustomField(name: 'Colour', value: 'teal', kind: CustomFieldKind.text);
+    const otp = CustomField(name: '2FA', value: _uri, kind: CustomFieldKind.hidden);
+    final ssh = CustomField(name: 'SSH', value: openssh, kind: CustomFieldKind.hidden);
+    final all = [colour, otp, ssh];
+
+    Future<void> keepsEverything(VaultEntry<Object?> source, List<String> values) async {
+      final targets = await _kinds(source);
+      expect(targets.toSet(), _editable.difference({convertKindOf(source)}));
+      for (final to in targets) {
+        final draft = (await convert(source, to)).entry;
+        expect(convertKindOf(draft), to);
+        expect(draft.id, 'new');
+        expect(draft.links, isEmpty);
+        final held = _everything(draft);
+        for (final value in [...values, 'teal']) {
+          expect(held, contains(value), reason: '${convertKindOf(source)!.name} to ${to.name} lost $value');
+        }
+      }
+    }
+
+    test('from a login', () async {
+      await keepsEverything(
+        Login(
+          id: 'l',
+          name: 'Sample',
+          username: 'ada@example.com',
+          password: 'made-up-password',
+          websites: const ['site.example'],
+          note: 'bluedoor',
+          addedAt: 1,
+          fields: all,
+        ),
+        ['ada@example.com', 'made-up-password', 'site.example', 'bluedoor'],
+      );
+    });
+
+    test('from a note', () async {
+      await keepsEverything(SecureNote(id: 'n', title: 'Sample', text: 'bluedoor', addedAt: 1, fields: all), ['bluedoor']);
+    });
+
+    test('from a code', () async {
+      await keepsEverything(
+        OtpAccount(id: 'o', issuer: 'Example', label: 'ada', secret: _secret, note: 'bluedoor', addedAt: 1, fields: [colour, ssh]),
+        ['Example', 'ada', _secret, 'bluedoor'],
+      );
+    });
+
+    test('from recovery codes', () async {
+      await keepsEverything(
+        BackupService(
+          id: 'b',
+          serviceName: 'Example',
+          codes: const [
+            BackupCode(code: 'abcd-1234'),
+            BackupCode(code: 'efgh-5678', used: true),
+          ],
+          websites: const ['site.example'],
+          note: 'bluedoor',
+          addedAt: 1,
+          fields: all,
+        ),
+        ['Example', 'abcd-1234', 'efgh-5678', 'site.example', 'bluedoor'],
+      );
+    });
+
+    test('from a card', () async {
+      await keepsEverything(
+        PaymentCard(
+          id: 'c',
+          name: 'Sample',
+          cardholder: 'Ada Lovelace',
+          number: '4111111111111111',
+          expMonth: 5,
+          expYear: 2029,
+          code: '987',
+          pin: '4321',
+          note: 'bluedoor',
+          addedAt: 1,
+          fields: all,
+        ),
+        ['Ada', 'Lovelace', '4111111111111111', '2029', '987', '4321', 'bluedoor'],
+      );
+    });
+
+    test('from an identity', () async {
+      await keepsEverything(
+        Identity(
+          id: 'i',
+          name: 'Sample',
+          givenName: 'Grace',
+          familyName: 'Hopper',
+          company: 'Navy',
+          email: 'grace@example.com',
+          phone: '+1 555 0100',
+          address: const IdentityAddress(lines: ['1 Harbor Way'], city: 'Arlington'),
+          documents: const [IdentityDocument(id: 'd', type: 'passport', number: 'X1234567')],
+          note: 'bluedoor',
+          addedAt: 1,
+          fields: all,
+        ),
+        ['Grace', 'Hopper', 'Navy', 'grace@example.com', '+1 555 0100', '1 Harbor Way', 'Arlington', 'X1234567', 'bluedoor'],
+      );
+    });
+
+    test('from a contact', () async {
+      await keepsEverything(
+        Contact(
+          id: 'p',
+          name: 'Sample',
+          source: ContactSource.manual,
+          company: 'Navy',
+          email: 'grace@example.com',
+          phone: '+1 555 0100',
+          address: 'Dock 4\nArlington',
+          note: 'bluedoor',
+          addedAt: 1,
+          fields: all,
+        ),
+        ['Navy', 'grace@example.com', '+1 555 0100', 'Dock 4', 'Arlington', 'bluedoor'],
+      );
+    });
+
+    test('from a key', () async {
+      final key = vaultKeyOf(
+        await crypto.readPrivateKey(pkcs8),
+        id: 'k',
+        name: 'Sample',
+        origin: KeyOrigin.imported,
+      ).copyWith(note: 'bluedoor', addedAt: 1, fields: [colour, otp]);
+      await keepsEverything(key, ['PRIVATE KEY', 'bluedoor']);
+    });
+
+    test('from a safe code, which only becomes a note', () async {
+      const code = SafeCode(id: 's', name: 'Family', secret: _secret, addedAt: 1);
+      expect(await _kinds(code), [ConvertKind.note]);
+      expect(_everything((await convert(code, ConvertKind.note)).entry), contains(_secret));
+      expect(convert(code, ConvertKind.login), _fails(ConvertProblem.notConvertible));
+    });
+  });
+
+  group('what is not changed', () {
+    test('a file and a passkey', () async {
+      for (final entry in <VaultEntry<Object?>>[
+        VaultFile.fromJson(const {'id': 'f', 'name': 'a.txt'}),
+        Passkey.fromJson(const {'id': 'y'}),
+      ]) {
+        expect(await convertTargets(entry), isEmpty);
+        expect(convert(entry, ConvertKind.note), _fails(ConvertProblem.notConvertible));
+      }
+    });
+
+    test('an item in the Trash, and a type to itself', () async {
+      const trashed = SecureNote(id: 'n', title: 'Old', addedAt: 1, trashedAt: 5);
+      expect(await convertTargets(trashed), isEmpty);
+      expect(convert(trashed, ConvertKind.login), _fails(ConvertProblem.notConvertible));
+      expect(convert(note('x'), ConvertKind.note), _fails(ConvertProblem.notConvertible));
+      expect(convert(note('x'), ConvertKind.file), _fails(ConvertProblem.notConvertible));
+    });
+
+    test('an item of a space stays in it, and is no contact', () async {
+      const shared = SecureNote(id: 'n', title: 'Sample', text: 'x', spaceId: 'family', addedAt: 1);
+      expect(await _kinds(shared), isNot(contains(ConvertKind.contact)));
+      expect(convert(shared, ConvertKind.contact), _fails(ConvertProblem.notConvertible));
+      expect((await convert(shared, ConvertKind.login)).entry.spaceId, 'family');
+    });
+
+    test('a note with files says they stay', () async {
+      final filed = SecureNote.fromJson(const {
+        'id': 'n',
+        'title': 'Sample',
+        'text': 'x',
+        'addedAt': 1,
+        'attachments': [
+          {'id': 'f1', 'name': 'a.txt', 'size': 1},
+        ],
+      });
+      expect((await convert(filed, ConvertKind.login)).notices, {ConvertNotice.filesStay});
+    });
+  });
+
+  group('prose', () {
+    final prose = note('Meet me at the station on Friday.\nBring the blue folder, room 2042, and call 06 12 34 56 78.');
+
+    test('is no code, key, card or password', () async {
+      expect(await _kinds(prose), isNot(anyOf(contains(ConvertKind.code), contains(ConvertKind.key))));
+      expect(await _suggested(prose), isEmpty);
+      expect(((await convert(prose, ConvertKind.login)).entry as Login).password, isNull);
+      expect(((await convert(prose, ConvertKind.card)).entry as PaymentCard).number, isNull);
+      expect(convert(prose, ConvertKind.code), _fails(ConvertProblem.nothingFound));
+      expect(convert(prose, ConvertKind.key), _fails(ConvertProblem.nothingFound));
+    });
+
+    test('a long word is no secret', () async {
+      for (final word in ['internationalisation', 'Supercalifragilistic', 'ABCDEFG']) {
+        expect(await _kinds(note(word)), isNot(contains(ConvertKind.code)), reason: word);
+      }
+    });
+
+    test('a huge note is read in reasonable time', () async {
+      final huge = note('${'word ' * 40000}\n${'1234 ' * 20000}\n${'A' * 100000}\n${'-----BEGIN ' * 2000}');
+      await convertTargets(huge);
+    });
+  });
+
+  group('detection', () {
+    test('suggested types come first', () async {
+      final targets = await convertTargets(note('username: ada\npassword: made-up-password'));
+      expect(targets.first, const ConvertTarget(ConvertKind.login, suggested: true));
+      expect(targets.where((target) => target.suggested), hasLength(1));
+    });
+
+    test('recovery codes, a card, a code and an identity are each suggested', () async {
+      expect(await _suggested(note('abcd-1234\nefgh-5678')), [ConvertKind.backupCodes]);
+      expect(await _suggested(note('4111 1111 1111 1111 05/29')), [ConvertKind.card]);
+      expect(await _suggested(note(_uri)), [ConvertKind.code]);
+      expect(await _suggested(note('First name: Ada\nLast name: Lovelace')), [ConvertKind.identity]);
+    });
+
+    test('an otpauth address in a sentence is taken and the sentence stays', () async {
+      final code = (await convert(note('Scan this $_uri today'), ConvertKind.code)).entry as OtpAccount;
+      expect(code.secret, _secret);
+      expect(code.note, 'Scan this today');
+    });
+
+    test('labels are the client\'s own too', () async {
+      String french(String key) => key == 'password' ? 'Sésame' : key;
+      final login = (await convert(note('sésame : made-up-password'), ConvertKind.login, label: french)).entry as Login;
+      expect(login.password, 'made-up-password');
+      const card = PaymentCard(id: 'c', name: 'Sample', pin: '4321', addedAt: 1);
+      final draft = (await convert(card, ConvertKind.login, label: (key) => key.toUpperCase())).entry as Login;
+      expect(draft.fields.single.name, 'PIN');
+      expect(draft.fields.single.kind, CustomFieldKind.hidden);
+    });
+  });
+
+  group('keys', () {
+    Future<VaultKey> keyOf(String text, {String? passphrase}) async =>
+        (await convert(note(text), ConvertKind.key, passphrase: passphrase)).entry as VaultKey;
+
+    test('a PEM inside prose, which stays as the note', () async {
+      final key = await keyOf('The server key:\n\n$pkcs8\nKeep it safe.');
+      expect(key.algorithm, 'ed25519');
+      expect(key.name, 'Sample');
+      expect(key.note, 'The server key:\n\nKeep it safe.');
+    });
+
+    test('base64 without markers, wrapped and unwrapped', () async {
+      final wrapped = bodyLines(openssh);
+      expect(wrapped.length, greaterThan(1));
+      for (final text in [wrapped.join('\n'), wrapped.join(), 'server key\n\n${wrapped.join('\n')}\n\nkeep', bodyLines(pkcs8).join()]) {
+        final key = await keyOf(text);
+        expect(key.algorithm, 'ed25519', reason: text);
+      }
+      expect((await keyOf('server key\n\n${wrapped.join('\n')}\n\nkeep')).note, 'server key\n\nkeep');
+    });
+
+    test('base64 of a PEM', () async {
+      final key = await keyOf('key: ${base64.encode(utf8.encode(openssh))}');
+      expect(key.kind, KeyKind.ssh);
+    });
+
+    test('an encrypted key asks for its passphrase', () async {
+      final source = note('the key\n$protected');
+      expect(await _suggested(source), [ConvertKind.key]);
+      expect(convert(source, ConvertKind.key), _fails(ConvertProblem.passphraseNeeded));
+      expect(convert(source, ConvertKind.key, passphrase: ''), _fails(ConvertProblem.passphraseNeeded));
+      expect(convert(source, ConvertKind.key, passphrase: 'not it'), _fails(ConvertProblem.wrongPassphrase));
+      final key = await keyOf('the key\n$protected', passphrase: passphrase);
+      expect(key.algorithm, 'ed25519');
+      expect(key.note, 'the key');
+    });
+
+    test('a public key alone is no key item', () async {
+      for (final public in [keyFixture('openssh/ed25519.pub'), keyFixture('openssl/ed25519.spki.pem')]) {
+        final source = note(public);
+        expect(await _kinds(source), isNot(contains(ConvertKind.key)));
+        expect(convert(source, ConvertKind.key), _fails(ConvertProblem.nothingFound));
+      }
+    });
+
+    test('an error holds nothing of the item', () async {
+      try {
+        await convert(note(protected), ConvertKind.key, passphrase: 'a secret guess');
+        fail('the passphrase is wrong');
+      } on ConvertException catch (error) {
+        expect('$error', 'ConvertException: wrongPassphrase');
+      }
+    });
+  });
+
+  group('a note and back', () {
+    test('recovery codes', () async {
+      const codes = BackupService(
+        id: 'b',
+        serviceName: 'Example',
+        codes: [
+          BackupCode(code: 'abcd-1234'),
+          BackupCode(code: '1234 5678', used: true),
+        ],
+        note: 'In the drawer.',
+        addedAt: 1,
+      );
+      final made = (await convert(codes, ConvertKind.note)).entry;
+      final back = (await convert(made, ConvertKind.backupCodes)).entry as BackupService;
+      expect(back.serviceName, 'Example');
+      expect(back.codes, codes.codes);
+      expect(back.note, 'In the drawer.');
+    });
+
+    test('a key', () async {
+      for (final pem in [pkcs8, openssh]) {
+        final key = vaultKeyOf(
+          await crypto.readPrivateKey(pem),
+          id: 'k',
+          name: 'Deploy',
+          origin: KeyOrigin.imported,
+        ).copyWith(note: 'For the server.', addedAt: 1);
+        final made = (await convert(key, ConvertKind.note)).entry as SecureNote;
+        expect(made.text, contains('PRIVATE KEY'));
+        final back = (await convert(made, ConvertKind.key)).entry as VaultKey;
+        expect(back.kind, key.kind);
+        expect(back.algorithm, key.algorithm);
+        expect(back.publicKey, key.publicKey);
+        expect(back.name, 'Deploy');
+        expect(back.note, 'For the server.');
+      }
+    });
+
+    test('a certificate keeps its certificate', () async {
+      final certificate = keyFixture('openssl/p256.cert.pem');
+      final key = vaultKeyOf(
+        await crypto.readPrivateKey(keyFixture('openssl/p256.pkcs8.pem')),
+        id: 'k',
+        name: 'Web',
+        origin: KeyOrigin.imported,
+      ).copyWith(addedAt: 1, extra: {'certificate': certificate});
+      final made = (await convert(key, ConvertKind.note)).entry as SecureNote;
+      expect(made.text, contains('BEGIN CERTIFICATE'));
+      final back = (await convert(made, ConvertKind.key)).entry as VaultKey;
+      expect(back.extra['certificate'], certificate);
+      expect(back.note, isNull);
+    });
+
+    test('a code', () async {
+      const code = OtpAccount(
+        id: 'o',
+        type: OtpType.totp,
+        issuer: 'Example',
+        label: 'ada',
+        secret: _secret,
+        algorithm: 'SHA256',
+        digits: 8,
+        period: 60,
+        tags: ['work'],
+        addedAt: 1,
+      );
+      final made = (await convert(code, ConvertKind.note)).entry;
+      final back = (await convert(made, ConvertKind.code)).entry as OtpAccount;
+      expect(back.toJson(), {...code.toJson(), 'id': 'new', 'addedAt': now});
+    });
+  });
+}
