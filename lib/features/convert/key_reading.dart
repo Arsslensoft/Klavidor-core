@@ -223,25 +223,14 @@ String? _certificateIn(String text) => _blocks(text).firstWhereOrNull((block) =>
 FoundKey _withCertificate(crypto.ParsedKey key, _Candidate candidate, List<CustomField> fields) {
   if (key.kind == crypto.KeyKind.ssh || key.kind == crypto.KeyKind.pgp) return FoundKey(key, text: candidate.text, field: candidate.field);
   if (_certificateIn(candidate.text) case final certificate?) {
-    return FoundKey(
-      key,
-      text: _withoutBlock(candidate.text, certificate),
-      field: candidate.field,
-      certificate: _unescaped(certificate),
-    );
+    return FoundKey(key, text: _withoutBlock(candidate.text, certificate), field: candidate.field, certificate: _unescaped(certificate));
   }
   for (final (index, field) in fields.indexed) {
     if (index == candidate.field || !field.isEditable || field.isAdmin || field.value.length > _maxKeyText) continue;
     // Only a field that is a certificate and nothing else is taken
     final certificate = _certificateIn(field.value);
     if (certificate != null && _isOnly(field.value.trim(), certificate)) {
-      return FoundKey(
-        key,
-        text: candidate.text,
-        field: candidate.field,
-        certificate: _unescaped(certificate),
-        certificateField: index,
-      );
+      return FoundKey(key, text: candidate.text, field: candidate.field, certificate: _unescaped(certificate), certificateField: index);
     }
   }
   return FoundKey(key, text: candidate.text, field: candidate.field);

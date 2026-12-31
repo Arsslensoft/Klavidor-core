@@ -338,10 +338,7 @@ void main() {
       final source = note('1234 5678   2345 6789\n3456 7890\t4567 8901\n5678 9012, 6789 0123', title: 'Codes de secours Google');
       final draft = (await convert(source, ConvertKind.backupCodes)).entry as BackupService;
       expect(draft.serviceName, 'Google');
-      expect(
-        [for (final code in draft.codes) code.code],
-        ['1234 5678', '2345 6789', '3456 7890', '4567 8901', '5678 9012', '6789 0123'],
-      );
+      expect([for (final code in draft.codes) code.code], ['1234 5678', '2345 6789', '3456 7890', '4567 8901', '5678 9012', '6789 0123']);
       expect(draft.note, isNull);
     });
 

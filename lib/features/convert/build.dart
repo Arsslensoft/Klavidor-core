@@ -94,8 +94,7 @@ class Reading {
   }
 
   /// Whether a custom field or a line of the note gives [key] a value.
-  bool says(String key, [bool Function(String value)? valid]) =>
-      fieldIndex(key, valid) >= 0 || text.has(names.of(key), valid: valid);
+  bool says(String key, [bool Function(String value)? valid]) => fieldIndex(key, valid) >= 0 || text.has(names.of(key), valid: valid);
 }
 
 /// A one-time secret found: an otpauth address read into [account], or a bare [secret]; [consume] takes it out of where it was.
