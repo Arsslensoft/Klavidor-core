@@ -436,6 +436,24 @@ void main() {
       expect(((await convert(note('2FA: $_uri'), ConvertKind.code)).entry as OtpAccount).note, isNull);
     });
 
+    test('a field used up keeps its name when the name says more', () async {
+      const work = CustomField(name: 'Work VPN', value: _uri, kind: CustomFieldKind.hidden);
+      const plain = CustomField(name: '2FA', value: _uri, kind: CustomFieldKind.hidden);
+      Future<String?> noteOf(CustomField field) async {
+        final source = SecureNote(id: 'n', title: 'Sample', text: 'Bring the badge.', addedAt: 1, fields: [field]);
+        return ((await convert(source, ConvertKind.code)).entry as OtpAccount).note;
+      }
+
+      expect(await noteOf(work), 'Bring the badge.\n\nWork VPN');
+      expect(await noteOf(plain), 'Bring the badge.');
+
+      final server = CustomField(name: 'Production server', value: keyFixture('openssl/ed25519.pkcs8.pem'), kind: CustomFieldKind.hidden);
+      final source = SecureNote(id: 'n', title: 'Sample', addedAt: 1, fields: [server]);
+      final key = (await convert(source, ConvertKind.key)).entry as VaultKey;
+      expect(key.note, 'Production server');
+      expect(key.fields, isEmpty);
+    });
+
     test('an otpauth address in a sentence is taken and the sentence stays', () async {
       final code = (await convert(note('Scan this $_uri today'), ConvertKind.code)).entry as OtpAccount;
       expect(code.secret, _secret);

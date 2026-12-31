@@ -55,6 +55,16 @@ class Reading {
   String? armour;
   String? certificate;
 
+  /// Words that go to the new item's note: the names of fields used up that said more than what they held.
+  final List<String> kept = [];
+
+  /// Takes the custom field at [index], whose value is now [key]'s; a name that isn't one of [key]'s stays in the note, before
+  /// the names [kept] holds from [at] on.
+  void use(int index, String key, {int? at}) {
+    final name = fields.removeAt(index).name.trim();
+    if (name.isNotEmpty && !names.says(name, key)) kept.insert(at ?? kept.length, name);
+  }
+
   /// The first custom field named [key] that [valid] takes, or -1.
   int fieldIndex(String key, [bool Function(String value)? valid]) =>
       fields.indexWhere((field) => readableField(field) && names.says(field.name, key) && (valid == null || valid(field.value)));
@@ -117,7 +127,7 @@ FoundOtp? findOtp(Reading reading) {
     if (otpUriIn(field.value) case final found?) {
       // A field that says more than the address stays
       final whole = found.end - found.start == field.value.trim().length;
-      return (account: found.account, secret: null, consume: () => whole ? fields.removeAt(index) : null);
+      return (account: found.account, secret: null, consume: () => whole ? reading.use(index, 'secret') : null);
     }
   }
   for (var i = 0; i < text.length; i++) {
@@ -140,7 +150,7 @@ FoundOtp? findOtp(Reading reading) {
   for (final (index, field) in fields.indexed) {
     if (!readableField(field) || !names.says(field.name, 'secret')) continue;
     if (secretIn(field.value, labelled: true) case final secret?) {
-      return (account: null, secret: secret, consume: () => fields.removeAt(index));
+      return (account: null, secret: secret, consume: () => reading.use(index, 'secret'));
     }
   }
   for (var i = 0; i < text.length; i++) {
@@ -196,7 +206,7 @@ Map<String, Object?> _marks(Reading reading) => {
       added.add(CustomField(name: name, value: value.value, kind: value.secret ? CustomFieldKind.hidden : CustomFieldKind.text));
     }
   }
-  final note = [reading.text.rest, ...long].where((part) => part.trim().isNotEmpty).join('\n\n');
+  final note = [reading.text.rest, reading.kept.join('\n'), ...long].where((part) => part.trim().isNotEmpty).join('\n\n');
   return (fields: [...reading.fields, ...added], note: note.isEmpty ? null : note);
 }
 
@@ -585,8 +595,14 @@ Future<VaultKey> _key(Reading reading, _Making making, String? passphrase) async
   final found = await findKey(reading.text.original, reading.fields, passphrase: passphrase);
   if (found == null) throw const ConvertException(ConvertProblem.nothingFound);
   reading.text = NoteText(found.text);
-  final used = [?found.field, ?found.certificateField]..sort((a, b) => b - a);
-  used.forEach(reading.fields.removeAt);
+  // The later field first, so that the earlier keeps its place
+  final used = [
+    if (found.field case final index?) (index: index, key: 'privateKey'),
+    if (found.certificateField case final index?) (index: index, key: 'certificate'),
+  ]..sort((a, b) => b.index - a.index);
+  for (final (:index, :key) in used) {
+    reading.use(index, key, at: 0);
+  }
   var key = found.key;
   if (reading.take('keyKind', valid: (value) => value.toLowerCase() == KeyKind.ssh) != null && key.kind != crypto.KeyKind.pgp) {
     key = key.withKind(crypto.KeyKind.ssh);
