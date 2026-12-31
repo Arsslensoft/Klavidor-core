@@ -44,6 +44,13 @@ order; its key is HKDF-SHA-256 as above but with the info
 shows it. Dart, Kotlin and Swift must each seal every record to its file,
 byte for byte, and open it.
 
+## The passkey page's second seal
+
+`webauthn-seal-2.json` is the server's `web/src/lib/webauthnSeal2.vector.json`,
+the same bytes, written by its `web/scripts/webauthn-seal-vector.mjs` (Node's
+own crypto) and never edited. The page's tests reproduce its `result` byte for
+byte and `km_webauthn_create_test.dart` opens it.
+
 ## ML-DSA passkeys
 
 `mldsa.json` holds ML-DSA-44, -65 and -87 passkey keys and what a provider builds from them, written once by

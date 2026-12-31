@@ -4,6 +4,7 @@ library;
 // Adding a security key or an account passkey through the connector page (`mode=create`): the page's address, the answer read from
 // the app's callback, and the routes that store what it made.
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:kemlock_core/crypto/account/encoding.dart';
@@ -46,6 +47,27 @@ Future<Uri> _sealed(Map<String, Object?> body, {String state = _state, String? q
 /// What a page that ignores `rk` answers: the plain form.
 Uri _plain(Map<String, Object?> body) => Uri.parse('kemlock://sso?result=${b64urlEncode(utf8.encode(jsonEncode(body)))}&state=$_state');
 
+/// The known answer of the second seal, the server's `web/src/lib/webauthnSeal2.vector.json`, which its page is held to as well.
+Map<String, Object?> _vector() {
+  final file = jsonDecode(File('test/fixtures/passkeys/webauthn-seal-2.json').readAsStringSync()) as Map<String, Object?>;
+  expect(file['format'], 'webauthn-seal');
+  expect(file['version'], 2);
+  return (file['cases']! as List<Object?>).single! as Map<String, Object?>;
+}
+
+Uint8List _hex(Object? text) {
+  final hex = text! as String;
+  return Uint8List.fromList([for (var i = 0; i < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)]);
+}
+
+/// The app's key of the known answer, with [secret] or, by default, the vector's.
+KmConnectorKey _vectorKey(Map<String, Object?> v, {Uint8List? secret}) =>
+    KmConnectorKey.fromPair(P256KeyPair(_hex(v['app_private']), _hex(v['app_public'])), secret: secret ?? _hex(v['secret']));
+
+/// The callback of the known answer, under the second seal.
+Uri _vectorAnswer(Map<String, Object?> v) =>
+    Uri.parse('kemlock://sso?epk=${b64urlEncode(_hex(v['epk']))}&result=${b64urlEncode(_hex(v['result']))}&v=2&state=${v['state']}');
+
 Future<void> _refused(Future<Object?> read, KmWebauthnIssue issue) =>
     expectLater(read, throwsA(isA<KmWebauthnError>().having((e) => e.issue, 'issue', issue)));
 
@@ -65,11 +87,11 @@ class _Creator implements KmPasskeyCreator {
   _Creator(this.answer);
 
   final KmNewCredential? answer;
-  final asked = <({Map<String, Object?> options, bool prf})>[];
+  final asked = <({Map<String, Object?> options, bool prf, bool seal2})>[];
 
   @override
-  Future<KmNewCredential?> create(Map<String, Object?> options, Uri server, {required bool prf}) async {
-    asked.add((options: options, prf: prf));
+  Future<KmNewCredential?> create(Map<String, Object?> options, Uri server, {required bool prf, required bool seal2}) async {
+    asked.add((options: options, prf: prf, seal2: seal2));
     return answer;
   }
 }
@@ -254,11 +276,125 @@ void main() {
     });
   });
 
+  group('the second seal', () {
+    test('the address names it, with a one-time secret of 32 bytes in the fragment', () {
+      final key = KmConnectorKey(seal2: true);
+      final address = kmCreationAddress(kmTestServer, {'challenge': 'Y2g'}, _state, prf: true, key: key);
+      final params = Uri.splitQueryString(address.fragment);
+
+      expect(params['v'], '2');
+      expect(b64urlDecode(params['rs']!), hasLength(32));
+      expect(address.query, isEmpty, reason: 'no server sees the secret');
+      final other = kmCreationAddress(kmTestServer, {'challenge': 'Y2g'}, _state, prf: true, key: KmConnectorKey(seal2: true));
+      expect(Uri.splitQueryString(other.fragment)['rs'], isNot(params['rs']), reason: 'one for each request');
+    });
+
+    test('a request for the first seal names no version and no secret', () {
+      final address = kmCreationAddress(kmTestServer, {'challenge': 'Y2g'}, _state, prf: true, key: KmConnectorKey());
+      final params = Uri.splitQueryString(address.fragment);
+
+      expect(params.containsKey('v'), isFalse);
+      expect(params.containsKey('rs'), isFalse);
+    });
+
+    test('the shared vector opens, and is read as the answer it is', () async {
+      final v = _vector();
+      final state = v['state']! as String;
+
+      final plain = await _vectorKey(v).open(b64urlEncode(_hex(v['epk'])), b64urlEncode(_hex(v['result'])), state);
+      expect(utf8.decode(plain), v['body']);
+      final made = (await kmReadCreationAnswer(_vectorAnswer(v), state, _vectorKey(v)))!;
+      expect(made.credential['type'], 'public-key');
+      expect(made.prfOutput, List.filled(32, 9));
+    });
+
+    test('it does not open without the secret, or with another', () async {
+      final v = _vector();
+      final state = v['state']! as String;
+      final other = _hex(v['secret']);
+      other[0] ^= 1;
+      final without = KmConnectorKey.fromPair(P256KeyPair(_hex(v['app_private']), _hex(v['app_public'])));
+
+      await _refused(without.open(b64urlEncode(_hex(v['epk'])), b64urlEncode(_hex(v['result'])), state), KmWebauthnIssue.failed);
+      await _refused(kmReadCreationAnswer(_vectorAnswer(v), state, _vectorKey(v, secret: other)), KmWebauthnIssue.failed);
+    });
+
+    test('an answer under the first seal to a request for the second is refused before it is opened', () async {
+      final key = KmConnectorKey(seal2: true);
+      // Sealed to the right key, as a page that ignores `v` and `rs` seals it
+      final old = await _sealed({'state': _state, 'credential': _credential()}, to: key);
+
+      await _refused(kmReadCreationAnswer(old, _state, key), KmWebauthnIssue.connectorOld);
+    });
+
+    test('an answer that claims a seal the request did not ask for is refused', () async {
+      final v = _vector();
+      final state = v['state']! as String;
+      final first = KmConnectorKey.fromPair(P256KeyPair(_hex(v['app_private']), _hex(v['app_public'])));
+
+      await _refused(kmReadCreationAnswer(_vectorAnswer(v), state, first), KmWebauthnIssue.failed);
+      final sealed = _vectorAnswer(v);
+      final third = sealed.replace(queryParameters: {...sealed.queryParameters, 'v': '3'});
+      await _refused(kmReadCreationAnswer(third, state, _vectorKey(v)), KmWebauthnIssue.failed);
+    });
+
+    test('a wiped key has forgotten the secret too', () async {
+      final v = _vector();
+      final secret = _hex(v['secret']);
+      final key = _vectorKey(v, secret: secret);
+      key.wipeKey();
+
+      expect(secret.every((b) => b == 0), isTrue);
+      await _refused(kmReadCreationAnswer(_vectorAnswer(v), v['state']! as String, key), KmWebauthnIssue.failed);
+    });
+
+    test('a server that lists it is asked for it, for a security key and for a passkey', () async {
+      for (final (features, seal2) in [
+        (['prf-wrap-2', 'webauthn-seal-2'], true),
+        (['prf-wrap-2'], false),
+      ]) {
+        final connection = testConnection((request, body) async {
+          final route = request.url.path.replaceFirst('/kem/v1', '');
+          if (route == '/config') return jsonResponse({..._config, 'features': features});
+          if (route.endsWith('/options') || route == '/account/two-factor/webauthn') {
+            return jsonResponse({
+              'options': {'challenge': 'Y2g'},
+            });
+          }
+          return jsonResponse({'id': 'pk-6', 'name': 'Phone', 'prf': false, 'keys': <Object?>[]});
+        }, <Seen>[]);
+        final creator = _Creator((credential: _credential(), prfOutput: null));
+        final enrol = KmWebauthnEnrol(connection: connection, account: testAccount(), creator: creator);
+
+        await enrol.addSecurityKey('Key', proof: const KmFreshProof.code('123456'));
+        await enrol.addPasskey('Phone', proof: const KmFreshProof.code('123456'));
+
+        expect(creator.asked.map((a) => a.seal2), [seal2, seal2], reason: '$features');
+      }
+    });
+
+    test('a server whose features cannot be read opens no page', () async {
+      final creator = _Creator((credential: _credential(), prfOutput: null));
+      final connection = testConnection((request, body) async {
+        if (request.url.path.endsWith('/config')) return jsonResponse({'type': 'urn:kemlock:problem:internal'}, 500);
+        return jsonResponse({
+          'options': {'challenge': 'Y2g'},
+        });
+      }, <Seen>[]);
+      final enrol = KmWebauthnEnrol(connection: connection, account: testAccount(), creator: creator);
+
+      await expectLater(enrol.addPasskey('Phone'), throwsA(isA<KmError>()));
+      await expectLater(enrol.addSecurityKey('Key'), throwsA(isA<KmError>()));
+      expect(creator.asked, isEmpty);
+    });
+  });
+
   group('storing what the page made', () {
     test('a security key is stored with its name and the fresh proof, and the keys come back', () async {
       final seen = <Seen>[];
       final connection = testConnection((request, body) async {
         final route = request.url.path.replaceFirst('/kem/v1', '');
+        if (route == '/config') return jsonResponse(_config);
         if (route == '/account/two-factor/webauthn') {
           return jsonResponse({
             'options': {
@@ -294,17 +430,17 @@ void main() {
 
     test('a dismissed prompt stores nothing', () async {
       final seen = <Seen>[];
-      final connection = testConnection(
-        (request, body) async => jsonResponse({
+      final connection = testConnection((request, body) async {
+        if (request.url.path.endsWith('/config')) return jsonResponse(_config);
+        return jsonResponse({
           'options': {'challenge': 'Y2g'},
-        }),
-        seen,
-      );
+        });
+      }, seen);
 
       final keys = await KmWebauthnEnrol(connection: connection, account: testAccount(), creator: _Creator(null)).addSecurityKey('Key');
 
       expect(keys, isNull);
-      expect(seen.map((s) => s.path), ['/account/two-factor/webauthn']);
+      expect(seen.map((s) => s.path), ['/account/two-factor/webauthn', '/config']);
     });
 
     test('a passkey with a PRF output stores a wrap of the root key that the output opens', () async {
@@ -380,6 +516,7 @@ void main() {
       final seen = <Seen>[];
       final connection = testConnection((request, body) async {
         final route = request.url.path.replaceFirst('/kem/v1', '');
+        if (route == '/config') return jsonResponse(_config);
         if (route == '/account/passkeys/options') {
           return jsonResponse({
             'options': {'challenge': 'Y2g'},
@@ -404,6 +541,7 @@ void main() {
       final seen = <Seen>[];
       final connection = testConnection((request, body) async {
         final route = request.url.path.replaceFirst('/kem/v1', '');
+        if (route == '/config') return jsonResponse(_config);
         if (route == '/account/two-factor/webauthn') {
           return jsonResponse({
             'options': {'challenge': 'Y2g'},
@@ -511,6 +649,7 @@ void main() {
       final seen = <Seen>[];
       final connection = testConnection((request, body) async {
         final route = request.url.path.replaceFirst('/kem/v1', '');
+        if (route == '/config') return jsonResponse(_config);
         if (route == '/account/passkeys/options') {
           return jsonResponse({
             'options': {'challenge': 'Y2g'},
@@ -527,7 +666,11 @@ void main() {
         ).addPasskey('Phone', proof: const KmFreshProof.password(password)),
         throwsA(isA<KmError>().having((e) => e.status, 'status', 401)),
       );
-      expect(seen.map((s) => s.path), ['/account/passkeys/options', '/account/passkeys'], reason: 'no token renewal and second POST');
+      expect(seen.map((s) => s.path), [
+        '/account/passkeys/options',
+        '/config',
+        '/account/passkeys',
+      ], reason: 'no token renewal and second POST');
     });
   });
 }
