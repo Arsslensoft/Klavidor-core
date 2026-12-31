@@ -130,6 +130,47 @@ void main() {
     expect(result.undo.apply(result.lists), lists);
   });
 
+  test('an undo keeps what was changed since, and brings nothing deleted back', () {
+    const login = Login(id: _login, name: 'Mail', addedAt: 1, links: [ItemLink(_card)]);
+    final code = _o.copyWith(linkedLoginId: _login);
+    final lists = Lists(logins: const [login], cards: const [_c], accounts: [code]);
+    final result = applyConversion(lists, source: login, created: _created, old: OldItem.trash, now: _now);
+    // Since then the old item and the card are renamed, and the code is deleted
+    final since = Lists(
+      logins: [result.lists.logins.single.copyWith(name: 'Old mail')],
+      cards: [result.lists.cards.single.copyWith(name: 'New card')],
+      notes: result.lists.notes,
+    );
+
+    final undone = result.undo.apply(since);
+
+    expect(undone.notes, isEmpty);
+    expect(undone.accounts, isEmpty);
+    expect(undone.cards.single.name, 'New card');
+    expect(_ids(undone.cards.single.links), [_login]);
+    expect(undone.logins.single.name, 'Old mail');
+    expect(undone.logins.single.trashedAt, isNull);
+    expect(_ids(undone.logins.single.links), [_card]);
+  });
+
+  test('an undo gives a code changed since the login it named', () {
+    const login = Login(id: _login, name: 'Mail', addedAt: 1);
+    final code = _o.copyWith(linkedLoginId: _login);
+    final lists = Lists(logins: const [login], accounts: [code]);
+    final result = applyConversion(lists, source: login, created: _created, old: OldItem.trash, now: _now);
+    final since = Lists(
+      logins: result.lists.logins,
+      accounts: [result.lists.accounts.single.copyWith(issuer: 'Mailbox')],
+      notes: result.lists.notes,
+    );
+
+    final back = result.undo.apply(since).accounts.single;
+
+    expect(back.issuer, 'Mailbox');
+    expect(back.linkedLoginId, _login);
+    expect(back.links, isEmpty);
+  });
+
   test('an undo after sync is stamped after what it replaces', () {
     const login = Login(id: _login, name: 'Mail', addedAt: 1);
     const lists = Lists(logins: [login]);

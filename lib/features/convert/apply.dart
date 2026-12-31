@@ -59,7 +59,7 @@ class ConversionResult {
 
 /// Gives back what a change of type touched.
 class ConversionUndo {
-  const ConversionUndo({required this.remove, required this.restore, this.place});
+  const ConversionUndo({required this.remove, required this.restore, required this.made, this.place});
 
   /// The new item, to take away.
   final VaultEntry<Object?> remove;
@@ -67,21 +67,56 @@ class ConversionUndo {
   /// The items the change touched, as they were before it.
   final List<VaultEntry<Object?>> restore;
 
+  /// Each of [restore] as the change left it, in the same order; null for the one it deleted.
+  final List<VaultEntry<Object?>?> made;
+
   /// Where in its list the deleted item was.
   final int? place;
 
-  /// [lists] with [remove] gone and each of [restore] back. Without [now] each comes back exactly as it was. With [now] (epoch ms)
-  /// each is stamped after the copy it replaces, so that sync keeps it over the change already sent.
+  /// [lists] with [remove] gone and the change to each of [restore] taken back. An item still as the change left it comes back
+  /// exactly as it was. One changed since keeps its changes: it is only given its links back, and the old item leaves the Trash.
+  /// One deleted since stays deleted. Without [now] an item comes back with its own stamp. With [now] (epoch ms) each is stamped
+  /// after the copy it replaces, so that sync keeps it over the change already sent.
   Lists apply(Lists lists, {int? now}) {
     final held = entriesOf(lists);
-    final back = [
-      for (final entry in restore)
-        now == null
-            ? entry
-            : _stamped(entry, changeStamp(now, held.firstWhereOrNull((other) => _same(other, entry))?.changedAt ?? entry.changedAt)),
-    ];
+    final back = <VaultEntry<Object?>>[];
+    for (final (index, was) in restore.indexed) {
+      final left = made[index];
+      final current = held.firstWhereOrNull((other) => _same(other, was));
+      // Only what the change itself deleted is brought back
+      if ((current == null) != (left == null)) continue;
+      final entry = current == null || jsonEquals(current.toJson(), left!.toJson()) ? was : _givenBack(current, was, left);
+      back.add(now == null ? entry : _stamped(entry, changeStamp(now, current?.changedAt ?? entry.changedAt)));
+    }
     return _edited(lists, put: back, remove: remove, place: place);
   }
+}
+
+/// [current], changed since the change that made [left] of [was], with what that change did to its links and its place in the
+/// Trash taken back.
+VaultEntry<Object?> _givenBack(VaultEntry<Object?> current, VaultEntry<Object?> was, VaultEntry<Object?> left) {
+  var out = current;
+  if (was.toJson()['trashedAt'] == null && left.toJson()['trashedAt'] != null) out = _untrashed(out);
+  bool added(ItemLink link) => link.isReadable && left.links.names(link.key) && !was.links.names(link.key);
+  final links = [
+    for (final link in out.links)
+      if (!added(link)) link,
+    for (final link in was.links)
+      if (link.isReadable && !left.links.names(link.key) && !out.links.names(link.key)) link,
+  ];
+  if (!const ListEquality<ItemLink>().equals(links, out.links)) out = _linked(out, links, [out.id.toLowerCase()]);
+  if (was case final OtpAccount was) {
+    if ((left, out) case (final OtpAccount left, final OtpAccount code)
+        when was.linkedLoginId != left.linkedLoginId && code.linkedLoginId == left.linkedLoginId) {
+      out = code.copyWith(linkedLoginId: was.linkedLoginId ?? unset);
+    }
+  }
+  if (was case final Login was) {
+    if ((left, out) case (final Login left, final Login login) when was.accountId != left.accountId && login.accountId == left.accountId) {
+      out = login.copyWith(accountId: was.accountId ?? unset);
+    }
+  }
+  return out;
 }
 
 /// [lists] with [created] added, the links of [source] moved to it, and [source] trashed, deleted or kept. Every item linked to
@@ -226,7 +261,12 @@ ConversionResult applyConversion(
     created: next,
     changed: [...changed, if (touched) ?left],
     deleted: old == OldItem.delete ? held : null,
-    undo: ConversionUndo(remove: next, restore: [...before, if (touched) held], place: old == OldItem.delete && place >= 0 ? place : null),
+    undo: ConversionUndo(
+      remove: next,
+      restore: [...before, if (touched) held],
+      made: [...changed, if (touched) left],
+      place: old == OldItem.delete && place >= 0 ? place : null,
+    ),
   );
 }
 
@@ -333,5 +373,21 @@ VaultEntry<Object?> _trashed(VaultEntry<Object?> entry, int at) => switch (entry
   final Identity entry => entry.movedToTrash(at),
   final VaultFile entry => entry.movedToTrash(at),
   final SafeCode entry => entry.movedToTrash(at),
+  _ => entry,
+};
+
+VaultEntry<Object?> _untrashed(VaultEntry<Object?> entry) => switch (entry) {
+  final OtpAccount entry => entry.withTrashedAt(null),
+  final BackupService entry => entry.withTrashedAt(null),
+  final VaultKey entry => entry.withTrashedAt(null),
+  final SecureNote entry => entry.withTrashedAt(null),
+  final Passkey entry => entry.withTrashedAt(null),
+  final KeyAccount entry => entry.withTrashedAt(null),
+  final Contact entry => entry.withTrashedAt(null),
+  final Login entry => entry.withTrashedAt(null),
+  final PaymentCard entry => entry.withTrashedAt(null),
+  final Identity entry => entry.withTrashedAt(null),
+  final VaultFile entry => entry.withTrashedAt(null),
+  final SafeCode entry => entry.withTrashedAt(null),
   _ => entry,
 };
