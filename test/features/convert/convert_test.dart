@@ -654,6 +654,24 @@ void main() {
       expect(((await convert(card, ConvertKind.login)).entry as Login).uris, rules);
     });
 
+    test('a rule written in one language is read in the other', () async {
+      const words = [
+        {'neverFill': 'Never fill on', 'websiteRule': 'Website rule'},
+        {'neverFill': 'Ne jamais remplir sur', 'websiteRule': 'Règle de site'},
+      ];
+      const rules = [
+        WebsiteRule('https://bank.example.com', match: WebsiteMatch.never),
+        WebsiteRule('example.com', match: WebsiteMatch.host),
+      ];
+      const login = Login(id: 'l', name: 'Shop', uris: rules, addedAt: 1);
+      for (final (at, written) in words.indexed) {
+        final read = words[1 - at];
+        final made = (await convert(login, ConvertKind.note, label: (key) => written[key] ?? key)).entry;
+        final back = (await convert(made, ConvertKind.login, label: (key) => read[key] ?? key)).entry as Login;
+        expect(back.uris, rules);
+      }
+    });
+
     test('a rule that can\'t be read is no ordinary website', () async {
       final made = (await convert(note('websiteRule: sometimes https://example.com/a'), ConvertKind.login)).entry as Login;
       expect(made.uris, isNull);

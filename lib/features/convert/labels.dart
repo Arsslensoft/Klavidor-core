@@ -72,7 +72,7 @@ const _words = <String, List<String>>{
   'password': ['pass', 'passwd', 'pwd', 'mot de passe', 'mdp'],
   'website': ['web site', 'site', 'site web', 'url', 'link', 'web', 'lien', 'adresse web'],
   'usedOn': ['used on', 'utilise le', 'utilises le'],
-  'neverFill': ['never fill', 'ne jamais remplir'],
+  'neverFill': ['never fill', 'never fill on', 'ne jamais remplir', 'ne jamais remplir sur'],
   'websiteRule': ['website rule', 'regle de site', 'regle du site'],
   'number': ['card number', 'card no', 'card', 'numero', 'numero de carte', 'carte', 'n° de carte', 'no de carte'],
   'cardholder': ['card holder', 'holder', 'name on card', 'titulaire', 'titulaire de la carte', 'nom sur la carte'],
