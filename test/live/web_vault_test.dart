@@ -1,15 +1,18 @@
-// The phone's half of the cross-client test: this code and the web vault read and write the same items, manifests and
-// space chains on one Klavidor Server. The other half is kemlock-server's web/e2e/x-core-client.spec.ts, which runs
-// these steps between what it does in the browser; the two are run from there:
+// The phone's half of the cross-client tests: this code and the web vault read and write the same items, manifests and
+// space chains on one Klavidor Server, and sign in to the same accounts. The other half is kemlock-server's
+// web/e2e/x-core-client.spec.ts and x-strong-sign-in.spec.ts, which run these steps between what they do in the
+// browser; the two are run from there:
 //
-//   KEMLOCK_CORE_DIR=<this checkout> npx playwright test e2e/1-setup.spec.ts e2e/x-core-client.spec.ts
+//   KEMLOCK_CORE_DIR=<this checkout> npx playwright test e2e/1-setup.spec.ts e2e/x-core-client.spec.ts \
+//     e2e/x-strong-sign-in.spec.ts
 //
 // By hand, one step at a time:
 //
 //   KEMLOCK_URL=http://localhost:8080 KEMLOCK_EMAIL=me@example.com KEMLOCK_PASSWORD='...' \
 //   KEMLOCK_STATE=/tmp/phone KEMLOCK_STEP=signin dart test test/live/web_vault_test.dart
 //
-// - KEMLOCK_STEP: `signin` (the default), `vault`, `space`, `merge` or `register`.
+// - KEMLOCK_STEP: `signin` (the default), `refused` (a sign-in that says why it was turned away), `vault`, `space`,
+//   `merge`, `renew`, `signout` or `register`.
 // - KEMLOCK_INPUT: what the step takes, as JSON: `ops` (the changes to make, for `vault` and `space`), `space` (its
 //   id), `name` (for `merge`), or `email`, `name`, `password` and `invite` (for `register`).
 // - KEMLOCK_STATE: the folder the phone lives in. Without it, `signin` uses one it deletes again.
@@ -27,6 +30,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:kemlock_core/features/sync/kemlock/km_signin.dart';
 import 'package:test/test.dart';
 
 import 'live_kit.dart';
@@ -45,17 +49,29 @@ void main() {
       folder = Directory(env('KEMLOCK_STATE'));
     }
 
+    Future<Phone> signIn() =>
+        Phone.signIn(folder, totpSecret: env('KEMLOCK_TOTP_SECRET'), totpAfter: int.tryParse(env('KEMLOCK_TOTP_AFTER')) ?? 0);
+
     final Map<String, Object?> result;
     switch (step) {
       case 'register':
         result = await registerAccount(input);
       case 'signin':
-        final phone = await Phone.signIn(
-          folder,
-          totpSecret: env('KEMLOCK_TOTP_SECRET'),
-          totpAfter: int.tryParse(env('KEMLOCK_TOTP_AFTER')) ?? 0,
-        );
-        result = {...await phone.vault(), 'totpStep': phone.totpStep};
+        final phone = await signIn();
+        result = {...await phone.vault(), 'totpStep': phone.totpStep, 'authProtocolVersion': await phone.protocol()};
+      case 'refused':
+        String? refused;
+        try {
+          await signIn();
+        } on KmSignInError catch (e) {
+          refused = e.issue.name;
+        }
+        result = {'refused': refused};
+      case 'renew':
+        result = await Phone.open(folder).renew();
+      case 'signout':
+        await Phone.open(folder).signOut();
+        result = {};
       case 'vault':
         result = await Phone.open(folder).vault(ops);
       case 'space':
