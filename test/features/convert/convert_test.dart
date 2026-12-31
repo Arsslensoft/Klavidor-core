@@ -446,6 +446,17 @@ void main() {
       expect((await keyOf('{"private_key": "$escaped"}')).algorithm, 'ed25519');
     });
 
+    test('only the key\'s own certificate is taken', () async {
+      final certificate = keyFixture('openssl/p256.cert.pem');
+      final other = (await keyOf('$pkcs8\n$certificate'));
+      expect(other.extra, isNot(contains('certificate')));
+      expect(other.note, certificate);
+      final own = keyFixture('openssl/p256.pkcs8.pem');
+      final made = await keyOf('$certificate\n$own');
+      expect(made.extra['certificate'], certificate);
+      expect(made.note, isNull);
+    });
+
     test('base64 without markers, wrapped and unwrapped', () async {
       final wrapped = bodyLines(openssh);
       expect(wrapped.length, greaterThan(1));

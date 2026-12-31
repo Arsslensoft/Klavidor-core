@@ -10,6 +10,7 @@ import 'package:collection/collection.dart';
 import '../../crypto/keys/keys.dart' as crypto;
 import '../../crypto/keys/openssh.dart' show hasOpenSshMagic;
 import '../../crypto/keys/pem.dart';
+import '../../crypto/keys/x509.dart' show readCertificate;
 import '../../models/custom_field.dart';
 import 'kinds.dart';
 import 'reading.dart';
@@ -217,18 +218,32 @@ Future<FoundKey?> findKey(String text, List<CustomField> fields, {String? passph
   return null;
 }
 
-String? _certificateIn(String text) => _blocks(text).firstWhereOrNull((block) => block.label.endsWith('CERTIFICATE'))?.text;
+/// Whether the certificate in [block] is [key]'s: it holds the same public key.
+bool _certifies(String block, crypto.ParsedKey key) {
+  final public = key.public;
+  if (public == null) return false;
+  try {
+    final certificate = readCertificate(readPemBlocks(_unescaped(block)).single.decode());
+    return const ListEquality<int>().equals(certificate.publicKeyInfo, public);
+  } on Object {
+    return false;
+  }
+}
 
-/// The key found, with the certificate beside it for the kinds that can have one.
+/// The first certificate of [key] in [text].
+String? _certificateIn(String text, crypto.ParsedKey key) =>
+    _blocks(text).firstWhereOrNull((block) => block.label.endsWith('CERTIFICATE') && _certifies(block.text, key))?.text;
+
+/// The key found, with its certificate for the kinds that can have one. Another key's certificate stays where it is.
 FoundKey _withCertificate(crypto.ParsedKey key, _Candidate candidate, List<CustomField> fields) {
   if (key.kind == crypto.KeyKind.ssh || key.kind == crypto.KeyKind.pgp) return FoundKey(key, text: candidate.text, field: candidate.field);
-  if (_certificateIn(candidate.text) case final certificate?) {
+  if (_certificateIn(candidate.text, key) case final certificate?) {
     return FoundKey(key, text: _withoutBlock(candidate.text, certificate), field: candidate.field, certificate: _unescaped(certificate));
   }
   for (final (index, field) in fields.indexed) {
     if (index == candidate.field || !field.isEditable || field.isAdmin || field.value.length > _maxKeyText) continue;
     // Only a field that is a certificate and nothing else is taken
-    final certificate = _certificateIn(field.value);
+    final certificate = _certificateIn(field.value, key);
     if (certificate != null && _isOnly(field.value.trim(), certificate)) {
       return FoundKey(key, text: candidate.text, field: candidate.field, certificate: _unescaped(certificate), certificateField: index);
     }
