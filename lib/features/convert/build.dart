@@ -127,7 +127,7 @@ FoundOtp? findOtp(Reading reading) {
       return (
         account: found.account,
         secret: null,
-        consume: () => reading.text.cut(i, [(start: found.start, end: found.end)]),
+        consume: () => reading.text.cut(i, [(start: found.start, end: found.end)], names.of('secret')),
       );
     }
   }
@@ -434,7 +434,7 @@ PaymentCard _card(Reading reading, _Making making) {
     if (line == null) continue;
     if (cardNumberIn(line) case final found?) {
       number = found.digits;
-      text.cut(i, [(start: found.start, end: found.end)]);
+      text.cut(i, [(start: found.start, end: found.end)], reading.names.of('number'));
     }
   }
   final validFrom = reading.take('validFrom', valid: (value) => expiryOf(value) != null);
@@ -454,12 +454,13 @@ PaymentCard _card(Reading reading, _Making making) {
     final begins = from != null ? null : dates.firstWhereOrNull((date) => date.key == 'validFrom');
     if (ends != null) expiry = (month: ends.month, year: ends.year);
     if (begins != null) from = (month: begins.month, year: begins.year);
+    final labels = {...reading.names.of('expires'), ...reading.names.of('validFrom')};
     final taken = [?ends, ?begins]..sort((a, b) => a.start - b.start);
     for (final line in {for (final date in taken) date.line}) {
       text.cut(line, [
         for (final date in taken)
           if (date.line == line) (start: date.start, end: date.end),
-      ]);
+      ], labels);
     }
   }
   final brand = reading.take('brand');

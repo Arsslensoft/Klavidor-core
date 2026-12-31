@@ -95,8 +95,9 @@ class NoteText {
     }
   }
 
-  /// Takes [spans], in their order in the line, out of the line at [index]. The line goes when only a label is left of it.
-  void cut(int index, List<({int start, int end})> spans) {
+  /// Takes [spans], in their order in the line, out of the line at [index]. The line goes when nothing is left of it, or only one
+  /// of [labels], the names of what was taken: any other words stay.
+  void cut(int index, List<({int start, int end})> spans, Set<String> labels) {
     final line = _lines[index]!;
     var next = '';
     var from = 0;
@@ -106,7 +107,11 @@ class NoteText {
     }
     next = next.trim();
     final bare = stripListMarker(next).text;
-    if (bare.isEmpty || (bare.length <= maxLabelLength && (bare.endsWith(':') || bare.endsWith('=')))) {
+    final label =
+        bare.length <= maxLabelLength &&
+        (bare.endsWith(':') || bare.endsWith('=')) &&
+        labels.contains(labelName(bare.substring(0, bare.length - 1)));
+    if (bare.isEmpty || label) {
       drop(index);
     } else {
       _lines[index] = next;

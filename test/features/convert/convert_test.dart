@@ -426,6 +426,16 @@ void main() {
       expect(card.note, 'Visa blue');
     });
 
+    test('words before what is taken stay, unless they only name it', () async {
+      final card = (await convert(note('Visa of my mother: 4111 1111 1111 1111'), ConvertKind.card)).entry as PaymentCard;
+      expect(card.note, 'Visa of my mother:');
+      expect(((await convert(note('Card: 4111 1111 1111 1111 (old)'), ConvertKind.card)).entry as PaymentCard).note, 'Card: (old)');
+      expect(((await convert(note('Visa: at home 4111 1111 1111 1111'), ConvertKind.card)).entry as PaymentCard).note, 'Visa: at home');
+      final code = (await convert(note('For the bank: $_uri'), ConvertKind.code)).entry as OtpAccount;
+      expect(code.note, 'For the bank:');
+      expect(((await convert(note('2FA: $_uri'), ConvertKind.code)).entry as OtpAccount).note, isNull);
+    });
+
     test('an otpauth address in a sentence is taken and the sentence stays', () async {
       final code = (await convert(note('Scan this $_uri today'), ConvertKind.code)).entry as OtpAccount;
       expect(code.secret, _secret);
