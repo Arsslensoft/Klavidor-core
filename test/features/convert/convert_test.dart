@@ -195,6 +195,24 @@ void main() {
     });
   });
 
+  group('what is deleted', () {
+    test('a used code\'s date is left out of the note, which reads back to the same code and mark', () async {
+      const codes = BackupService(
+        id: 'b',
+        serviceName: 'Example',
+        codes: [
+          BackupCode(code: 'abcd-1234', used: true, usedAt: 1767571200000),
+          BackupCode(code: 'efgh-5678'),
+        ],
+        addedAt: 1,
+      );
+      final made = (await convert(codes, ConvertKind.note)).entry as SecureNote;
+      expect(made.text, '[x] abcd-1234\nefgh-5678');
+      final back = (await convert(made, ConvertKind.backupCodes)).entry as BackupService;
+      expect([for (final code in back.codes) (code.code, code.used, code.usedAt)], [('abcd-1234', true, null), ('efgh-5678', false, null)]);
+    });
+  });
+
   group('what is not changed', () {
     test('a file and a passkey', () async {
       for (final entry in <VaultEntry<Object?>>[
