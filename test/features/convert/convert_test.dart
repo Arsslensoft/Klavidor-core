@@ -578,6 +578,13 @@ void main() {
   });
 
   group('a note and back', () {
+    test('a code of words stays one code in a field', () async {
+      const field = CustomField(name: 'codes', value: '[x] apple banana, abcd-1234 efgh-5678', kind: CustomFieldKind.hidden);
+      const source = SecureNote(id: 'n', title: 'Sample', addedAt: 1, fields: [field]);
+      final back = (await convert(source, ConvertKind.backupCodes)).entry as BackupService;
+      expect([for (final code in back.codes) (code.code, code.used)], [('apple banana', true), ('abcd-1234', false), ('efgh-5678', false)]);
+    });
+
     test('website rules keep their kind', () async {
       const rules = [
         WebsiteRule('example.com'),

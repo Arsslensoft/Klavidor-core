@@ -108,12 +108,17 @@ FoundCodes lineCodes(NoteText text) {
 
 final _separators = RegExp(r'[\r\n,]+');
 
-/// The codes of a custom field that keeps them, `[x] ` before a used one.
+/// Whether [piece] reads as a code by itself, not as a word of a longer one.
+bool _isCode(String piece) => _isPiece(piece) && (_hasDigit(piece) || (!piece.contains(' ') && !_plainWord.hasMatch(piece)));
+
+/// The codes of a custom field that keeps them, `[x] ` before a used one. A part between commas or line breaks is split at its
+/// spaces only when every piece is a code; else it is one code as it is.
 List<BackupCode> fieldCodes(String value) {
   final codes = <String, bool>{};
   for (final part in value.split(_separators)) {
     final (:text, :used) = stripListMarker(part);
-    _add(codes, parseCodes(text), used);
+    final pieces = parseCodes(text);
+    _add(codes, pieces.every(_isCode) ? pieces : [text], used);
   }
   return _codesOf(codes);
 }
