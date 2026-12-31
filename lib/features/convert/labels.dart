@@ -40,6 +40,7 @@ const convertLabelKeys = <String>[
   'issuingCountry',
   'keyKind',
   'middleName',
+  'neverFill',
   'number',
   'passport',
   'password',
@@ -59,6 +60,7 @@ const convertLabelKeys = <String>[
   'username',
   'validFrom',
   'website',
+  'websiteRule',
   'wordlist',
 ];
 
@@ -68,6 +70,8 @@ const _words = <String, List<String>>{
   'email': ['e-mail', 'mail', 'email address', 'e-mail address', 'courriel', 'adresse e-mail', 'adresse email', 'adresse mail'],
   'password': ['pass', 'passwd', 'pwd', 'mot de passe', 'mdp'],
   'website': ['web site', 'site', 'site web', 'url', 'link', 'web', 'lien', 'adresse web'],
+  'neverFill': ['never fill', 'ne jamais remplir'],
+  'websiteRule': ['website rule', 'regle de site', 'regle du site'],
   'number': ['card number', 'card no', 'card', 'numero', 'numero de carte', 'carte', 'n° de carte', 'no de carte'],
   'cardholder': ['card holder', 'holder', 'name on card', 'titulaire', 'titulaire de la carte', 'nom sur la carte'],
   'expires': [

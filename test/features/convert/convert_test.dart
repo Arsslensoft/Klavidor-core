@@ -22,6 +22,7 @@ import 'package:kemlock_core/models/secure_note.dart';
 import 'package:kemlock_core/models/vault_entry.dart';
 import 'package:kemlock_core/models/vault_file.dart';
 import 'package:kemlock_core/models/vault_key.dart';
+import 'package:kemlock_core/models/website_rule.dart';
 import 'package:test/test.dart';
 
 import 'samples.dart';
@@ -577,6 +578,34 @@ void main() {
   });
 
   group('a note and back', () {
+    test('website rules keep their kind', () async {
+      const rules = [
+        WebsiteRule('example.com'),
+        WebsiteRule('bank.example.com', match: WebsiteMatch.never),
+        WebsiteRule('https://example.com/login', match: WebsiteMatch.exact),
+        WebsiteRule(r'^https://[a-z]+\.example\.com/', match: WebsiteMatch.regularExpression),
+        WebsiteRule('example.net', match: 9),
+        WebsiteRule('example.org', match: WebsiteMatch.host, extra: {'label': 'work'}),
+      ];
+      const login = Login(id: 'l', name: 'Shop', uris: rules, addedAt: 1);
+      final made = (await convert(login, ConvertKind.note)).entry as SecureNote;
+      expect(made.text, contains('neverFill: bank.example.com'));
+      expect(made.text, contains('websiteRule: exact https://example.com/login'));
+      final back = (await convert(made, ConvertKind.login)).entry as Login;
+      expect(back.uris, rules);
+      expect(back.note, isNull);
+      // By fields, as through a card
+      final card = (await convert(login, ConvertKind.card)).entry;
+      expect(((await convert(card, ConvertKind.login)).entry as Login).uris, rules);
+    });
+
+    test('a rule that can\'t be read is no ordinary website', () async {
+      final made = (await convert(note('websiteRule: sometimes https://example.com/a'), ConvertKind.login)).entry as Login;
+      expect(made.uris, isNull);
+      expect(made.websites, isNull);
+      expect(made.note, 'websiteRule: sometimes https://example.com/a');
+    });
+
     test('recovery codes', () async {
       const codes = BackupService(
         id: 'b',

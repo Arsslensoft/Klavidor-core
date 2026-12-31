@@ -25,6 +25,7 @@ import 'kinds.dart';
 import 'labels.dart';
 import 'reading.dart';
 import 'source.dart';
+import 'website_rules.dart';
 
 /// Whether a custom field's value can be read into a form: a text or hidden one of the person's own.
 bool readableField(CustomField field) =>
@@ -186,11 +187,44 @@ Map<String, Object?> _marks(Reading reading) => {
   ..._kept(reading),
 };
 
+Value _ruleValue(WebsiteRule rule) {
+  final written = writtenRule(rule);
+  return Value(written.key, written.value);
+}
+
+/// Takes the website rules the custom fields and then the lines of the note say, in that order.
+List<WebsiteRule> _takeRules(Reading reading) {
+  final keys = {
+    for (final key in ruleKeys)
+      for (final name in reading.names.of(key)) name: key,
+  };
+  WebsiteRule? said(String name, String value) => switch (keys[name]) {
+    final key? => readRule(key, value),
+    null => null,
+  };
+  final out = <WebsiteRule>[];
+  reading.fields.removeWhere((field) {
+    final rule = readableField(field) ? said(labelName(field.name), field.value) : null;
+    if (rule != null) out.add(rule);
+    return rule != null;
+  });
+  final text = reading.text;
+  for (var i = 0; i < text.length; i++) {
+    final line = text.said(i);
+    if (line == null || line.value.isEmpty) continue;
+    if (said(line.name, line.value) case final rule?) {
+      out.add(rule);
+      text.drop(i);
+    }
+  }
+  return out;
+}
+
 /// The custom fields and note of a draft, once its form has taken what it has a place for.
 ({List<CustomField> fields, String? note}) _carried(Reading reading, ConvertLabel label) {
   final values = [
     ...reading.values,
-    for (final rule in reading.rules) Value('website', rule.uri),
+    for (final rule in reading.rules) _ruleValue(rule),
     if (reading.codes.isNotEmpty) Value('codes', codeLines(reading.codes).join(', '), secret: true),
     if (reading.armour case final armour?) Value('privateKey', armour, secret: true),
     if (reading.certificate case final certificate?) Value('certificate', certificate),
@@ -214,17 +248,21 @@ Map<String, Object?> _marks(Reading reading) => {
 List<WebsiteRule> _websites(Reading reading, {bool anyAddress = false}) {
   final rules = [...reading.rules];
   reading.rules.clear();
+  for (final rule in _takeRules(reading)) {
+    if (!rules.contains(rule)) rules.add(rule);
+  }
+  if (!anyAddress) return rules;
   final seen = {for (final rule in rules) rule.uri};
   void add(String url) {
     if (seen.add(url)) rules.add(WebsiteRule(url));
   }
 
-  reading.takeAll('website', valid: isWebsite).forEach(add);
-  if (!anyAddress) return rules;
   final text = reading.text;
+  // A rule that couldn't be read says its address too, and that is no ordinary website
+  final unread = {...reading.names.of('websiteRule'), ...reading.names.of('neverFill')};
   for (var i = 0; i < text.length; i++) {
     final line = text[i];
-    if (line == null) continue;
+    if (line == null || unread.contains(text.said(i)?.name)) continue;
     final found = urlsIn(line).toList();
     if (found.isEmpty) continue;
     for (final (:url, start: _, end: _) in found) {
@@ -301,7 +339,7 @@ SecureNote _note(Reading reading, _Making making) {
   final hidden = <CustomField>[];
   final lines = <String>[];
   final long = <String>[];
-  for (final value in [...reading.values.where((value) => !value.carried), for (final rule in reading.rules) Value('website', rule.uri)]) {
+  for (final value in [...reading.values.where((value) => !value.carried), for (final rule in reading.rules) _ruleValue(rule)]) {
     final name = value.name(label);
     if (value.secret) {
       hidden.add(CustomField(name: name, value: value.value, kind: CustomFieldKind.hidden));
