@@ -41,6 +41,7 @@ import 'km_backend.dart';
 import 'km_cache.dart';
 import 'km_dedup.dart';
 import 'km_dedup_api.dart' show KmHints;
+import 'km_device_proof.dart';
 import 'km_failover.dart';
 import 'km_files.dart';
 import 'km_kinds.dart';
@@ -729,6 +730,7 @@ class KmHost implements KemlockBackend {
   }
 
   Future<KmGrant> _grantByKey(KemlockServer server, _SignIn signIn) async {
+    kmKnowSecondKey(signIn.proofs, signIn.session);
     final client = clientFor(server.pin);
     try {
       final auth = KmAuthApi(
