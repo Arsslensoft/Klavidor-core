@@ -209,6 +209,40 @@
     "notices": []
   },
   {
+    "name": "a note that asks for the password again keeps asking",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n15",
+        "title": "Example",
+        "text": "abcd-1234\nefgh-5678",
+        "reprompt": 1,
+        "addedAt": 1
+      }
+    },
+    "to": "backup-codes",
+    "expect": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "new",
+        "serviceName": "Example",
+        "codes": [
+          {
+            "code": "abcd-1234",
+            "used": false
+          },
+          {
+            "code": "efgh-5678",
+            "used": false
+          }
+        ],
+        "reprompt": 1,
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
     "name": "a login whose note holds no code",
     "from": {
       "kind": "login",

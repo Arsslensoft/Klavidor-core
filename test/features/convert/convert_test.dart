@@ -235,6 +235,33 @@ void main() {
     });
   });
 
+  group('the password asked again', () {
+    final pkcs8 = keyFixture('openssl/ed25519.pkcs8.pem');
+    final asking = SecureNote(id: 'n', title: 'Sample', text: 'abcd-1234\n$pkcs8', addedAt: 1, extra: {'reprompt': 1});
+
+    test('is carried to the new item, and types that can\'t ask are not offered', () async {
+      expect(await _kinds(asking), isNot(anyOf(contains(ConvertKind.contact), contains(ConvertKind.key))));
+      for (final to in [ConvertKind.login, ConvertKind.backupCodes, ConvertKind.card, ConvertKind.identity]) {
+        expect((await convert(asking, to)).entry.toJson()['reprompt'], 1, reason: to.name);
+      }
+      expect(convert(asking, ConvertKind.key), _fails(ConvertProblem.notConvertible));
+      expect(convert(asking, ConvertKind.contact), _fails(ConvertProblem.notConvertible));
+    });
+
+    test('said by the client limits the types too, and writes nothing', () async {
+      final source = note('abcd-1234\n$pkcs8');
+      final targets = [for (final target in await convertTargets(source, reprompt: true)) target.kind];
+      expect(targets, contains(ConvertKind.login));
+      expect(targets, isNot(anyOf(contains(ConvertKind.contact), contains(ConvertKind.key))));
+      final made = await convertEntry(source, ConvertKind.login, id: 'new', now: now, label: keyLabel, reprompt: true);
+      expect(made.entry.toJson(), isNot(contains('reprompt')));
+      await expectLater(
+        convertEntry(source, ConvertKind.contact, id: 'new', now: now, label: keyLabel, reprompt: true),
+        _fails(ConvertProblem.notConvertible),
+      );
+    });
+  });
+
   group('prose', () {
     final prose = note('Meet me at the station on Friday.\nBring the blue folder, room 2042, and call 06 12 34 56 78.');
 

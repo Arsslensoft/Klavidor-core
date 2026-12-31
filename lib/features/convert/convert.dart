@@ -37,8 +37,21 @@ const _types = [
 /// Past this much text nothing is suggested from what an item says, only a key.
 const _maxSuggestedText = 256 * 1024;
 
-/// The types [entry] may become, before its content is looked at.
-List<ConvertKind> _allowed(VaultEntry<Object?> entry) {
+/// The types whose items can ask for the vault password again.
+const _canAskAgain = {
+  ConvertKind.login,
+  ConvertKind.note,
+  ConvertKind.code,
+  ConvertKind.backupCodes,
+  ConvertKind.card,
+  ConvertKind.identity,
+};
+
+/// Whether a body's `reprompt` member asks for the vault password again.
+bool _asksAgain(Object? member) => member != null && member != false && member != 0 && member != '';
+
+/// The types [entry] may become, before its content is looked at; with [reprompt], those that can go on asking for the password.
+List<ConvertKind> _allowed(VaultEntry<Object?> entry, bool reprompt) {
   final kind = convertKindOf(entry);
   if (kind == null || kind == ConvertKind.file || kind == ConvertKind.passkey) return const [];
   final body = entry.toJson();
@@ -48,9 +61,10 @@ List<ConvertKind> _allowed(VaultEntry<Object?> entry) {
   if (kind == ConvertKind.safeCode) return const [ConvertKind.note];
   // A contact is only ever one's own, so an item of a space can't become one
   final shared = entry.spaceId?.isNotEmpty ?? false;
+  final asks = reprompt || _asksAgain(body['reprompt']);
   return [
     for (final to in _types)
-      if (to != kind && !(shared && to == ConvertKind.contact)) to,
+      if (to != kind && !(shared && to == ConvertKind.contact) && (!asks || _canAskAgain.contains(to))) to,
   ];
 }
 
@@ -108,8 +122,11 @@ bool _looksLikeContact(Reading reading) {
 
 /// The types [entry] can become: those its content says it is first, marked suggested, then the others. Empty when there are
 /// none. Whether the person may change the item (read-only, secrets hidden) is the client's to say.
-Future<List<ConvertTarget>> convertTargets(VaultEntry<Object?> entry) async {
-  final allowed = _allowed(entry);
+///
+/// [reprompt] says that the item asks for the vault password again where the client keeps that beside the items, not in them:
+/// the types that can't ask are then not offered, and the client sets it on the new item.
+Future<List<ConvertTarget>> convertTargets(VaultEntry<Object?> entry, {bool reprompt = false}) async {
+  final allowed = _allowed(entry, reprompt);
   if (allowed.isEmpty) return const [];
   final reading = Reading(await sourceOf(entry));
   var key = false;
@@ -143,7 +160,8 @@ Future<List<ConvertTarget>> convertTargets(VaultEntry<Object?> entry) async {
 
 /// The draft of [entry] as [to], under the new [id], made [now] (epoch ms). Its space, tags, pin and custom fields are carried;
 /// its links are left out ([applyConversion] writes them). [label] names what has no place in the new type, and [passphrase]
-/// opens an encrypted key. Throws a [ConvertException].
+/// opens an encrypted key. A body's `reprompt` member is carried; [reprompt] is as in [convertTargets]. Throws a
+/// [ConvertException].
 Future<Converted> convertEntry(
   VaultEntry<Object?> entry,
   ConvertKind to, {
@@ -151,10 +169,19 @@ Future<Converted> convertEntry(
   required int now,
   required ConvertLabel label,
   String? passphrase,
+  bool reprompt = false,
 }) async {
-  if (!_allowed(entry).contains(to)) throw const ConvertException(ConvertProblem.notConvertible);
-  final built = await buildTarget(await sourceOf(entry), to, id: id, now: now, label: label, passphrase: passphrase);
+  if (!_allowed(entry, reprompt).contains(to)) throw const ConvertException(ConvertProblem.notConvertible);
   final body = entry.toJson();
+  final built = await buildTarget(
+    await sourceOf(entry),
+    to,
+    id: id,
+    now: now,
+    label: label,
+    passphrase: passphrase,
+    reprompt: _asksAgain(body['reprompt']) ? body['reprompt'] : null,
+  );
   bool holds(String key) => switch (body[key]) {
     final List<Object?> list => list.isNotEmpty,
     _ => false,

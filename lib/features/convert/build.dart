@@ -30,7 +30,7 @@ bool readableField(CustomField field) =>
 
 /// A source while a draft is made of it: what a target takes leaves, and what is left is carried.
 class Reading {
-  Reading(this.source, [ConvertLabel? label])
+  Reading(this.source, {ConvertLabel? label, this.reprompt})
     : names = LabelNames(label),
       text = NoteText(source.note),
       fields = [...source.fields],
@@ -42,6 +42,9 @@ class Reading {
 
   final Source source;
   final LabelNames names;
+
+  /// The source's `reprompt` member, when it asks for the vault password again.
+  final Object? reprompt;
   NoteText text;
   final List<CustomField> fields;
   final List<Value> values;
@@ -158,8 +161,15 @@ String? _space(Reading reading) => (reading.source.spaceId?.isEmpty ?? true) ? n
 
 bool? _pin(Reading reading) => reading.source.pinned ? true : null;
 
+/// The wish to be asked for the password again, which a body keeps as it keeps what it doesn't read.
+Map<String, Object?> _kept(Reading reading) => {'reprompt': ?reading.reprompt};
+
 /// The tags and pin of a kind whose model has none: its body keeps them as it keeps what it doesn't read.
-Map<String, Object?> _marks(Reading reading) => {'tags': ?reading.source.tags, if (reading.source.pinned) 'pinned': true};
+Map<String, Object?> _marks(Reading reading) => {
+  'tags': ?reading.source.tags,
+  if (reading.source.pinned) 'pinned': true,
+  ..._kept(reading),
+};
 
 /// The custom fields and note of a draft, once its form has taken what it has a place for.
 ({List<CustomField> fields, String? note}) _carried(Reading reading, ConvertLabel label) {
@@ -267,6 +277,7 @@ Login _login(Reading reading, _Making making) {
     spaceId: _space(reading),
     addedAt: making.now,
     fields: carried.fields,
+    extra: _kept(reading),
   );
 }
 
@@ -309,6 +320,7 @@ SecureNote _note(Reading reading, _Making making) {
     spaceId: _space(reading),
     addedAt: making.now,
     fields: [...reading.fields, ...hidden],
+    extra: _kept(reading),
   );
 }
 
@@ -362,6 +374,7 @@ OtpAccount _code(Reading reading, _Making making) {
     websites: sites.websites,
     uris: sites.uris,
     fields: carried.fields,
+    extra: _kept(reading),
   );
 }
 
@@ -455,6 +468,7 @@ PaymentCard _card(Reading reading, _Making making) {
     spaceId: _space(reading),
     addedAt: making.now,
     fields: carried.fields,
+    extra: _kept(reading),
   );
 }
 
@@ -513,6 +527,7 @@ Identity _identity(Reading reading, _Making making) {
     spaceId: _space(reading),
     addedAt: making.now,
     fields: carried.fields,
+    extra: _kept(reading),
   );
 }
 
@@ -583,8 +598,9 @@ Future<Built> buildTarget(
   required int now,
   required ConvertLabel label,
   String? passphrase,
+  Object? reprompt,
 }) async {
-  final reading = Reading(source, label);
+  final reading = Reading(source, label: label, reprompt: reprompt);
   final making = (id: id, now: now, label: label);
   Built sure(VaultEntry<Object?> entry) => (entry: entry, unsure: false);
   return switch (to) {
