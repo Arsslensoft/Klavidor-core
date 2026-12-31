@@ -1,7 +1,8 @@
 @TestOn('vm')
 library;
 
-// Trusting a phone again never leaves the copy on the server without the key that opens it.
+// Trusting a phone again never leaves the copy on the server without the key that opens it, nor does moving a trusted
+// phone to a version 3 key.
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -13,43 +14,77 @@ import 'package:test/test.dart';
 
 import 'fake_kemlock_server.dart';
 
-/// Keys that wrap by putting their number before the bytes: another key's wrap doesn't open.
+/// Keys that wrap by putting their number before the bytes: another key's wrap doesn't open. A wrap is as long as the
+/// hardware's: 175 bytes for a `trust3.` key, naming its slot; 113 (iPhone) or 256 (Android) for the others.
 class _Keys implements KmKeyWrapper {
   final keys = <String, int>{};
   var _made = 0;
 
   @override
-  String get protection => 'keystore';
+  String protection = 'keystore';
 
   @override
-  Future<void> create(String tag) async {
-    keys[tag] = ++_made;
+  bool makesTrust3 = false;
+
+  /// Whether the screen lock is gone: no key that asks for the person can be made.
+  var noLock = false;
+
+  /// Keys that are there and no longer work.
+  final dead = <String>{};
+
+  /// Whether the phone refuses to delete a key.
+  var keepsKeys = false;
+
+  /// The tags of the keys that asked for the person, each time one did.
+  final asked = <String>[];
+
+  /// The tags [unwrap] was called for, prompt or not.
+  final unwrapped = <String>[];
+
+  /// Whether the person turns the next request down.
+  var refuses = false;
+
+  int _slot(String tag) => tag.endsWith('.2') ? 2 : 1;
+
+  @override
+  Future<Uint8List> createAndWrap(String tag, Uint8List key) async {
+    keys.remove(tag);
+    dead.remove(tag);
+    final newest = tag.startsWith('trust3.');
+    if (newest && !makesTrust3) throw const KmTrustUnavailable();
+    if (noLock && !tag.startsWith('trust.')) throw const KmTrustUnavailable();
+    final number = keys[tag] = ++_made;
+    final body = [
+      if (newest) ...[3, _slot(tag)],
+      number,
+      ...key,
+    ];
+    final length = newest ? 175 : (protection == 'secure-enclave' ? 113 : 256);
+    return Uint8List(length)..setAll(0, body);
   }
 
   @override
   Future<bool> exists(String tag) async => keys.containsKey(tag);
 
   @override
-  Future<Uint8List> wrap(String tag, Uint8List key) async => Uint8List.fromList([keys[tag]!, ...key]);
-
-  /// The tags of the keys that asked for the person, each time one did.
-  final asked = <String>[];
-
-  /// Whether the person turns the next request down.
-  var refuses = false;
+  Future<bool> usable(String tag) async => keys.containsKey(tag) && !dead.contains(tag);
 
   @override
   Future<Uint8List> unwrap(String tag, Uint8List wrapped) async {
-    if (tag.startsWith('trust2.')) {
+    unwrapped.add(tag);
+    if (!tag.startsWith('trust.')) {
       asked.add(tag);
       if (refuses) throw const KmTrustCancelled();
     }
-    if (keys[tag] != wrapped.first) throw StateError('not this key’s wrap');
-    return wrapped.sublist(1);
+    final newest = tag.startsWith('trust3.');
+    final start = newest ? 2 : 0;
+    if (dead.contains(tag) || (newest && wrapped[0] != 3) || keys[tag] != wrapped[start]) throw StateError('not this key’s wrap');
+    return wrapped.sublist(start + 1, start + 33);
   }
 
   @override
   Future<void> delete(String tag) async {
+    if (keepsKeys) throw StateError('the key stays');
     keys.remove(tag);
   }
 }
@@ -230,7 +265,7 @@ void main() {
     final sealed = await trust.sealBeside(tag: _tag, rootKey: _root, accountId: _account, deviceId: _device, keyVersion: 2);
 
     expect(sealed, isNotNull);
-    expect(before.keys, contains(sealed!.spare));
+    expect(sealed!.spare, unorderedEquals(before.keys));
     expect(keys.keys.keys, containsAll(before.keys));
     expect(keys.keys, hasLength(2));
     expect(await opened(), _root);
@@ -248,5 +283,329 @@ void main() {
     await trust.removeTrust(api: api, server: FakeKemlockServer.url, token: token, tag: _tag);
 
     expect(keys.keys, isEmpty);
+  });
+
+  test('the tags of all three generations are listed', () {
+    expect(kmTrustTags(_tag), [
+      'trust3.main.account',
+      'trust3.main.account.2',
+      'trust2.main.account',
+      'trust2.main.account.2',
+      'trust.main.account',
+      'trust.main.account.2',
+    ]);
+  });
+
+  test('an earlier wrap that begins with a 3 still opens', () async {
+    // The third key made is number 3, the first byte of its wrap
+    for (var i = 0; i < 3; i++) {
+      await trustAgain();
+    }
+    expect(server.keyCopy, isNotNull);
+    expect((await api.keyCopy(FakeKemlockServer.url, token))!.wrappedKey[94], 3);
+
+    expect(await opened(), _root);
+    expect(keys.asked, hasLength(1));
+  });
+
+  test('a phone that makes no version 3 key is never moved', () async {
+    await trustAgain();
+    final before = {...keys.keys};
+    server.requests.clear();
+
+    await trust.moveToTrust3(
+      api: api,
+      server: FakeKemlockServer.url,
+      token: token,
+      tag: _tag,
+      rootKey: _root,
+      accountId: _account,
+      deviceId: _device,
+      keyVersion: 1,
+    );
+
+    expect(server.requests, isEmpty);
+    expect(keys.keys, before);
+    expect(keys.keys.keys.single, startsWith('trust2.'));
+  });
+
+  group('moving a trusted phone to a version 3 key', () {
+    const old = 'trust2.main.account';
+    const first = 'trust3.main.account';
+    const second = 'trust3.main.account.2';
+
+    Future<void> move() => trust.moveToTrust3(
+      api: api,
+      server: FakeKemlockServer.url,
+      token: token,
+      tag: _tag,
+      rootKey: _root,
+      accountId: _account,
+      deviceId: _device,
+      keyVersion: 1,
+    );
+
+    Future<Uint8List> stored() async => (await api.keyCopy(FakeKemlockServer.url, token))!.wrappedKey;
+
+    int uploads() => server.requests.where((r) => r.method == 'PUT').length;
+
+    /// An iPhone trusted before the update.
+    setUp(() async {
+      keys.protection = 'secure-enclave';
+      await trustAgain();
+      keys
+        ..makesTrust3 = true
+        ..asked.clear()
+        ..unwrapped.clear();
+      server.requests.clear();
+    });
+
+    /// Runs a move whose upload gets no answer; [arrives] says whether the server took it.
+    Future<void> moveUnanswered({required bool arrives}) async {
+      server.respond = (request) async {
+        if (request.method != 'PUT') return server.handle(request);
+        if (arrives) await server.handle(request);
+        throw http.ClientException('no answer');
+      };
+      await expectLater(move(), throwsA(isA<KmError>()));
+      server.respond = null;
+    }
+
+    test('moves the copy without opening anything, and it still opens with one prompt', () async {
+      await move();
+
+      expect(keys.unwrapped, isEmpty);
+      expect(keys.keys.keys, [first]);
+      final blob = await stored();
+      expect(blob, hasLength(94 + 175));
+      expect(blob.sublist(94, 96), [3, 1]);
+      expect(await opened(), _root);
+      expect(keys.asked, [first]);
+    });
+
+    test('keeps every key when the upload is lost, and the phone still opens', () async {
+      await moveUnanswered(arrives: false);
+
+      expect(keys.keys.keys, unorderedEquals([old, first]));
+      expect(await opened(), _root);
+    });
+
+    test('keeps every key when the answer is lost, and the phone still opens with one prompt', () async {
+      await moveUnanswered(arrives: true);
+
+      expect(keys.keys.keys, unorderedEquals([old, first]));
+      expect(keys.unwrapped, isEmpty);
+      expect(await opened(), _root);
+    });
+
+    test('a run after a lost answer keeps the key the server’s copy needs', () async {
+      await moveUnanswered(arrives: true);
+      server.requests.clear();
+
+      await move();
+
+      expect(uploads(), 0);
+      expect(keys.keys.keys, [first]);
+      expect(keys.unwrapped, isEmpty);
+      expect(await opened(), _root);
+    });
+
+    test('a run after an upload that never arrived takes the other slot', () async {
+      await moveUnanswered(arrives: false);
+
+      await move();
+
+      expect(keys.keys.keys, [second]);
+      expect((await stored()).sublist(94, 96), [3, 2]);
+      expect(await opened(), _root);
+    });
+
+    test('makes and deletes nothing with both new slots taken and an earlier copy', () async {
+      await moveUnanswered(arrives: false);
+      await moveUnanswered(arrives: false);
+      final before = {...keys.keys};
+      server.requests.clear();
+
+      await move();
+
+      expect(uploads(), 0);
+      expect(keys.keys, before);
+      expect(await opened(), _root);
+    });
+
+    test('drops only the key just made when the server refuses the copy', () async {
+      server.respond = (request) async => request.method == 'PUT' ? server.problem(409, 'key-version-stale') : server.handle(request);
+
+      await expectLater(move(), throwsA(isA<KmError>()));
+      server.respond = null;
+
+      expect(keys.keys.keys, [old]);
+      expect(await opened(), _root);
+    });
+
+    test('keeps the old key when the copy reads back differently', () async {
+      final before = server.keyCopy;
+      server.respond = (request) async {
+        final answer = await server.handle(request);
+        if (request.method == 'PUT') server.keyCopy = before;
+        return answer;
+      };
+
+      await move();
+      server.respond = null;
+
+      expect(keys.keys.keys, unorderedEquals([old, first]));
+      expect(await opened(), _root);
+    });
+
+    test('makes another copy when the key the server’s copy names no longer works', () async {
+      await moveUnanswered(arrives: true);
+      keys.dead.add(first);
+
+      await move();
+
+      expect(keys.keys.keys, [second]);
+      expect((await stored()).sublist(94, 96), [3, 2]);
+      expect(await opened(), _root);
+    });
+
+    test('deletes two earlier keys only at the end', () async {
+      keys.keys['$old.2'] = 99;
+      server.respond = (request) async {
+        if (request.method == 'PUT') expect(keys.keys.keys, containsAll([old, '$old.2', first]));
+        return server.handle(request);
+      };
+
+      await move();
+
+      expect(keys.keys.keys, [first]);
+    });
+
+    test('a phone with no screen lock keeps its old key', () async {
+      keys.noLock = true;
+
+      await move();
+
+      expect(uploads(), 0);
+      expect(keys.keys.keys, [old]);
+    });
+
+    test('a removed trust makes no new copy and loses its keys', () async {
+      await api.deleteKeyCopy(FakeKemlockServer.url, token);
+      server.requests.clear();
+
+      await move();
+
+      expect(uploads(), 0);
+      expect(keys.keys, isEmpty);
+      expect(server.keyCopy, isNull);
+    });
+
+    test('moves a copy under a key that asks for nothing too', () async {
+      await trust.removeTrust(api: api, server: FakeKemlockServer.url, token: token, tag: _tag);
+      keys.makesTrust3 = false;
+      await trustAsBefore();
+      keys.makesTrust3 = true;
+      keys.unwrapped.clear();
+
+      await move();
+
+      expect(keys.unwrapped, isEmpty);
+      expect(keys.keys.keys, [first]);
+      expect(await opened(), _root);
+    });
+
+    test('the first opening after the update asks once and moves the trust', () async {
+      expect(await opened(), _root);
+
+      expect(keys.asked, [old]);
+      expect(keys.keys.keys, [first]);
+    });
+
+    test('an opening told not to move leaves the trust as it is', () async {
+      final root = await trust.openAfterSso(
+        api: api,
+        server: FakeKemlockServer.url,
+        token: token,
+        tag: _tag,
+        accountId: _account,
+        deviceId: _device,
+        keyVersion: 1,
+        move: false,
+      );
+
+      expect(root, _root);
+      expect(keys.keys.keys, [old]);
+      expect(server.requests.where((r) => r.method == 'PUT'), isEmpty);
+    });
+
+    test('a new trust after the move takes the other slot, and leaves the stored copy until then', () async {
+      await move();
+      server.requests.clear();
+
+      await trustAgain();
+
+      expect(server.requests.where((r) => r.method == 'DELETE'), isEmpty);
+      expect(keys.keys.keys, [second]);
+      expect(await opened(), _root);
+    });
+
+    test('a new trust on a phone not yet moved deletes the older key once the copy is stored', () async {
+      await trustAgain();
+
+      expect(keys.keys.keys, [first]);
+      expect(await opened(), _root);
+    });
+
+    test('a copy sent with other things is a version 3 one, and lists every other key', () async {
+      final sealed = await trust.sealBeside(tag: _tag, rootKey: _root, accountId: _account, deviceId: _device, keyVersion: 2);
+
+      expect(sealed!.made, first);
+      expect(sealed.spare, [old]);
+      expect(sealed.blob.sublist(94, 96), [3, 1]);
+      expect(await opened(), _root);
+    });
+
+    test('a move and a copy sent with other things take different slots', () async {
+      final moved = move();
+      final sealed = trust.sealBeside(tag: _tag, rootKey: _root, accountId: _account, deviceId: _device, keyVersion: 2);
+      await moved;
+
+      expect((await sealed)!.made, second);
+      expect(await opened(), _root);
+    });
+
+    // An account that single sign-on alone signs in to has no password: the copy is its way in
+    for (final step in ['the key was made', 'the upload was lost', 'the answer was lost', 'the read back', 'deleting the old keys']) {
+      test('the account still opens after a move cut short at $step, and the next move ends it', () async {
+        var sent = false;
+        switch (step) {
+          case 'the key was made':
+            keys.keys[first] = 50;
+          case 'the upload was lost':
+            await moveUnanswered(arrives: false);
+          case 'the answer was lost':
+            await moveUnanswered(arrives: true);
+          case 'the read back':
+            server.respond = (request) async {
+              if (request.method == 'PUT') sent = true;
+              return sent && request.method == 'GET' ? server.problem(500, 'internal') : server.handle(request);
+            };
+            await expectLater(move(), throwsA(isA<KmError>()));
+            server.respond = null;
+          case 'deleting the old keys':
+            keys.keepsKeys = true;
+            await move();
+            keys.keepsKeys = false;
+        }
+        expect(await opened(), _root);
+
+        await move();
+
+        expect(keys.keys, hasLength(1));
+        expect(keys.keys.keys.single, startsWith('trust3.'));
+        expect(await opened(), _root);
+      });
+    }
   });
 }

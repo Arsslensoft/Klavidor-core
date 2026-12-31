@@ -1239,8 +1239,8 @@ class KmSignIn {
 
   /// Opens the account with this phone's trusted-device key, or returns null when the phone is not trusted
   /// (no copy, or no key for it) so the sign-in goes on to an approval or the password. A copy the phone
-  /// can't open throws a [KmTrustUnreadable].
-  Future<KmAccount?> openWithTrust(KmSession session, KmTrust trust, String tag) async {
+  /// can't open throws a [KmTrustUnreadable]. [move] false leaves the trust's copy as it is ([KmTrust.openAfterSso]).
+  Future<KmAccount?> openWithTrust(KmSession session, KmTrust trust, String tag, {bool move = true}) async {
     final material = await _checkedMaterial(session);
     final root = await trust.openAfterSso(
       api: api,
@@ -1250,6 +1250,7 @@ class KmSignIn {
       accountId: uuidBytes(session.userId),
       deviceId: uuidBytes(session.deviceId),
       keyVersion: material.keyVersion,
+      move: move,
     );
     if (root == null) return null;
     try {
@@ -1555,7 +1556,7 @@ class KmSignIn {
       throw const KmSignInError(KmSignInIssue.unsupported, detail: 'the server has no account-keys');
     }
     // A key under [tag] may be of an earlier try whose answer was lost: what became of that is read first
-    if ((!newAccount || await trust.wrapper.exists(tag)) && await _holdsKeys(session)) {
+    if ((!newAccount || await trust.holdsKey(tag)) && await _holdsKeys(session)) {
       return null;
     }
     // First keys for an account this device has seen with keys would replace them

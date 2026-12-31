@@ -1214,14 +1214,18 @@ class KmApi {
   }
 
   /// Stores this device's wrapped copy of the root key, 1 to 1,024 bytes. [protection] is one of
-  /// `secure-enclave`, `keystore`, `web-crypto` and `software`.
-  Future<void> putKeyCopy(Uri server, String token, Uint8List wrappedKey, String protection) async {
-    final res = await _send(
+  /// `secure-enclave`, `keystore`, `web-crypto` and `software`. With [keyVersion], the account's key version the copy
+  /// is of, the server refuses a copy of keys the account has replaced since.
+  Future<void> putKeyCopy(Uri server, String token, Uint8List wrappedKey, String protection, {int? keyVersion}) async {
+    Future<http.Response> send(int? version) => _send(
       'PUT',
       _api(server, '/devices/key-copy'),
       token: token,
-      json: {'wrappedKey': b64urlEncode(wrappedKey), 'protection': protection},
+      json: {'wrappedKey': b64urlEncode(wrappedKey), 'protection': protection, 'keyVersion': ?version},
     );
+    var res = await send(keyVersion);
+    // A server from before it took a key version refuses the member it doesn't know
+    if (keyVersion != null && res.statusCode == 400) res = await send(null);
     _expect(res);
   }
 

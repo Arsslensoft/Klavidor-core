@@ -589,16 +589,20 @@ class _Wrapper implements KmKeyWrapper {
   String get protection => 'keystore';
 
   @override
-  Future<void> create(String tag) async {
+  bool get makesTrust3 => false;
+
+  @override
+  Future<Uint8List> createAndWrap(String tag, Uint8List key) async {
     made++;
     _tags.add(tag);
+    return Uint8List.fromList(key);
   }
 
   @override
   Future<bool> exists(String tag) async => _tags.contains(tag);
 
   @override
-  Future<Uint8List> wrap(String tag, Uint8List key) async => Uint8List.fromList(key);
+  Future<bool> usable(String tag) async => _tags.contains(tag);
 
   @override
   Future<Uint8List> unwrap(String tag, Uint8List wrapped) async => Uint8List.fromList(wrapped);
