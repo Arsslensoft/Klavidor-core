@@ -243,6 +243,335 @@
     "notices": []
   },
   {
+    "name": "a card valid from a date and until another, without colons",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n16",
+        "title": "Travel card",
+        "text": "4111 1111 1111 1111\nValid from 01/20\nValid thru 01/25",
+        "addedAt": 1
+      }
+    },
+    "to": "card",
+    "expect": {
+      "kind": "card",
+      "body": {
+        "id": "new",
+        "name": "Travel card",
+        "number": "4111111111111111",
+        "expMonth": 1,
+        "expYear": 2025,
+        "validFromMonth": 1,
+        "validFromYear": 2020,
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "words before a card number stay",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n17",
+        "title": "Travel card",
+        "text": "Visa of my mother: 4111 1111 1111 1111",
+        "addedAt": 1
+      }
+    },
+    "to": "card",
+    "expect": {
+      "kind": "card",
+      "body": {
+        "id": "new",
+        "name": "Travel card",
+        "number": "4111111111111111",
+        "note": "Visa of my mother:",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a field used up for the secret keeps its name in the note",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n18",
+        "title": "Example",
+        "text": "",
+        "fields": [
+          {
+            "name": "Work VPN",
+            "value": "otpauth://totp/Example:ada%40example.com?issuer=Example&secret=JBSWY3DPEHPK3PXP&algorithm=SHA1&digits=6&period=30",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "otp",
+    "expect": {
+      "kind": "otp",
+      "body": {
+        "id": "new",
+        "type": "totp",
+        "issuer": "Example",
+        "label": "ada@example.com",
+        "secret": "JBSWY3DPEHPK3PXP",
+        "algorithm": "SHA1",
+        "digits": 6,
+        "period": 30,
+        "note": "Work VPN",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a login with website rules to a note",
+    "from": {
+      "kind": "login",
+      "body": {
+        "id": "l10",
+        "name": "Shop",
+        "websites": [
+          "example.com"
+        ],
+        "uris": [
+          {
+            "uri": "bank.example.com",
+            "match": 5
+          },
+          {
+            "uri": "https://example.com/login",
+            "match": 3
+          }
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "note",
+    "expect": {
+      "kind": "note",
+      "body": {
+        "id": "new",
+        "title": "Shop",
+        "text": "neverFill: bank.example.com\nwebsiteRule: exact https://example.com/login",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a note with website rules back to a login",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n19",
+        "title": "Shop",
+        "text": "neverFill: bank.example.com\nwebsiteRule: exact https://example.com/login",
+        "addedAt": 1
+      }
+    },
+    "to": "login",
+    "expect": {
+      "kind": "login",
+      "body": {
+        "id": "new",
+        "name": "Shop",
+        "websites": [
+          "example.com"
+        ],
+        "uris": [
+          {
+            "uri": "bank.example.com",
+            "match": 5
+          },
+          {
+            "uri": "https://example.com/login",
+            "match": 3
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a login with urls alone keeps the whole address",
+    "from": {
+      "kind": "login",
+      "body": {
+        "id": "l11",
+        "name": "Shop",
+        "urls": [
+          "https://example.com/account/sign-in?from=app"
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "note",
+    "expect": {
+      "kind": "note",
+      "body": {
+        "id": "new",
+        "title": "Shop",
+        "text": "website: https://example.com/account/sign-in?from=app",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a password after a second user name is not the first one's",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n20",
+        "title": "Shop",
+        "text": "username: ada\nusername: bob\npassword: made-up-password",
+        "addedAt": 1
+      }
+    },
+    "to": "login",
+    "expect": {
+      "kind": "login",
+      "body": {
+        "id": "new",
+        "name": "Shop",
+        "username": "ada",
+        "note": "username: bob\npassword: made-up-password",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "the dates codes were used on go to a hidden field",
+    "from": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "b2",
+        "serviceName": "Example",
+        "codes": [
+          {
+            "code": "abcd-1234",
+            "used": true,
+            "usedAt": 1767571200000
+          },
+          {
+            "code": "efgh-5678",
+            "used": false
+          }
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "note",
+    "expect": {
+      "kind": "note",
+      "body": {
+        "id": "new",
+        "title": "Example",
+        "text": "[x] abcd-1234\nefgh-5678",
+        "fields": [
+          {
+            "name": "usedOn",
+            "value": "abcd-1234 2026-01-05T00:00:00.000Z",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a note gives the dates back to its codes",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n21",
+        "title": "Example",
+        "text": "[x] abcd-1234\nefgh-5678",
+        "fields": [
+          {
+            "name": "usedOn",
+            "value": "abcd-1234 2026-01-05T00:00:00.000Z",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "backup-codes",
+    "expect": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "new",
+        "serviceName": "Example",
+        "codes": [
+          {
+            "code": "abcd-1234",
+            "used": true,
+            "usedAt": 1767571200000
+          },
+          {
+            "code": "efgh-5678",
+            "used": false
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a codes field keeps a code of several words whole",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n22",
+        "title": "Example",
+        "text": "",
+        "fields": [
+          {
+            "name": "codes",
+            "value": "[x] apple banana, abcd-1234 efgh-5678",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "backup-codes",
+    "expect": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "new",
+        "serviceName": "Example",
+        "codes": [
+          {
+            "code": "apple banana",
+            "used": true
+          },
+          {
+            "code": "abcd-1234",
+            "used": false
+          },
+          {
+            "code": "efgh-5678",
+            "used": false
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
     "name": "a login whose note holds no code",
     "from": {
       "kind": "login",
