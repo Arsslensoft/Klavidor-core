@@ -1,0 +1,207 @@
+/// A private key found in an item's text or custom fields, read with the key readers of `crypto/keys`. The work is bounded: a few
+/// candidates of a bounded size, however long the text.
+library;
+
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:collection/collection.dart';
+
+import '../../crypto/keys/keys.dart' as crypto;
+import '../../crypto/keys/openssh.dart' show hasOpenSshMagic;
+import '../../crypto/keys/pem.dart';
+import '../../models/custom_field.dart';
+import 'kinds.dart';
+import 'reading.dart';
+
+/// The longest text a key is looked for in.
+const _maxKeyText = 128 * 1024;
+const _maxBlocks = 16;
+const _maxRuns = 6;
+const _maxFields = 8;
+
+/// The shortest base64 of a private key: an Ed25519 key is 64 characters.
+const _minBase64 = 40;
+
+/// A key found: [text] is the note's text without it, [field] the index of a custom field that held it and nothing else, and
+/// [certificate] the certificate that goes with it, as PEM, in [certificateField] when a field held that and nothing else.
+class FoundKey {
+  const FoundKey(this.key, {required this.text, this.field, this.certificate, this.certificateField});
+
+  final crypto.ParsedKey key;
+  final String text;
+  final int? field;
+  final String? certificate;
+  final int? certificateField;
+
+  /// Never the key.
+  @override
+  String toString() => 'FoundKey(${key.algorithm})';
+}
+
+final _begin = RegExp(r'-----BEGIN ([A-Z0-9 ]{1,64})-----');
+
+/// The whole armoured blocks of [text].
+List<({String label, String text})> _blocks(String text) {
+  final out = <({String label, String text})>[];
+  var from = 0;
+  for (final match in _begin.allMatches(text).take(_maxBlocks)) {
+    if (match.start < from) continue;
+    final end = '-----END ${match[1]}-----';
+    final at = text.indexOf(end, match.end);
+    if (at < 0) continue;
+    from = at + end.length;
+    out.add((label: match[1]!, text: text.substring(match.start, from)));
+  }
+  return out;
+}
+
+final _base64 = RegExp(r'^[A-Za-z0-9+/]+={0,2}$');
+final _tokens = RegExp(r'[\s:"]+');
+
+/// The bytes of [text] when they can be a private key: DER, OpenSSH, a binary OpenPGP secret key, or an armoured text.
+Uint8List? _keyBytes(String text) {
+  if (text.length < _minBase64 || text.length > _maxKeyText || !_base64.hasMatch(text)) return null;
+  final Uint8List bytes;
+  try {
+    bytes = decodeBase64(text);
+  } on crypto.KeyFormatException {
+    return null;
+  }
+  if (bytes.length <= 16) return null;
+  final plausible =
+      bytes[0] == 0x30 ||
+      const [0x94, 0x95, 0xc5].contains(bytes[0]) ||
+      hasOpenSshMagic(bytes) ||
+      utf8.decode(bytes, allowMalformed: true).contains('-----BEGIN ');
+  return plausible ? bytes : null;
+}
+
+typedef _Run = ({String base64, int size, int from, int to, String? word});
+
+/// The runs of base64 in [text], whole lines joined or a long word of a line, the longest first, each with the text without it.
+List<({String base64, String without})> _runs(String text) {
+  final lines = text.split(lineBreak);
+  final runs = <_Run>[];
+  bool full(String line) => line.length >= 16 && _base64.hasMatch(line);
+  var i = 0;
+  while (i < lines.length) {
+    var line = lines[i].trim();
+    if (!full(line)) {
+      for (final word in line.split(_tokens)) {
+        if (word.length >= _minBase64 && _base64.hasMatch(word)) {
+          runs.add((base64: word, size: word.length, from: i, to: i + 1, word: word));
+        }
+      }
+      i++;
+      continue;
+    }
+    final joined = StringBuffer();
+    var j = i;
+    var padded = false;
+    while (j < lines.length && !padded && full(line = lines[j].trim())) {
+      joined.write(line);
+      padded = line.endsWith('=');
+      j++;
+    }
+    final run = joined.toString();
+    runs.add((base64: run, size: run.length, from: i, to: j, word: null));
+    // The last line of wrapped base64 is short, and a word under it looks the same: the run is tried alone first, so that a word
+    // of the text is never taken with a whole key
+    if (!padded && j < lines.length) {
+      final tail = lines[j].trim();
+      if (tail.isNotEmpty && _base64.hasMatch(tail)) runs.add((base64: '$run$tail', size: run.length, from: i, to: j + 1, word: null));
+    }
+    i = j;
+  }
+  final sized = runs.where((run) => run.base64.length >= _minBase64 && run.base64.length <= _maxKeyText).toList();
+  // Stable, so runs of one size keep their order
+  mergeSort(sized, compare: (a, b) => b.size - a.size);
+  // What is left of a line that had more than the word is worked out only for the runs that are tried
+  String instead(_Run run) => switch (run.word) {
+    final word? => lines[run.from].replaceFirst(word, '').trim(),
+    null => '',
+  };
+  return [for (final run in sized.take(_maxRuns)) (base64: run.base64, without: _without(lines, run.from, run.to, instead(run)))];
+}
+
+/// [lines] joined with those from [from] to [to] replaced by [instead].
+String _without(List<String> lines, int from, int to, String instead) =>
+    tidyText([...lines.take(from), instead, ...lines.skip(to)].join('\n'));
+
+typedef _Candidate = ({Object input, String text, int? field});
+
+Iterable<_Candidate> _candidates(String text, List<CustomField> fields) sync* {
+  if (text.length <= _maxKeyText) {
+    final blocks = _blocks(text);
+    for (final block in blocks) {
+      if (block.label.contains('PRIVATE KEY')) {
+        yield (input: block.text, text: tidyText(text.replaceFirst(block.text, '')), field: null);
+      }
+    }
+    // A key without markers: each run of base64, then the whole text when it is base64 and nothing else
+    for (final run in _runs(text)) {
+      final bytes = _keyBytes(run.base64);
+      if (bytes != null) yield (input: bytes, text: run.without, field: null);
+    }
+    final lines = text.trim().split(lineBreak).map((line) => line.trim());
+    if (text.trim().length >= _minBase64 && lines.every((line) => line.isEmpty || _base64.hasMatch(line))) {
+      yield (input: text.trim(), text: '', field: null);
+    }
+  }
+  var tried = 0;
+  for (final (index, field) in fields.indexed) {
+    if (!field.isEditable || field.isAdmin || field.kind == CustomFieldKind.boolean) continue;
+    final value = field.value.trim();
+    if (value.length < _minBase64 || value.length > _maxKeyText || tried >= _maxFields) continue;
+    tried++;
+    final blocks = _blocks(value);
+    for (final block in blocks) {
+      if (block.label.contains('PRIVATE KEY')) yield (input: block.text, text: text, field: block.text == value ? index : null);
+    }
+    if (blocks.isEmpty) {
+      final bytes = _keyBytes(value.replaceAll(RegExp(r'\s'), ''));
+      if (bytes != null) yield (input: bytes, text: text, field: index);
+    }
+  }
+}
+
+/// The first private key in [text] or else in [fields]; null when there is none (a public key alone is none). Throws a
+/// [ConvertException] for an encrypted key without its [passphrase], or with a wrong one.
+Future<FoundKey?> findKey(String text, List<CustomField> fields, {String? passphrase}) async {
+  final secret = passphrase == null || passphrase.isEmpty ? null : passphrase;
+  for (final candidate in _candidates(text, fields)) {
+    final crypto.ParsedKey key;
+    try {
+      key = await crypto.readPrivateKey(candidate.input, passphrase: secret);
+    } on crypto.KeyFormatException catch (error) {
+      if (error.problem == crypto.KeyProblem.passphraseNeeded) throw const ConvertException(ConvertProblem.passphraseNeeded);
+      if (error.problem == crypto.KeyProblem.wrongPassphrase) throw const ConvertException(ConvertProblem.wrongPassphrase);
+      continue;
+    } on Object {
+      // Nothing of a key leaves in an error
+      continue;
+    }
+    return _withCertificate(key, candidate, fields);
+  }
+  return null;
+}
+
+String? _certificateIn(String text) => _blocks(text).firstWhereOrNull((block) => block.label.endsWith('CERTIFICATE'))?.text;
+
+/// The key found, with the certificate beside it for the kinds that can have one.
+FoundKey _withCertificate(crypto.ParsedKey key, _Candidate candidate, List<CustomField> fields) {
+  if (key.kind == crypto.KeyKind.ssh || key.kind == crypto.KeyKind.pgp) return FoundKey(key, text: candidate.text, field: candidate.field);
+  if (_certificateIn(candidate.text) case final certificate?) {
+    return FoundKey(key, text: tidyText(candidate.text.replaceFirst(certificate, '')), field: candidate.field, certificate: certificate);
+  }
+  for (final (index, field) in fields.indexed) {
+    if (index == candidate.field || !field.isEditable || field.isAdmin || field.value.length > _maxKeyText) continue;
+    // Only a field that is a certificate and nothing else is taken
+    final certificate = _certificateIn(field.value);
+    if (certificate != null && certificate == field.value.trim()) {
+      return FoundKey(key, text: candidate.text, field: candidate.field, certificate: certificate, certificateField: index);
+    }
+  }
+  return FoundKey(key, text: candidate.text, field: candidate.field);
+}
