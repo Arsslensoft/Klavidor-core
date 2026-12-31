@@ -1427,7 +1427,7 @@ class KmSignIn {
     final moveKey = _moveKey;
     final secret = _passwordInput;
     final key = _serverKeys.firstOrNull;
-    // Only to a key the identity proved in this very sign-in signed: [_checkServer] verified it under that key
+    // Only to a key the identity proved in this very sign-in signed: [kmCheckServerKeys] verified it under that key
     if (_identity == null || moveKey == null || secret == null || key == null) return session;
     final connection = KmConnection(api: api, server: server, session: session, save: (_) async {}, clock: clock);
     final states = <Object>[];
