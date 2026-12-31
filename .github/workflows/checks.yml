@@ -69,6 +69,12 @@ jobs:
       - name: Dependency guard tests
         run: node --test .github/scripts/dependency-guard/guard.test.mjs
 
+      # P-256, Ed25519, X25519, RSA and ristretto255 only where classical-crypto.txt says why
+      - name: Older public-key cryptography
+        run: |
+          node --test .github/scripts/check-classical-crypto.test.mjs
+          node .github/scripts/check-classical-crypto.mjs
+
       # Every finding is an annotation on its line, and only an error fails the check. Only the shell
       # files the change touches are read; with no earlier commit to compare with, every one
       - name: ShellCheck

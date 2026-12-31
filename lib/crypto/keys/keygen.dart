@@ -84,11 +84,12 @@ final class NewKeyRequest extends KeyRequest {
   final GeneratedAlgorithm algorithm;
 }
 
-/// A PGP key for [name] and [email], whose user ID is `Name <email>`: an
-/// EdDSA key with a Curve25519 subkey unless [type] says otherwise, which
-/// expires [expiresInYears] years after it is made, or never when null.
+/// A PGP key for [name] and [email], whose user ID is `Name <email>`: the
+/// Category 5 post-quantum key ([PgpKeyType.pqCat5]) unless [type] says
+/// otherwise, which expires [expiresInYears] years after it is made, or
+/// never when null.
 final class PgpKeyRequest extends KeyRequest {
-  const PgpKeyRequest({required this.name, required this.email, this.type = PgpKeyType.ed25519, this.expiresInYears});
+  const PgpKeyRequest({required this.name, required this.email, this.type = PgpKeyType.pqCat5, this.expiresInYears});
 
   final String name;
   final String email;
