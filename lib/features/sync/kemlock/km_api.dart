@@ -775,6 +775,10 @@ class KmFileStart {
   final bool presigned;
 }
 
+/// What this build of the app supports, as it tells a server that lists `client-features` (`clientFeatures`): names such
+/// as `opaque2`, `passkey-mldsa` and `device-proof-2`. None yet.
+const List<String> kmClientFeatures = [];
+
 /// Talks to Klavidor servers through [client], which tests replace with a
 /// `MockClient`, and which pins a certificate when setup asked for it.
 class KmApi {
@@ -786,9 +790,17 @@ class KmApi {
     this.firstByte,
     this.reads,
     this.clock = DateTime.now,
+    this.clientFeatures = kmClientFeatures,
   });
 
   final http.Client client;
+
+  /// What [withClientFeatures] tells the server this build supports.
+  final List<String> clientFeatures;
+
+  /// Whether each server's config listed `client-features` when it was last read, by its address. Kept across instances:
+  /// the app makes a [KmApi] for each use.
+  static final _takesFeatures = <String, bool>{};
 
   /// The answers this app's other reads of the account's spaces got a moment ago; null asks the server each time.
   final KmReads? reads;
@@ -867,11 +879,13 @@ class KmApi {
         opaque2IdentityKey = null;
       }
     }
+    final features = asStrings(json['features']) ?? const <String>[];
+    _takesFeatures['$server'] = features.contains('client-features');
     return KmConfig(
       serverId: asString(json['serverId']),
       domain: asString(json['domain']),
       version: asString(json['version']),
-      features: asStrings(json['features']) ?? const [],
+      features: features,
       setup: asString(json['setup']),
       vaults: [
         if (listed is List<Object?>)
@@ -912,13 +926,43 @@ class KmApi {
 
   /// Renews the access token with [refreshToken], which the answer's replaces: each is used once. A
   /// session the server ended throws a `sessionEnded` [KmError] with its reason.
-  Future<KmTokens> refresh(Uri server, String refreshToken) async {
-    final res = await _send('POST', _api(server, '/auth/token'), json: {'grantType': 'refresh_token', 'refreshToken': refreshToken});
+  Future<KmTokens> refresh(Uri server, String refreshToken) => withClientFeatures(server, (features) async {
+    final res = await _send(
+      'POST',
+      _api(server, '/auth/token'),
+      json: {'grantType': 'refresh_token', 'refreshToken': refreshToken, ...features},
+    );
     final json = _expect(res);
     try {
       return KmTokens.fromResponse(json, clock().millisecondsSinceEpoch);
     } on FormatException catch (e) {
       throw KmError(KmProblem.server, status: res.statusCode, message: e.message);
+    }
+  });
+
+  /// Makes a request that starts or renews a session. [request] gets the members to add to its body or its device:
+  /// `clientFeatures` where [server] takes it, and nothing where it doesn't. An older server refuses the member, so one
+  /// that was rolled back since its config was read answers 400: the config is read again, and when it no longer lists
+  /// `client-features` the request goes once more without it.
+  Future<T> withClientFeatures<T>(Uri server, Future<T> Function(Map<String, Object?> members) request) async {
+    var takes = _takesFeatures['$server'];
+    // An empty list says what no member says, so it isn't worth a config read of its own
+    if (takes == null && clientFeatures.isNotEmpty) takes = await _readTakesFeatures(server);
+    if (takes != true) return request(const {});
+    try {
+      return await request({'clientFeatures': clientFeatures});
+    } on KmError catch (e) {
+      if (e.status != 400 || await _readTakesFeatures(server) != false) rethrow;
+      return request(const {});
+    }
+  }
+
+  /// Whether the config lists `client-features` now; null when it can't be read.
+  Future<bool?> _readTakesFeatures(Uri server) async {
+    try {
+      return (await config(server)).features.contains('client-features');
+    } on KmError {
+      return null;
     }
   }
 
