@@ -16,6 +16,7 @@ import '../../models/vault_file.dart';
 import '../spaces/server_spaces.dart' show SpaceSyncError, SpaceSyncIssue;
 import '../spaces/space_bridge.dart' show ClosedRunError;
 import 'kemlock/km_api.dart';
+import 'kemlock/km_device_proof.dart';
 import 'kemlock/km_models.dart';
 import 'kemlock/km_sync.dart';
 import 'sync_crypto.dart';
@@ -266,6 +267,13 @@ enum SyncProblem {
   /// token was used twice, which can mean it was copied.
   sessionReused,
 
+  /// Klavidor Server: the server didn't accept the key that confirms this device, or the key can't be used any more.
+  /// The session stands and the entries are kept; signing in again makes a new key.
+  deviceKeyRefused,
+
+  /// Klavidor Server: the key that confirms this device can't be used just now. Tried again later.
+  deviceKeyBusy,
+
   /// Klavidor Server: the server handed back an older copy of the vault than
   /// this device saw, or one its signed manifest doesn't match: a rolled-back,
   /// missing or resurrected item, a manifest that fails, or an item no manifest
@@ -346,6 +354,8 @@ SyncProblem problemOf(Object? error) => switch (error) {
     VwSyncIssue.removals => SyncProblem.removals,
   },
   KmError(slug: 'server-storage-low') => SyncProblem.serverStorage,
+  KmError(slug: kmDeviceProofInvalid || kmDeviceProofRequired || kmDeviceKeyStuck) => SyncProblem.deviceKeyRefused,
+  KmError(slug: kmDeviceKeyBusy) => SyncProblem.deviceKeyBusy,
   KmError(:final problem, :final reason) => switch (problem) {
     KmProblem.insecure => SyncProblem.insecure,
     KmProblem.address => SyncProblem.kemlockAddress,

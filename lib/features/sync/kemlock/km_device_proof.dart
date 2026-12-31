@@ -45,6 +45,13 @@ const kmDeviceKeyLost = 'device-key-lost';
 /// The slug of the [KmError] when the second key can't sign just now. The session stands: try later.
 const kmDeviceKeyBusy = 'device-key-busy';
 
+/// The slug of the [KmError] when it could not sign [kmDeviceKeyBusyTries] times in a row: a new sign-in, which makes a
+/// new key, is offered. The session stands.
+const kmDeviceKeyStuck = 'device-key-stuck';
+
+/// How many times in a row a busy key is only tried again later.
+const kmDeviceKeyBusyTries = 5;
+
 /// The member of a session ([KmSession.extra]) that holds the hash of the second key the server last answered tokens to.
 const kmSecondKeyMember = 'secondKey';
 
@@ -207,7 +214,15 @@ KmSession kmWithSecondKey(KmSession session, KmProofs? proofs) {
 
 KmError _lost() => const KmError(KmProblem.sessionEnded, reason: kmDeviceKeyLost);
 
-KmError _busy() => const KmError(KmProblem.server, slug: kmDeviceKeyBusy, message: 'the device key can not be used just now');
+/// How often in a row each DPoP key's second key could not sign, by the DPoP public key.
+final _busyRuns = <String, int>{};
+
+KmError _busy(KmDpop dpop) {
+  final who = '${dpop.key.publicJwk['x']}';
+  final runs = _busyRuns[who] = (_busyRuns[who] ?? 0) + 1;
+  final slug = runs < kmDeviceKeyBusyTries ? kmDeviceKeyBusy : kmDeviceKeyStuck;
+  return KmError(KmProblem.server, slug: slug, message: 'the device key can not be used just now');
+}
 
 /// Sends one request of a route that takes the second proof. [listed] says whether the server's config lists the
 /// feature, read again with `reread`. [send] sends the request once; what it is given makes the members to add to the
@@ -235,6 +250,7 @@ Future<http.Response> kmSendWithDeviceProof(
         final publicKey = await key.publicKey();
         final signature = await key.sign(kmDeviceProofMessage(purpose, dpopProof, ask.subject));
         sent = kmSecondKeyHash(publicKey);
+        _busyRuns.remove('${dpop.key.publicJwk['x']}');
         return {
           'deviceProof': {'publicKey': b64urlEncode(publicKey), 'signature': b64urlEncode(signature)},
         };
@@ -243,7 +259,7 @@ Future<http.Response> kmSendWithDeviceProof(
         // because the signing failed
         final optional = purpose == KmDeviceProofPurpose.signIn || (purpose != KmDeviceProofPurpose.refresh && dpop.secondKeyHash == null);
         if (optional) return const <String, Object?>{};
-        throw _busy();
+        throw _busy(dpop);
       }
     });
   }
@@ -266,7 +282,7 @@ Future<http.Response> kmSendWithDeviceProof(
       try {
         held = await store.read();
       } on KmSecondKeyBusy {
-        throw _busy();
+        throw _busy(dpop);
       }
       // The server has a key and this device has none: any new one would be refused
       if (held == null) throw _lost();
@@ -311,7 +327,7 @@ Future<KmPqDeviceKey?> _keyFor(KmDpop dpop, KmSecondKeyStore store, KmDeviceProo
   } catch (error) {
     // Not enrolled: a key that can't be made or saved is not used, and the request goes without a proof
     if (enrolled == null) return null;
-    throw _busy();
+    throw _busy(dpop);
   }
 }
 

@@ -14,6 +14,7 @@ import 'package:kemlock_core/features/sync/kemlock/km_device_key.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_device_proof.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_dpop.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_session.dart';
+import 'package:kemlock_core/features/sync/sync.dart' show SyncProblem, problemOf;
 import 'package:test/test.dart';
 
 import '../../../crypto/account/server_vectors.dart';
@@ -253,6 +254,25 @@ void main() {
       throwsA(isA<KmError>().having((e) => e.problem, 'problem', KmProblem.server).having((e) => e.slug, 'slug', kmDeviceKeyBusy)),
     );
     expect(server.requests, isEmpty);
+  });
+
+  test('a key that stays busy is offered a new sign-in, and the session stays', () async {
+    final server = _Server();
+    final api = KmApi(server.client, proofs: KmDpop(key, second: _Store()..busy = true)..secondKeyHash = 'enrolled');
+    final problems = <SyncProblem>[];
+
+    for (var i = 0; i < kmDeviceKeyBusyTries; i++) {
+      await api.refresh(server.url, _refresh(0)).then((_) {}, onError: (Object e) => problems.add(problemOf(e)));
+    }
+
+    expect(problems, [...List.filled(kmDeviceKeyBusyTries - 1, SyncProblem.deviceKeyBusy), SyncProblem.deviceKeyRefused]);
+    expect(server.requests, isEmpty);
+  });
+
+  test('a refused second key offers a sign-in without ending the session', () {
+    for (final slug in ['device-proof-invalid', 'device-proof-required']) {
+      expect(problemOf(KmError(KmProblem.server, status: 401, slug: slug)), SyncProblem.deviceKeyRefused, reason: slug);
+    }
   });
 
   test('a 400 sends the request once more without the proof', () async {
