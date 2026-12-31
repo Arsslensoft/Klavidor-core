@@ -1,6 +1,8 @@
 /// Recovery codes read from a note's lines, and the service a title names.
 library;
 
+import 'dart:math' show min;
+
 import '../../models/backup_service.dart';
 import '../backup/backup_codes.dart';
 import 'labels.dart';
@@ -14,6 +16,13 @@ final _letterOrDigit = RegExp(r'[A-Za-z0-9]');
 final _digit = RegExp(r'[0-9]');
 final _plainWord = RegExp(r'^[A-Z]?[a-z]+$');
 final _date = RegExp(r'^(?:\d{4}-\d{2}-\d{2}|\d{2}-\d{2}-\d{4})$');
+
+/// A card number as a card writes it: unbroken, or in groups of four set apart by single spaces or dashes. Codes set apart by two
+/// spaces, a tab or a comma are never one.
+final _cardForm = RegExp(r'^(?:\d{12,19}|\d{4}(?:[ \-]\d{4}){2,3}(?:[ \-]\d{1,3})?)$');
+final _letter = RegExp(r'[A-Za-z]');
+
+String _shape(String piece) => piece.replaceAll(_digit, '9').replaceAll(_letter, 'a');
 
 bool _isPiece(String piece) => piece.length >= 4 && piece.length <= 64 && _piece.hasMatch(piece) && _letterOrDigit.hasMatch(piece);
 
@@ -33,8 +42,7 @@ List<BackupCode> _codesOf(Map<String, bool> codes) => [
 /// The lines of [text] that are recovery codes for certain: each piece has a digit, or at least three pieces of the text share
 /// one length and none is an ordinary word. Lines of an armoured block are none.
 FoundCodes sureCodes(NoteText text, LabelNames names) {
-  final lines = <int, ({List<String> pieces, bool used, bool digits})>{};
-  final lengths = <int, Set<String>>{};
+  final lines = <int, ({List<String> pieces, bool used, bool digits, bool card})>{};
   var armoured = false;
   for (var i = 0; i < text.length; i++) {
     final line = text[i];
@@ -48,16 +56,29 @@ FoundCodes sureCodes(NoteText text, LabelNames names) {
     var bare = stripped.text;
     final said = labelledLine(bare);
     if (said != null && names.says(said.name, 'codes')) bare = said.value;
-    // A number written in groups is a card's; one solid run of digits can be a code
-    if (bare.isEmpty || _date.hasMatch(bare) || (bare.contains(' ') && isCardNumber(bare))) continue;
+    if (bare.isEmpty || _date.hasMatch(bare)) continue;
     final pieces = parseCodes(bare);
     if (pieces.isEmpty || !pieces.every(_isPiece)) continue;
     final digits = pieces.every(_hasDigit);
     if (!digits && !pieces.every((piece) => _hasDigit(piece) || (!piece.contains(' ') && !_plainWord.hasMatch(piece)))) continue;
-    for (final piece in pieces) {
+    lines[i] = (pieces: pieces, used: stripped.used, digits: digits, card: _cardForm.hasMatch(bare) && isCardNumber(bare));
+  }
+  // A line that reads as a card number is codes only when other lines are codes of the shape of its pieces
+  final shapes = <String, Set<String>>{};
+  for (final line in lines.values) {
+    if (line.card) continue;
+    for (final piece in line.pieces) {
+      (shapes[_shape(piece)] ??= {}).add(piece);
+    }
+  }
+  lines.removeWhere(
+    (_, line) => line.card && !line.pieces.every((piece) => (shapes[_shape(piece)]?.length ?? 0) >= min(2, line.pieces.length)),
+  );
+  final lengths = <int, Set<String>>{};
+  for (final line in lines.values) {
+    for (final piece in line.pieces) {
       (lengths[piece.length] ??= {}).add(piece);
     }
-    lines[i] = (pieces: pieces, used: stripped.used, digits: digits);
   }
   final codes = <String, bool>{};
   final taken = <int>{};

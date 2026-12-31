@@ -273,6 +273,29 @@ void main() {
       expect(await _suggested(note('First name: Ada\nLast name: Lovelace')), [ConvertKind.identity]);
     });
 
+    test('codes set apart by wide spaces are never a card number', () async {
+      // The first line's sixteen digits pass the Luhn check
+      final source = note('1234 5678   2345 6789\n3456 7890\t4567 8901\n5678 9012, 6789 0123', title: 'Codes de secours Google');
+      final draft = (await convert(source, ConvertKind.backupCodes)).entry as BackupService;
+      expect(draft.serviceName, 'Google');
+      expect(
+        [for (final code in draft.codes) code.code],
+        ['1234 5678', '2345 6789', '3456 7890', '4567 8901', '5678 9012', '6789 0123'],
+      );
+      expect(draft.note, isNull);
+    });
+
+    test('a card number is a code only beside codes of its shape', () async {
+      Future<BackupService> codesOf(String text) async => (await convert(note(text), ConvertKind.backupCodes)).entry as BackupService;
+      final beside = await codesOf('4111 1111 1111 1111\n2222 3333 4444 5555\n411111111117\n222233334444');
+      expect(beside.note, isNull);
+      expect([for (final code in beside.codes) code.code], containsAll(['4111', '2222', '411111111117', '222233334444']));
+      // A PIN alone is no company for a card number
+      final card = await codesOf('4111 1111 1111 1111\n4321\n9876-5432');
+      expect(card.note, '4111 1111 1111 1111');
+      expect([for (final code in card.codes) code.code], ['4321', '9876-5432']);
+    });
+
     test('an otpauth address in a sentence is taken and the sentence stays', () async {
       final code = (await convert(note('Scan this $_uri today'), ConvertKind.code)).entry as OtpAccount;
       expect(code.secret, _secret);

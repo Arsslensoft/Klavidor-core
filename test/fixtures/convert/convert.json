@@ -101,6 +101,54 @@
     "notices": []
   },
   {
+    "name": "codes set apart by wide spaces, the first line passing the Luhn check",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n11",
+        "title": "Codes de secours Google",
+        "text": "1234 5678   2345 6789\n3456 7890   4567 8901\n5678 9012   6789 0123",
+        "addedAt": 1
+      }
+    },
+    "to": "backup-codes",
+    "expect": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "new",
+        "serviceName": "Google",
+        "codes": [
+          {
+            "code": "1234 5678",
+            "used": false
+          },
+          {
+            "code": "2345 6789",
+            "used": false
+          },
+          {
+            "code": "3456 7890",
+            "used": false
+          },
+          {
+            "code": "4567 8901",
+            "used": false
+          },
+          {
+            "code": "5678 9012",
+            "used": false
+          },
+          {
+            "code": "6789 0123",
+            "used": false
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
     "name": "words that are no codes for certain",
     "from": {
       "kind": "note",
