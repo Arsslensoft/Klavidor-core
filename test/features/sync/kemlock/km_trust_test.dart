@@ -522,6 +522,21 @@ void main() {
       expect(keys.keys.keys, [first]);
     });
 
+    test('a key that lost its secret opens nothing and asks for nothing', () async {
+      await trustAgain();
+      final copy = await stored();
+      // The phone says such a key is not there
+      keys.keys.clear();
+      keys.asked.clear();
+
+      await expectLater(
+        trust.open(tag: _tag, blob: copy, accountId: _account, deviceId: _device, keyVersion: 1),
+        throwsA(isA<KmTrustUnreadable>()),
+      );
+      expect(await opened(), isNull);
+      expect(keys.asked, isEmpty);
+    });
+
     test('an opening told not to move leaves the trust as it is', () async {
       final root = await trust.openAfterSso(
         api: api,
