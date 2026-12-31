@@ -490,6 +490,19 @@ void main() {
       expect(keys.keys.keys, [old]);
     });
 
+    for (final (name, body) in [('plain text', '404 page not found'), ('HTML', '<html><body><h1>404 Not Found</h1></body></html>')]) {
+      test('a 404 that is not the server’s own, in $name, deletes no key', () async {
+        server.respond = (request) async =>
+            request.url.path.endsWith('/devices/key-copy') ? http.Response(body, 404) : server.handle(request);
+
+        await expectLater(move(), throwsA(isA<KmError>()));
+        server.respond = null;
+
+        expect(keys.keys.keys, [old]);
+        expect(await opened(), _root);
+      });
+    }
+
     test('a removed trust makes no new copy and loses its keys', () async {
       await api.deleteKeyCopy(FakeKemlockServer.url, token);
       server.requests.clear();

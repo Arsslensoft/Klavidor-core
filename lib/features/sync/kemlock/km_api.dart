@@ -1198,10 +1198,11 @@ class KmApi {
   // ─── The trusted-device copy ───────────────────────────────────────────
 
   /// This device's wrapped copy of the root key, with the `protection` it was stored under, or null
-  /// when the server holds none (the phone is not trusted).
+  /// when the server holds none (the phone is not trusted). Only the server's own answer says that: a proxy's 404, as
+  /// while the server restarts, throws, since the trusted keys go when there is no copy.
   Future<({Uint8List wrappedKey, String protection})?> keyCopy(Uri server, String token) async {
     final res = await _send('GET', _api(server, '/devices/key-copy'), token: token);
-    if (res.statusCode == 404) return null;
+    if (res.statusCode == 404 && _slug(_jsonOrNull(res)) == 'not-found') return null;
     final json = _expect(res);
     final wrapped = json['wrappedKey'];
     final protection = json['protection'];
