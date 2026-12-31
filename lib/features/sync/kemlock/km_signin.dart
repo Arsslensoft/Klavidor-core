@@ -790,8 +790,16 @@ class KmSignIn {
   // ─── The password ──────────────────────────────────────────────────────
 
   /// Signs in with the master password. The server answers the same for every email (prelogin and the ways in),
-  /// so a wrong password and an unknown account look alike: OPAQUE's server proof doesn't verify.
-  Future<KmSignInStep> password(String email, String password, {KmSecretKey? secretKey, KmSecretKeyV2? secretKeyV2}) async {
+  /// so a wrong password and an unknown account look alike: OPAQUE's server proof doesn't verify. [withoutSecretKey] leaves
+  /// the held keys out, for a person who said the server was restored to a time when the account had none; the pin of
+  /// [minSecretKeyVersion] still applies.
+  Future<KmSignInStep> password(
+    String email,
+    String password, {
+    KmSecretKey? secretKey,
+    KmSecretKeyV2? secretKeyV2,
+    bool withoutSecretKey = false,
+  }) async {
     _email = email.trim();
     _accountSecretKey = null;
     _accountSecretKeyVersion = null;
@@ -799,11 +807,11 @@ class KmSignIn {
     _secretKeyNotice = null;
     _dropMove();
     // Whether the key used is the one this device keeps, not one typed now
-    final held = secretKeyV2 == null && secretKey == null && (this.secretKeyV2 != null || this.secretKey != null);
+    final held = !withoutSecretKey && secretKeyV2 == null && secretKey == null && (this.secretKeyV2 != null || this.secretKey != null);
     // Which derivation to use is this device's decision, from the key typed in or held; never the server's. A typed
     // `KL1-` key is not overridden by a held `KL2-` one
-    final chosenSk2 = secretKeyV2 ?? (secretKey != null ? null : this.secretKeyV2);
-    final chosenSk1 = chosenSk2 != null ? null : secretKey ?? this.secretKey;
+    final chosenSk2 = withoutSecretKey ? null : secretKeyV2 ?? (secretKey != null ? null : this.secretKeyV2);
+    final chosenSk1 = withoutSecretKey || chosenSk2 != null ? null : secretKey ?? this.secretKey;
     final version = chosenSk2 != null
         ? 2
         : chosenSk1 != null
