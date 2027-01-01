@@ -25,7 +25,7 @@ library;
 import 'dart:typed_data';
 
 import '../../crypto/account/encoding.dart' show Owner;
-import '../sync/kemlock/km_move.dart' show kmRefusedIds;
+import '../sync/klavidor/km_move.dart' show kmRefusedIds;
 import '../sync/sync.dart' show Space;
 import '../sync/sync_merge.dart' show Lists, scopeLists;
 import 'space_bridge.dart';

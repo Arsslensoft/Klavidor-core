@@ -5,13 +5,13 @@ import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/account/item_write.dart';
-import 'package:kemlock_core/crypto/account/sig1.dart';
-import 'package:kemlock_core/crypto/account/sig2.dart';
-import 'package:kemlock_core/crypto/agent1_worker.dart';
-import 'package:kemlock_core/crypto/background.dart';
-import 'package:kemlock_core/crypto/ml_dsa.dart';
-import 'package:kemlock_core/crypto/ml_dsa_provider.dart';
+import 'package:klavidor_core/crypto/account/item_write.dart';
+import 'package:klavidor_core/crypto/account/sig1.dart';
+import 'package:klavidor_core/crypto/account/sig2.dart';
+import 'package:klavidor_core/crypto/agent1_worker.dart';
+import 'package:klavidor_core/crypto/background.dart';
+import 'package:klavidor_core/crypto/ml_dsa.dart';
+import 'package:klavidor_core/crypto/ml_dsa_provider.dart';
 import 'package:test/test.dart';
 
 import 'keys/fixtures.dart';

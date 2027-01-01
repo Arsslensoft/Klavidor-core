@@ -39,7 +39,7 @@ import '../../crypto/attachment_core.dart';
 import '../../crypto/bytes.dart';
 import '../../models/secure_note.dart';
 import '../../vault/attachment_store_interface.dart';
-import 'sync.dart' show kemlockScope, personalScope;
+import 'sync.dart' show klavidorScope, personalScope;
 import 'sync_merge.dart';
 import 'webdav.dart';
 
@@ -48,12 +48,12 @@ String syncedFileName(String attachmentId) => 'backmycodes-file-$attachmentId';
 
 /// The local [AttachmentStore] storage key for attachment [id] within [scope].
 ///
-/// Personal scope (null, empty, [personalScope], or [kemlockScope]) keeps [id] unchanged so existing stored personal
+/// Personal scope (null, empty, [personalScope], or [klavidorScope]) keeps [id] unchanged so existing stored personal
 /// attachments remain readable without migration. Any other scope (a shared space) derives a fixed-length domain-separated
 /// key (`s_` + base64url(SHA-256(...)), 45 characters in `[A-Za-z0-9_-]`) so a space item naming a personal or other
 /// space's attachment id can never read, overwrite, exfiltrate, or skip fetching another scope's file.
 String scopedAttachmentKey(String id, {String? scope}) {
-  if (scope == null || scope.isEmpty || scope == personalScope || scope == kemlockScope) {
+  if (scope == null || scope.isEmpty || scope == personalScope || scope == klavidorScope) {
     return id;
   }
   final digest = hash.sha256.convert(utf8.encode('kemlock/v1/attachment-scope\x00$scope\x00$id')).bytes;
@@ -82,7 +82,7 @@ class AttachmentSync {
   final AttachmentStore store;
   final String vaultId;
 
-  /// The scope whose files this instance reads and writes: null or [personalScope]/[kemlockScope] for the vault's own
+  /// The scope whose files this instance reads and writes: null or [personalScope]/[klavidorScope] for the vault's own
   /// files, or a space id so space attachments are isolated in [store] from the personal vault and other spaces.
   final String? scope;
 

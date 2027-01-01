@@ -9,14 +9,14 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/kem1.dart';
-import 'package:kemlock_core/crypto/account/keys.dart';
-import 'package:kemlock_core/features/spaces/space_report_seal.dart';
-import 'package:kemlock_core/features/spaces/space_report_store.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_session.dart';
-import 'package:kemlock_core/models/space_report_meta.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/kem1.dart';
+import 'package:klavidor_core/crypto/account/keys.dart';
+import 'package:klavidor_core/features/spaces/space_report_seal.dart';
+import 'package:klavidor_core/features/spaces/space_report_store.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_api.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_session.dart';
+import 'package:klavidor_core/models/space_report_meta.dart';
 import 'package:test/test.dart';
 
 const _space = '3f2c9a71-e4b0-4856-8a00-000000000001';

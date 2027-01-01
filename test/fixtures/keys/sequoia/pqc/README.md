@@ -11,9 +11,9 @@ public image
 `tool/keys/make_sequoia_pqc_fixtures.sh` made every file in one run on
 2026-11-17 and is the exact record of the commands:
 
-    docker build -t kemlock-sq:1.5.0 -f tool/keys/docker/sq-1.5.0.Dockerfile tool/keys/docker
+    docker build -t klavidor-sq:1.5.0 -f tool/keys/docker/sq-1.5.0.Dockerfile tool/keys/docker
     docker run --rm -v "$PWD/test/fixtures/keys:/fixtures" -v "$PWD/tool/keys:/tool:ro" \
-      kemlock-sq:1.5.0 sh /tool/make_sequoia_pqc_fixtures.sh /fixtures/sequoia/pqc
+      klavidor-sq:1.5.0 sh /tool/make_sequoia_pqc_fixtures.sh /fixtures/sequoia/pqc
 
 **Never regenerate these files.** Add new ones beside them.
 
@@ -48,34 +48,34 @@ Over `message.txt`, two lines of ASCII ending in LF:
   `sq verify` said of the three signatures and the one inside
   `message.pgp`.
 
-## Kemlock's key in Sequoia
+## Klavidor's key in Sequoia
 
-`kemlock-check.txt` is what `tool/keys/sequoia_check.sh` printed on
+`klavidor-check.txt` is what `tool/keys/sequoia_check.sh` printed on
 2026-11-17, run in the same image over a standard key
 `tool/keys/write_pgp_keys.dart` had just made: sq inspected and linted it
 with no issue, listed a signing ML-DSA-65+Ed25519 primary key and an
 ML-KEM-768+X25519 subkey that encrypts, encrypted to it (PKESK version 6,
-SEIPD version 2 with AES-256 and OCB), decrypted with Kemlock's
+SEIPD version 2 with AES-256 and OCB), decrypted with Klavidor's
 passphrase-protected export, and signed with that export and verified the
 signature.
 
-`kemlock-messages-check.txt` is the same check run again on 2026-11-17
+`klavidor-messages-check.txt` is the same check run again on 2026-11-17
 over fresh keys and the messages `tool/keys/write_pq_messages.dart` wrote
-with them: sq decrypted a message Kemlock encrypted to the standard key
+with them: sq decrypted a message Klavidor encrypted to the standard key
 and signed (PKESK 6, SEIPD version 2, a good signature inside) and the
 message to the standard, the GnuPG-format and an RSA key at once (SEIPD
 version 1), and verified a detached and a clear-text signature by the
 standard key.
 
-`kemlock-edit-check.txt` is `tool/keys/pq_edit_check.sh`, run on
+`klavidor-edit-check.txt` is `tool/keys/pq_edit_check.sh`, run on
 2026-11-17 in the same image over the keys
-`tool/keys/write_pq_edited_keys.dart` had just changed with Kemlock's key
+`tool/keys/write_pq_edited_keys.dart` had just changed with Klavidor's key
 editing (add-post-quantum-pgp, tasks 9.1 and 9.2): sq inspected and
 linted with no issue the standard key with a new expiry on it and its
 subkey, with a second user ID, with a new ML-KEM-768+X25519 subkey and
 with a new ML-DSA-65+Ed25519 signing subkey, and revoked; the revocation
-certificate Kemlock made, the primary key then the signature, revoked the
+certificate Klavidor made, the primary key then the signature, revoked the
 original key; sq encrypted to the new encryption subkey and to the
-ML-KEM-768+X25519 subkey Kemlock added to a version 4 Ed25519 key, and
+ML-KEM-768+X25519 subkey Klavidor added to a version 4 Ed25519 key, and
 decrypted both; and verified a signature by the key with two keys that
 sign.

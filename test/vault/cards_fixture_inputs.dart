@@ -2,9 +2,9 @@
 // add-cards-identities-and-websites plan, tasks 2.2, 3.3 and 3.5), shared by
 // the generator that writes them once and the tests that open them. Never
 // change these once the fixtures are written from them.
-import 'package:kemlock_core/models/identity.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/payment_card.dart';
+import 'package:klavidor_core/models/identity.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/payment_card.dart';
 
 const cardsFixturePassword = 'fixture password';
 

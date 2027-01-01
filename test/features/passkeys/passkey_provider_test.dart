@@ -8,15 +8,15 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:kemlock_core/core/public_suffix_list.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/crypto/ml_dsa.dart';
-import 'package:kemlock_core/crypto/p256.dart';
-import 'package:kemlock_core/features/import/importers.dart';
-import 'package:kemlock_core/features/passkeys/passkey_algorithm.dart';
-import 'package:kemlock_core/features/passkeys/passkey_bytes.dart';
-import 'package:kemlock_core/features/passkeys/passkey_provider.dart';
-import 'package:kemlock_core/models/passkey.dart';
+import 'package:klavidor_core/core/public_suffix_list.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/ml_dsa.dart';
+import 'package:klavidor_core/crypto/p256.dart';
+import 'package:klavidor_core/features/import/importers.dart';
+import 'package:klavidor_core/features/passkeys/passkey_algorithm.dart';
+import 'package:klavidor_core/features/passkeys/passkey_bytes.dart';
+import 'package:klavidor_core/features/passkeys/passkey_provider.dart';
+import 'package:klavidor_core/models/passkey.dart';
 import 'package:test/test.dart';
 
 const _list = '''

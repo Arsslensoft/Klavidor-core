@@ -6,16 +6,16 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/keys.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/armor.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/packets.dart';
-import 'package:kemlock_core/crypto/keys/openssh.dart';
-import 'package:kemlock_core/crypto/keys/pbes2.dart';
-import 'package:kemlock_core/crypto/keys/pem.dart';
-import 'package:kemlock_core/crypto/keys/pkcs8.dart';
-import 'package:kemlock_core/crypto/keys/x509.dart';
-import 'package:kemlock_core/crypto/ml_dsa.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/armor.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/packets.dart';
+import 'package:klavidor_core/crypto/keys/openssh.dart';
+import 'package:klavidor_core/crypto/keys/pbes2.dart';
+import 'package:klavidor_core/crypto/keys/pem.dart';
+import 'package:klavidor_core/crypto/keys/pkcs8.dart';
+import 'package:klavidor_core/crypto/keys/x509.dart';
+import 'package:klavidor_core/crypto/ml_dsa.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';
@@ -95,7 +95,7 @@ List<_Case> _cases() {
       ],
     c('readTransferableKey v6', _armored('rfc9580/v6-secret.asc'), readTransferableKey, prefixMayBeAKey: true),
     c('verifyPgpSelfSignatures v6', _armored('rfc9580/v6-locked-secret.asc'), verifyPgpSelfSignatures, prefixMayBeAKey: true),
-    c('readPgpKeyInfo generated RSA', _armored('kemlock/pgp-rsa4096.public.asc'), readPgpKeyInfo, prefixMayBeAKey: true),
+    c('readPgpKeyInfo generated RSA', _armored('klavidor/pgp-rsa4096.public.asc'), readPgpKeyInfo, prefixMayBeAKey: true),
     // Other people's public keys, each signature of their own checked as they are read.
     c('readPublicKeys gnupg/ed25519.public.gpg', keyFixture('gnupg/ed25519.public.gpg'), readPublicKeys, prefixMayBeAKey: true),
     c('readPublicKeys contacts/two-keys.public.gpg', keyFixture('contacts/two-keys.public.gpg'), readPublicKeys, prefixMayBeAKey: true),

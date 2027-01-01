@@ -19,7 +19,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
-import 'package:kemlock_core/features/reports/report_lists.dart';
+import 'package:klavidor_core/features/reports/report_lists.dart';
 
 const _maxBytes = 8 << 20;
 

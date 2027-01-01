@@ -1,17 +1,17 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/convert/convert.dart';
-import 'package:kemlock_core/models/backup_service.dart';
-import 'package:kemlock_core/models/contact.dart';
-import 'package:kemlock_core/models/identity.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/payment_card.dart';
-import 'package:kemlock_core/models/safe_code.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/vault_entry.dart';
-import 'package:kemlock_core/models/vault_key.dart';
+import 'package:klavidor_core/features/convert/convert.dart';
+import 'package:klavidor_core/models/backup_service.dart';
+import 'package:klavidor_core/models/contact.dart';
+import 'package:klavidor_core/models/identity.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/payment_card.dart';
+import 'package:klavidor_core/models/safe_code.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/vault_entry.dart';
+import 'package:klavidor_core/models/vault_key.dart';
 
 /// What the key fixtures are protected with.
 const passphrase = 'fixture passphrase';

@@ -38,7 +38,7 @@ import 'oprf.dart';
 import 'ristretto255.dart';
 
 /// The context of `crypto.md` "opaque1".
-const kemlockOpaqueContext = 'kemlock/v1/opaque';
+const klavidorOpaqueContext = 'kemlock/v1/opaque';
 
 /// Why a step failed.
 enum OpaqueFailure {
@@ -112,7 +112,7 @@ class OpaqueClient {
   /// the optional [clientIdentity] and [serverIdentity], each the public key
   /// when null, which is what `crypto.md` fixes. [random] draws the nonces and
   /// seeds; fresh random bytes by default.
-  OpaqueClient({String context = kemlockOpaqueContext, List<int>? clientIdentity, List<int>? serverIdentity, OpaqueRandom? random})
+  OpaqueClient({String context = klavidorOpaqueContext, List<int>? clientIdentity, List<int>? serverIdentity, OpaqueRandom? random})
     : _context = utf8.encode(context),
       _clientIdentity = clientIdentity == null ? null : copyBytes(clientIdentity),
       _serverIdentity = serverIdentity == null ? null : copyBytes(serverIdentity),

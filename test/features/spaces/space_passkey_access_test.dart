@@ -4,8 +4,8 @@ library;
 // Who may use, export and change a passkey of a shared space (docs/space-passkeys.md): any confirmed member with access, read-only and
 // hidden-password members included, while the policy `noPasskeyUse` is off; the key itself only to a member who can see passwords,
 // while exports are allowed. A device that can't tell answers no.
-import 'package:kemlock_core/features/spaces/space_passkey_access.dart';
-import 'package:kemlock_core/features/spaces/space_state.dart';
+import 'package:klavidor_core/features/spaces/space_passkey_access.dart';
+import 'package:klavidor_core/features/spaces/space_state.dart';
 import 'package:test/test.dart';
 
 import 'chain_kit.dart';

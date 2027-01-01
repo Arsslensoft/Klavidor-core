@@ -1,19 +1,19 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/core/public_suffix_list.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_sites.dart';
-import 'package:kemlock_core/features/import/import_merge.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart' show stampChanged;
-import 'package:kemlock_core/models/backup_service.dart';
-import 'package:kemlock_core/models/item_history.dart';
-import 'package:kemlock_core/models/key_account.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/passkey.dart';
-import 'package:kemlock_core/models/payment_card.dart';
-import 'package:kemlock_core/models/trash.dart';
-import 'package:kemlock_core/models/vault_key.dart';
+import 'package:klavidor_core/core/public_suffix_list.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_sites.dart';
+import 'package:klavidor_core/features/import/import_merge.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart' show stampChanged;
+import 'package:klavidor_core/models/backup_service.dart';
+import 'package:klavidor_core/models/item_history.dart';
+import 'package:klavidor_core/models/key_account.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/passkey.dart';
+import 'package:klavidor_core/models/payment_card.dart';
+import 'package:klavidor_core/models/trash.dart';
+import 'package:klavidor_core/models/vault_key.dart';
 import 'package:test/test.dart';
 
 import '../keys/pgp_kit.dart';

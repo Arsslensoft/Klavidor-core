@@ -4,10 +4,10 @@ library;
 // The same code added twice before two devices first synced is kept once (`_dropDuplicateAccounts`): a live copy outranks one in
 // the Trash, an HOTP counter never goes down, two writings of one secret are one secret, and what pointed at the copy that goes
 // points at the one that stays.
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/trash.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/trash.dart';
 import 'package:test/test.dart';
 
 const _now = 1_800_000_000_000;

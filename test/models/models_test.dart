@@ -3,9 +3,9 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/models/backup_service.dart';
-import 'package:kemlock_core/models/json.dart';
-import 'package:kemlock_core/models/otp_account.dart';
+import 'package:klavidor_core/models/backup_service.dart';
+import 'package:klavidor_core/models/json.dart';
+import 'package:klavidor_core/models/otp_account.dart';
 import 'package:test/test.dart';
 
 void main() {

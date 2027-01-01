@@ -1,8 +1,8 @@
 // Which spaces a sync reads: after a change, the ones it touched; when nothing explains it, all of them, now and then.
-import 'package:kemlock_core/features/spaces/space_runs.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_cache.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/secure_note.dart';
+import 'package:klavidor_core/features/spaces/space_runs.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_cache.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/secure_note.dart';
 import 'package:test/test.dart';
 
 const _team = '4d47cc5c-2038-445c-8e95-82a5c700c05e';

@@ -39,14 +39,14 @@
 
 ---
 
-The package name, the code and the stored formats use the name `kemlock`; it stays, so that every vault opens.
+The package name, the code and the stored formats use the name `klavidor`; it stays, so that every vault opens.
 
 Klavidor is a post-quantum encrypted authenticator and password manager. Klavidor-core is the part of
 it that has no screen: the code that keeps a vault safe and in sync, written once in Dart with no
 Flutter in it.
 
 > **In development.** The code moved in from the Klavidor app on 23 November 2026, at the paths it
-> had under the app's `lib/`, so `package:kemlock_core/crypto/ml_kem.dart` is the app's old
+> had under the app's `lib/`, so `package:klavidor_core/crypto/ml_kem.dart` is the app's old
 > `lib/crypto/ml_kem.dart`. Each of those app files now exports its file from here.
 
 ## What it holds
@@ -76,7 +76,7 @@ is the same on any day. In `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  kemlock_core:
+  klavidor_core:
     git:
       url: https://github.com/Arsslensoft/Klavidor-core.git
       ref: <the full 40-character commit SHA>
@@ -84,7 +84,7 @@ dependencies:
 
 Each [release](https://github.com/Arsslensoft/Klavidor-core/releases) names the commit to pin in its
 notes. Use the full SHA, not a branch or a tag: a tag can be moved, a commit cannot. Then
-`import 'package:kemlock_core/kemlock_core.dart';`.
+`import 'package:klavidor_core/klavidor_core.dart';`.
 
 ## Checks
 

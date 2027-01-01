@@ -1,4 +1,4 @@
-name: kemlock_core
+name: klavidor_core
 description: "The pure-Dart core of Klavidor, a post-quantum encrypted authenticator and password manager: its crypto, vault, sync engines, OTP and site matching, shared by the app and the browser extension."
 version: 0.1.0
 publish_to: none

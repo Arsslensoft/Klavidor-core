@@ -1,8 +1,8 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/spaces/space_bridge.dart';
-import 'package:kemlock_core/features/spaces/space_bridge_plan.dart';
+import 'package:klavidor_core/features/spaces/space_bridge.dart';
+import 'package:klavidor_core/features/spaces/space_bridge_plan.dart';
 import 'package:test/test.dart';
 
 // What a run does with a WebDAV space by where its server copy stands: the app's scheduler switch, as pure functions.

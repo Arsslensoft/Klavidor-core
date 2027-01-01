@@ -4,13 +4,13 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/reports/report_engine.dart';
-import 'package:kemlock_core/features/reports/report_input_builder.dart';
-import 'package:kemlock_core/features/reports/report_types.dart';
-import 'package:kemlock_core/features/reports/space_report.dart';
-import 'package:kemlock_core/features/reports/strength/strength.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/website_rule.dart';
+import 'package:klavidor_core/features/reports/report_engine.dart';
+import 'package:klavidor_core/features/reports/report_input_builder.dart';
+import 'package:klavidor_core/features/reports/report_types.dart';
+import 'package:klavidor_core/features/reports/space_report.dart';
+import 'package:klavidor_core/features/reports/strength/strength.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/website_rule.dart';
 import 'package:test/test.dart';
 
 const _now = 1764892800000;

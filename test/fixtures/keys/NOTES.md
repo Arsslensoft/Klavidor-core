@@ -4,7 +4,7 @@ Key files made by the tools people use, for the readers in `lib/crypto/keys`
 and the tests in `test/crypto/keys`. They are test keys, made for this and
 nothing else.
 
-**Never regenerate these files.** The tests pin Kemlock to what each tool
+**Never regenerate these files.** The tests pin Klavidor to what each tool
 wrote on the day it wrote it; a fresh run makes different random keys and
 would hide a change in behaviour. Add new files beside them instead.
 
@@ -21,10 +21,10 @@ For each of `rsa2048`, `p256`, `p384`, `p521`, `ed25519`, `x25519` and
   (`p256` came from `openssl ecparam -genkey`, kept as
   `p256.sec1-with-params.pem`, an `EC PARAMETERS` block and a SEC1 key, and
   converted with `openssl pkey`).
-- `<name>.pkcs8.der`: `openssl pkey -outform DER`, the bytes Kemlock keeps
+- `<name>.pkcs8.der`: `openssl pkey -outform DER`, the bytes Klavidor keeps
   as the private half.
 - `<name>.spki.pem` and `<name>.spki.der`: `openssl pkey -pubout`, the public
-  half Kemlock must derive.
+  half Klavidor must derive.
 - For `rsa2048`, `p256`, `p384` and `p521`, `<name>.traditional.pem` and
   `.der`: `openssl pkey -traditional`, PKCS#1 for RSA and SEC1 for EC.
 
@@ -35,7 +35,7 @@ Also:
 - `rsa2048.legacy-aes128.pem`: `openssl rsa -aes128 -traditional`, a PEM key
   with `Proc-Type: 4,ENCRYPTED` and `DEK-Info: AES-128-CBC,...` headers,
   refused as a legacy encrypted PEM.
-- `ed448` and `p521` are keys of an algorithm and a curve Kemlock doesn't
+- `ed448` and `p521` are keys of an algorithm and a curve Klavidor doesn't
   know, kept as given under their identifiers (`1.3.101.113` and
   `1.3.132.0.35`).
 
@@ -128,13 +128,13 @@ of `openssh/`, which it only reads (it copies them to a temporary folder,
 because `ssh-keygen` refuses a key file others can read). The same rule
 holds: these files are never regenerated. The ECDSA signatures are random,
 so a second run would write other bytes; the Ed25519 and RSA ones would
-come out the same, and Kemlock must write exactly those.
+come out the same, and Klavidor must write exactly those.
 
 - `empty` (no bytes), `hello.txt` (`hello`, no line ending) and `bytes.bin`
   (the 256 byte values in order): the messages.
 - `<key>-file-<message>.sig`, for `ed25519`, `rsa3072`, `ecdsa256`,
   `ecdsa384` and `ecdsa521`: `ssh-keygen -Y sign -f <key> -n file <message>`.
-  `ecdsa521` is a key type Kemlock names and refuses.
+  `ecdsa521` is a key type Klavidor names and refuses.
 - `ed25519-git-<message>.sig`: `-n git`.
 - `ed25519-custom-<message>.sig`: `-n kemlock-test@example.org`.
 - `ed25519-sha256-<message>.sig`: `-n file -O hashalg=sha256`; every other
@@ -202,7 +202,7 @@ version 4 keys this way, as 2.4 does.
 
 For each: `<name>.secret.asc` and `.secret.gpg` (`--export-secret-keys`,
 armored and binary), `<name>.public.asc` and `.public.gpg` (`--export`, the
-public key Kemlock must derive from the secret one, byte for byte), and
+public key Klavidor must derive from the secret one, byte for byte), and
 what `gpg --list-keys --with-subkey-fingerprints` printed, as people read it
 (`<name>.list.txt`) and with `--with-colons` (`<name>.colons.txt`, which the
 tests read). The listings:
@@ -258,7 +258,7 @@ sub   rsa3072 2026-11-15 [E] [expires: 2029-11-14]
       3BE1CED86CA9D41259607C7BA0166FA099F1F980
 ```
 
-GnuPG lists the newest self-signed user ID first; Kemlock keeps the order
+GnuPG lists the newest self-signed user ID first; Klavidor keeps the order
 of the packets.
 
 ## `rfc9580/`: the sample keys of RFC 9580
@@ -320,9 +320,9 @@ at the same commit, downloaded on 2026-12-31:
 - verification: eleven cases each (44, tgId 1: tcId 1 to 7, 9 to 11 and 15;
   87, tgId 5: tcId 61 to 65, 67 to 70, 72 and 73).
 
-## `kemlock/`: written by Kemlock
+## `klavidor/`: written by Klavidor
 
-`tool/keys/write_samples.dart` wrote these with Kemlock's exporters, so the
+`tool/keys/write_samples.dart` wrote these with Klavidor's exporters, so the
 tools above can be shown reading them. The passphrase is `fixture passphrase`.
 
 - `p256.pbes2.pem`: `openssl/p256.pkcs8.pem` exported with a passphrase.
@@ -364,7 +364,7 @@ tools above can be shown reading them. The passphrase is `fixture passphrase`.
   same PEM as `ssh-keygen -e -m PKCS8 -f openssh/rsa3072.pub`. (This
   `ssh-keygen` is built on LibreSSL: it writes ECDSA public keys with
   explicit curve parameters and can't export Ed25519 ones this way.)
-- `pgp-ed25519.*` and `pgp-rsa4096.*`: PGP keys Kemlock generated for
+- `pgp-ed25519.*` and `pgp-rsa4096.*`: PGP keys Klavidor generated for
   `Ada Lovelace <ada@example.org>`, an EdDSA key with a Curve25519 subkey and
   an RSA 4096 key with an RSA 4096 subkey: `.public.asc` the public key,
   `.secret.asc` the secret key exported with the passphrase (S2K usage 254,
@@ -431,7 +431,7 @@ tools above can be shown reading them. The passphrase is `fixture passphrase`.
   uid validity, sigs: 4 good, 0 not good
   ```
 - `pgp-pq-standard.*` and `pgp-pq-gnupg.*`: the two post-quantum PGP keys
-  Kemlock generates (`add-post-quantum-pgp`), for
+  Klavidor generates (`add-post-quantum-pgp`), for
   `Ada Lovelace <pq-standard@example.org>` and `<pq-gnupg@example.org>`,
   written once on 2026-11-17 by `tool/keys/write_pgp_keys.dart` with the
   passphrase `fixture passphrase`, the same three files each. `pq-standard`
@@ -441,7 +441,7 @@ tools above can be shown reading them. The passphrase is `fixture passphrase`.
   and exported, in gpg-agent's form (GNU mode 1003), both halves protected
   in `.secret.asc`. `tool/keys/gnupg_check.sh` and `sequoia_check.sh`
   record what GnuPG 2.5.24 and sq 1.5.0 made of keys like these
-  (`gnupg/pqc/kemlock-check.txt`, `sequoia/pqc/kemlock-check.txt`).
+  (`gnupg/pqc/klavidor-check.txt`, `sequoia/pqc/klavidor-check.txt`).
 
 ## `tool/keys/gnupg_check.sh`
 
@@ -495,7 +495,7 @@ PASS: GnuPG imported, checked and used both keys
 
 The check of task 2.4 of `add-ssh-signatures`, the other way round from the
 `openssh/sshsig/` fixtures: `tool/keys/write_sshsigs.dart` signs
-`sshsig/hello.txt` for the namespace `file` with Kemlock's code and each of
+`sshsig/hello.txt` for the namespace `file` with Klavidor's code and each of
 the `ed25519`, `ecdsa256`, `ecdsa384` and `rsa3072` keys, and `ssh-keygen`
 must accept each signature, with `-Y check-novalidate` and with `-Y verify`
 against an allowed-signers file naming the key, and must refuse it over a

@@ -8,9 +8,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/crypto/p256.dart';
-import 'package:kemlock_core/features/passkeys/passkey_bytes.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/p256.dart';
+import 'package:klavidor_core/features/passkeys/passkey_bytes.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -25,10 +25,10 @@ void main() {
   const rpId = 'webauthn.io';
 
   test('Klavidor has one AAGUID, which is the fixture’s', () {
-    expect(kemlockAaguid, fixture['aaguid']);
-    expect(kemlockAaguidBytes, hasLength(16));
-    expect(kemlockAaguidBytes.first, 0xf8);
-    expect(kemlockAaguidBytes.last, 0x1c);
+    expect(klavidorAaguid, fixture['aaguid']);
+    expect(klavidorAaguidBytes, hasLength(16));
+    expect(klavidorAaguidBytes.first, 0xf8);
+    expect(klavidorAaguidBytes.last, 0x1c);
   });
 
   group('a registration', () {
@@ -43,7 +43,7 @@ void main() {
       expect(authData[32], 0x5D);
       expect(registrationFlags, 0x5D);
       expect(authData.sublist(33, 37), [0, 0, 0, 0]);
-      expect(authData.sublist(37, 53), kemlockAaguidBytes);
+      expect(authData.sublist(37, 53), klavidorAaguidBytes);
       expect(authData.sublist(53, 55), [0, credentialId.length]);
       expect(authData.sublist(55, 55 + credentialId.length), credentialId);
     });

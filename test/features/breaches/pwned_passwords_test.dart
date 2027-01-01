@@ -7,7 +7,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:kemlock_core/features/breaches/pwned_passwords.dart';
+import 'package:klavidor_core/features/breaches/pwned_passwords.dart';
 import 'package:test/test.dart';
 
 // SHA-1("password") is 5BAA6 1E4C9B93F3F0682250B6CF8331B7EE68FD8

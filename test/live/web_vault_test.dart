@@ -3,23 +3,23 @@
 // web/e2e/x-core-client.spec.ts and x-strong-sign-in.spec.ts, which run these steps between what they do in the
 // browser; the two are run from there:
 //
-//   KEMLOCK_CORE_DIR=<this checkout> npx playwright test e2e/1-setup.spec.ts e2e/x-core-client.spec.ts \
+//   KLAVIDOR_CORE_DIR=<this checkout> npx playwright test e2e/1-setup.spec.ts e2e/x-core-client.spec.ts \
 //     e2e/x-strong-sign-in.spec.ts
 //
 // By hand, one step at a time:
 //
-//   KEMLOCK_URL=http://localhost:8080 KEMLOCK_EMAIL=me@example.com KEMLOCK_PASSWORD='...' \
-//   KEMLOCK_STATE=/tmp/phone KEMLOCK_STEP=signin dart test test/live/web_vault_test.dart
+//   KLAVIDOR_URL=http://localhost:8080 KLAVIDOR_EMAIL=me@example.com KLAVIDOR_PASSWORD='...' \
+//   KLAVIDOR_STATE=/tmp/phone KLAVIDOR_STEP=signin dart test test/live/web_vault_test.dart
 //
-// - KEMLOCK_STEP: `signin` (the default), `refused` (a sign-in that says why it was turned away), `vault`, `space`,
+// - KLAVIDOR_STEP: `signin` (the default), `refused` (a sign-in that says why it was turned away), `vault`, `space`,
 //   `merge`, `renew`, `signout` or `register`.
-// - KEMLOCK_INPUT: what the step takes, as JSON: `ops` (the changes to make, for `vault` and `space`), `space` (its
+// - KLAVIDOR_INPUT: what the step takes, as JSON: `ops` (the changes to make, for `vault` and `space`), `space` (its
 //   id), `name` (for `merge`), or `email`, `name`, `password` and `invite` (for `register`).
-// - KEMLOCK_STATE: the folder the phone lives in. Without it, `signin` uses one it deletes again.
-// - KEMLOCK_TOTP_SECRET: the base32 secret of the account's authenticator app, for `signin`; KEMLOCK_TOTP_AFTER is
+// - KLAVIDOR_STATE: the folder the phone lives in. Without it, `signin` uses one it deletes again.
+// - KLAVIDOR_TOTP_SECRET: the base32 secret of the account's authenticator app, for `signin`; KLAVIDOR_TOTP_AFTER is
 //   the last 30-second step a code was used for, when there was one.
 //
-// A step prints one line, `KEMLOCK_RESULT` and its result as JSON.
+// A step prints one line, `KLAVIDOR_RESULT` and its result as JSON.
 @TestOn('vm')
 @Timeout(Duration(minutes: 10))
 library;
@@ -30,7 +30,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/sync/kemlock/km_signin.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_signin.dart';
 import 'package:test/test.dart';
 
 import 'live_kit.dart';

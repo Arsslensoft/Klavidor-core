@@ -2,9 +2,9 @@
 library;
 
 // Device clocks that differ by minutes: a change or deletion made on top of a copy is never older than the copy.
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/trash.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/trash.dart';
 import 'package:test/test.dart';
 
 const _minute = 60 * 1000;

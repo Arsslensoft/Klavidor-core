@@ -1,13 +1,13 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/crypto/keys/keys.dart' show readPgpKeyInfo, readPrivateKey;
-import 'package:kemlock_core/features/keys/key_bridge.dart' show vaultKeyOf;
-import 'package:kemlock_core/features/reports/report_expiry.dart';
-import 'package:kemlock_core/features/reports/report_types.dart';
-import 'package:kemlock_core/models/identity.dart';
-import 'package:kemlock_core/models/payment_card.dart';
-import 'package:kemlock_core/models/vault_key.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart' show readPgpKeyInfo, readPrivateKey;
+import 'package:klavidor_core/features/keys/key_bridge.dart' show vaultKeyOf;
+import 'package:klavidor_core/features/reports/report_expiry.dart';
+import 'package:klavidor_core/features/reports/report_types.dart';
+import 'package:klavidor_core/models/identity.dart';
+import 'package:klavidor_core/models/payment_card.dart';
+import 'package:klavidor_core/models/vault_key.dart';
 import 'package:test/test.dart';
 
 import '../../crypto/keys/fixtures.dart';

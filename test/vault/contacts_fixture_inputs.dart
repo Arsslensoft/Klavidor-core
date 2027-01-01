@@ -1,15 +1,15 @@
 import 'dart:io';
 
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/armor.dart';
-import 'package:kemlock_core/crypto/keys/pem.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/backup_service.dart';
-import 'package:kemlock_core/models/contact.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/passkey.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/vault_key.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/armor.dart';
+import 'package:klavidor_core/crypto/keys/pem.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/backup_service.dart';
+import 'package:klavidor_core/models/contact.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/passkey.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/vault_key.dart';
 
 // What the fixtures of add-pgp-contacts under test/fixtures/vault-items were written from, once, by
 // contacts_fixtures_generator_test.dart, and what the tests that open them expect to find.

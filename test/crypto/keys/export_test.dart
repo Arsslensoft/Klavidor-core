@@ -4,12 +4,12 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/keys.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart' show KeyPacket, parseKeyPacket;
-import 'package:kemlock_core/crypto/keys/openpgp/packets.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/pgp_error.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/secret_key.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/writer.dart' show protectSecretKeyPacket;
+import 'package:klavidor_core/crypto/keys/keys.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart' show KeyPacket, parseKeyPacket;
+import 'package:klavidor_core/crypto/keys/openpgp/packets.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/pgp_error.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/secret_key.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/writer.dart' show protectSecretKeyPacket;
 import 'package:test/test.dart';
 
 import 'fixtures.dart';
@@ -58,7 +58,7 @@ void main() {
   group('post-quantum PGP keys', () {
     for (final name in ['pq-standard', 'pq-gnupg']) {
       test('$name: exported with a passphrase and imported back, the same key', () async {
-        final key = await readPrivateKey(keyFixtureText('kemlock/pgp-$name.unprotected.asc'));
+        final key = await readPrivateKey(keyFixtureText('klavidor/pgp-$name.unprotected.asc'));
         final exported = exportPgpSecretKey(key, passphrase: _passphrase);
         final back = await readPrivateKey(exported);
         expect(back.pgp!.protected, isTrue);
@@ -73,9 +73,9 @@ void main() {
 
     test("a version 4 key's armor is byte for byte what it was", () async {
       for (final name in ['ed25519', 'rsa4096']) {
-        final key = await readPrivateKey(keyFixtureText('kemlock/pgp-$name.unprotected.asc'));
-        expect(exportPgpSecretKey(key), keyFixtureText('kemlock/pgp-$name.unprotected.asc'));
-        expect(publicKeyPem(key), keyFixtureText('kemlock/pgp-$name.public.asc'));
+        final key = await readPrivateKey(keyFixtureText('klavidor/pgp-$name.unprotected.asc'));
+        expect(exportPgpSecretKey(key), keyFixtureText('klavidor/pgp-$name.unprotected.asc'));
+        expect(publicKeyPem(key), keyFixtureText('klavidor/pgp-$name.public.asc'));
       }
     });
   });

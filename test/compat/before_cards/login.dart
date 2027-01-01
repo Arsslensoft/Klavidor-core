@@ -3,9 +3,9 @@
 // stays on the previous version runs. It reads `websites` alone, keeps `uris`
 // in `extra` and writes it back, as every key it does not know. Tests edit
 // with it, as such a phone does. Never update it.
-import 'package:kemlock_core/models/item_link.dart';
-import 'package:kemlock_core/models/json.dart';
-import 'package:kemlock_core/models/vault_entry.dart';
+import 'package:klavidor_core/models/item_link.dart';
+import 'package:klavidor_core/models/json.dart';
+import 'package:klavidor_core/models/vault_entry.dart';
 
 /// The most previous passwords a login keeps, newest first.
 const previousPasswordsKept = 5;

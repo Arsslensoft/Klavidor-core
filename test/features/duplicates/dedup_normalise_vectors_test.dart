@@ -3,18 +3,18 @@ library;
 
 // The server's dedup-normalise.json (crypto.md, "Duplicate tags", "Normalisation"): raw values in, canonical inputs and tags
 // out. The kinds that need the Public Suffix List (`cred`, `account`) and the `file` tag are checked by their own tests.
-import 'package:kemlock_core/crypto/account/dedup.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_normalise.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_rules.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_tags.dart';
-import 'package:kemlock_core/models/backup_service.dart';
-import 'package:kemlock_core/models/contact.dart';
-import 'package:kemlock_core/models/identity.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/passkey.dart';
-import 'package:kemlock_core/models/payment_card.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/vault_key.dart';
+import 'package:klavidor_core/crypto/account/dedup.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_normalise.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_rules.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_tags.dart';
+import 'package:klavidor_core/models/backup_service.dart';
+import 'package:klavidor_core/models/contact.dart';
+import 'package:klavidor_core/models/identity.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/passkey.dart';
+import 'package:klavidor_core/models/payment_card.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/vault_key.dart';
 import 'package:test/test.dart';
 
 import '../../crypto/account/server_vectors.dart';

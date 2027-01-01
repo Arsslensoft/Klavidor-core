@@ -7,13 +7,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/crypto/keys/der.dart';
-import 'package:kemlock_core/crypto/ml_dsa_provider.dart';
-import 'package:kemlock_core/crypto/p256.dart';
-import 'package:kemlock_core/features/passkeys/passkey_algorithm.dart';
-import 'package:kemlock_core/features/passkeys/passkey_bytes.dart';
-import 'package:kemlock_core/models/passkey.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/keys/der.dart';
+import 'package:klavidor_core/crypto/ml_dsa_provider.dart';
+import 'package:klavidor_core/crypto/p256.dart';
+import 'package:klavidor_core/features/passkeys/passkey_algorithm.dart';
+import 'package:klavidor_core/features/passkeys/passkey_bytes.dart';
+import 'package:klavidor_core/models/passkey.dart';
 import 'package:test/test.dart';
 
 Map<String, Object?> _json(String name) => jsonDecode(File('test/fixtures/passkeys/$name').readAsStringSync()) as Map<String, Object?>;

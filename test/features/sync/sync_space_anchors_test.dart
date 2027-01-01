@@ -6,14 +6,14 @@ library;
 // keeps the union of the two sides' anchors for that key alone.
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/features/spaces/space_head_store.dart';
-import 'package:kemlock_core/features/spaces/space_verify.dart';
-import 'package:kemlock_core/features/sync/sync.dart';
-import 'package:kemlock_core/features/sync/sync_crypto.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/features/sync/webdav.dart';
-import 'package:kemlock_core/models/otp_account.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/features/spaces/space_head_store.dart';
+import 'package:klavidor_core/features/spaces/space_verify.dart';
+import 'package:klavidor_core/features/sync/sync.dart';
+import 'package:klavidor_core/features/sync/sync_crypto.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/features/sync/webdav.dart';
+import 'package:klavidor_core/models/otp_account.dart';
 import 'package:test/test.dart';
 
 import '../spaces/chain_kit.dart';

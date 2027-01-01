@@ -7,17 +7,17 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as hash;
-import 'package:kemlock_core/crypto/account/bundle.dart';
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/sealed_box.dart';
-import 'package:kemlock_core/crypto/account/sig1.dart';
-import 'package:kemlock_core/crypto/bytes.dart' show concatBytes;
-import 'package:kemlock_core/features/spaces/space_chain.dart';
-import 'package:kemlock_core/features/spaces/space_chain_client.dart' show chainProblemOf;
-import 'package:kemlock_core/features/spaces/space_keys.dart';
-import 'package:kemlock_core/features/spaces/space_seals.dart';
-import 'package:kemlock_core/features/spaces/space_types.dart';
-import 'package:kemlock_core/features/spaces/space_verify.dart';
+import 'package:klavidor_core/crypto/account/bundle.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/sealed_box.dart';
+import 'package:klavidor_core/crypto/account/sig1.dart';
+import 'package:klavidor_core/crypto/bytes.dart' show concatBytes;
+import 'package:klavidor_core/features/spaces/space_chain.dart';
+import 'package:klavidor_core/features/spaces/space_chain_client.dart' show chainProblemOf;
+import 'package:klavidor_core/features/spaces/space_keys.dart';
+import 'package:klavidor_core/features/spaces/space_seals.dart';
+import 'package:klavidor_core/features/spaces/space_types.dart';
+import 'package:klavidor_core/features/spaces/space_verify.dart';
 import 'package:test/test.dart';
 
 import '../account/server_vectors.dart';

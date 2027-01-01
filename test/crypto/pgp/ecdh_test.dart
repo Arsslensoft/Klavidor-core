@@ -6,11 +6,11 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/openpgp/ecdh.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/packets.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/pgp_error.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/secret_key.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/ecdh.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/packets.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/pgp_error.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/secret_key.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';
@@ -99,11 +99,11 @@ void main() {
 
   group('ECDH on Curve25519 (RFC 6637)', () {
     final gnupg = _subkey(Keys.ed);
-    final kemlock = _subkey(Keys.kemlockEd);
+    final klavidor = _subkey(Keys.klavidorEd);
     final encoded = Uint8List.fromList([9, ...List.generate(32, (i) => 200 - i), 0xab, 0xcd]);
 
     test('the KDF parameters of the key are read', () {
-      for (final key in [gnupg, kemlock]) {
+      for (final key in [gnupg, klavidor]) {
         final public = EcdhPublic.of(key);
         expect(public.point, hasLength(32));
         // SHA-256 and AES-128, as GnuPG sets for Curve25519
@@ -113,7 +113,7 @@ void main() {
     });
 
     test('what is wrapped for a key, its secret unwraps', () async {
-      for (final key in [gnupg, kemlock]) {
+      for (final key in [gnupg, klavidor]) {
         final secret = (unlockSecretKey(key) as X25519Secret).secret;
         final ephemeralSecret = Uint8List.fromList(List.generate(32, (i) => i + 40));
         final (:ephemeral, :wrapped) = await ecdhWrap(key, encoded, ephemeralSecret);
@@ -124,7 +124,7 @@ void main() {
         // The same inputs give the same bytes
         expect((await ecdhWrap(key, encoded, ephemeralSecret)).wrapped, wrapped);
         // Another key's secret does not open it
-        final other = (unlockSecretKey(key == gnupg ? kemlock : gnupg) as X25519Secret).secret;
+        final other = (unlockSecretKey(key == gnupg ? klavidor : gnupg) as X25519Secret).secret;
         await expectLater(ecdhUnwrap(key, other, ephemeral, wrapped), throwsPgp(PgpProblem.damaged, 'session key'));
       }
     });
@@ -166,7 +166,7 @@ void main() {
       final shared = Uint8List.fromList(List.filled(32, 5));
       final kek = ecdhKek(public, shared, gnupg.fingerprint);
       expect(kek, hasLength(16));
-      expect(ecdhKek(public, shared, kemlock.fingerprint), isNot(kek));
+      expect(ecdhKek(public, shared, klavidor.fingerprint), isNot(kek));
     });
 
     /// The subkey's packet with its KDF parameters replaced.

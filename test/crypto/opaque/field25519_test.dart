@@ -4,7 +4,7 @@ library;
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/opaque/field25519.dart';
+import 'package:klavidor_core/crypto/opaque/field25519.dart';
 import 'package:test/test.dart';
 
 final _p = (BigInt.one << 255) - BigInt.from(19);

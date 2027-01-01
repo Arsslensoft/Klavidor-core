@@ -13,9 +13,9 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/openpgp/armor.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/packets.dart';
-import 'package:kemlock_core/crypto/keys/pem.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/armor.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/packets.dart';
+import 'package:klavidor_core/crypto/keys/pem.dart';
 import 'package:test/test.dart';
 
 List<PgpPacket> _packets(String path) => readPackets(readArmor(readPemBlocks(File(path).readAsStringSync()).single));

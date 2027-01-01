@@ -1,9 +1,9 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/backup/coverage.dart';
-import 'package:kemlock_core/models/backup_service.dart';
-import 'package:kemlock_core/models/otp_account.dart';
+import 'package:klavidor_core/features/backup/coverage.dart';
+import 'package:klavidor_core/models/backup_service.dart';
+import 'package:klavidor_core/models/otp_account.dart';
 import 'package:test/test.dart';
 
 OtpAccount acct(String id, String issuer, {String label = 'me@example.com', bool? noBackupCodes}) =>

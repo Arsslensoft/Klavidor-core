@@ -1,11 +1,11 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/import/formats/cxf.dart';
-import 'package:kemlock_core/features/import/formats/cxf_map.dart';
-import 'package:kemlock_core/features/import/import_destinations.dart';
-import 'package:kemlock_core/features/import/import_merge.dart';
-import 'package:kemlock_core/models/passkey.dart';
+import 'package:klavidor_core/features/import/formats/cxf.dart';
+import 'package:klavidor_core/features/import/formats/cxf_map.dart';
+import 'package:klavidor_core/features/import/import_destinations.dart';
+import 'package:klavidor_core/features/import/import_merge.dart';
+import 'package:klavidor_core/models/passkey.dart';
 import 'package:test/test.dart';
 
 typedef Json = Map<String, Object?>;

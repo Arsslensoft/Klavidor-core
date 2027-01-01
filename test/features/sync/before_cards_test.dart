@@ -3,7 +3,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/models/otp_account.dart';
+import 'package:klavidor_core/models/otp_account.dart';
 import 'package:test/test.dart';
 
 import '../../compat/before_cards/sync_merge.dart' as before_cards;

@@ -3,8 +3,8 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/models/item_link.dart';
-import 'package:kemlock_core/models/login.dart';
+import 'package:klavidor_core/models/item_link.dart';
+import 'package:klavidor_core/models/login.dart';
 import 'package:test/test.dart';
 
 const _a = '3f2c9a71-e4b0-4856-8a00-000000000001';

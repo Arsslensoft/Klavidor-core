@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/keys.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart';
 import 'package:test/test.dart';
 
 /// A file under `test/fixtures/keys`, made by the tools `NOTES.md` names.

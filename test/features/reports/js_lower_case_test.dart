@@ -1,6 +1,6 @@
 // Pure Dart: the cases are what a JavaScript engine's `toLowerCase` gives (checked against Node), so this runs on the VM and in the
 // browser build alike.
-import 'package:kemlock_core/features/reports/strength/js_lower_case.dart';
+import 'package:klavidor_core/features/reports/strength/js_lower_case.dart';
 import 'package:test/test.dart';
 
 String _s(List<int> points) => String.fromCharCodes(points);

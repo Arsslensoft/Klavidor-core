@@ -6,14 +6,14 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as hash;
-import 'package:kemlock_core/crypto/account/agent1.dart';
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/kx1.dart';
-import 'package:kemlock_core/crypto/account/sig1.dart';
-import 'package:kemlock_core/crypto/account/sig2.dart';
-import 'package:kemlock_core/crypto/agent1_worker_stub.dart' as worker_stub;
-import 'package:kemlock_core/crypto/ml_dsa.dart';
-import 'package:kemlock_core/crypto/ml_kem.dart';
+import 'package:klavidor_core/crypto/account/agent1.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/kx1.dart';
+import 'package:klavidor_core/crypto/account/sig1.dart';
+import 'package:klavidor_core/crypto/account/sig2.dart';
+import 'package:klavidor_core/crypto/agent1_worker_stub.dart' as worker_stub;
+import 'package:klavidor_core/crypto/ml_dsa.dart';
+import 'package:klavidor_core/crypto/ml_kem.dart';
 import 'package:test/test.dart';
 
 import '../vectors.dart';

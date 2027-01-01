@@ -10,7 +10,7 @@ library;
 
 import '../../models/secure_note.dart';
 import 'attachment_sync.dart';
-import 'kemlock/km_files.dart' show kmUnsentFilesKey, kmWithUnsentFiles;
+import 'klavidor/km_files.dart' show kmUnsentFilesKey, kmWithUnsentFiles;
 import 'sync.dart';
 import 'sync_merge.dart';
 import 'webdav.dart';

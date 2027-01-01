@@ -1,16 +1,16 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/export/credential_export_plan.dart';
-import 'package:kemlock_core/features/export/export_scope.dart';
-import 'package:kemlock_core/features/import/formats/cxf_writer.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart' show Lists;
-import 'package:kemlock_core/models/backup_service.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/passkey.dart';
-import 'package:kemlock_core/models/safe_code.dart';
-import 'package:kemlock_core/models/secure_note.dart';
+import 'package:klavidor_core/features/export/credential_export_plan.dart';
+import 'package:klavidor_core/features/export/export_scope.dart';
+import 'package:klavidor_core/features/import/formats/cxf_writer.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart' show Lists;
+import 'package:klavidor_core/models/backup_service.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/passkey.dart';
+import 'package:klavidor_core/models/safe_code.dart';
+import 'package:klavidor_core/models/secure_note.dart';
 import 'package:test/test.dart';
 
 OtpAccount _code(String id, {String? spaceId, OtpType type = OtpType.totp}) =>

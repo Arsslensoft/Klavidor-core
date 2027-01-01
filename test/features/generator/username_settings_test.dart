@@ -3,12 +3,12 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/core/storage/key_value_store.dart';
-import 'package:kemlock_core/features/generator/forwarders/forwarder.dart';
-import 'package:kemlock_core/features/generator/username_generator.dart';
-import 'package:kemlock_core/features/generator/username_settings.dart';
-import 'package:kemlock_core/vault/vault_registry.dart';
-import 'package:kemlock_core/vault/vault_store.dart';
+import 'package:klavidor_core/core/storage/key_value_store.dart';
+import 'package:klavidor_core/features/generator/forwarders/forwarder.dart';
+import 'package:klavidor_core/features/generator/username_generator.dart';
+import 'package:klavidor_core/features/generator/username_settings.dart';
+import 'package:klavidor_core/vault/vault_registry.dart';
+import 'package:klavidor_core/vault/vault_store.dart';
 import 'package:test/test.dart';
 
 import '../../vault/fast_kdf.dart';

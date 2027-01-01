@@ -8,13 +8,13 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/keys.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/armor.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/edit.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/packets.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/signatures.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/writer.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/armor.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/edit.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/packets.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/signatures.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/writer.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';
@@ -197,8 +197,8 @@ void main() {
 
   // openspec: add-post-quantum-pgp, task 9.3
   for (final (name, path) in [
-    ('a GnuPG-format key, with its version 5 Kyber subkey', 'kemlock/pgp-pq-gnupg.unprotected.asc'),
-    ('a standard key, version 6', 'kemlock/pgp-pq-standard.unprotected.asc'),
+    ('a GnuPG-format key, with its version 5 Kyber subkey', 'klavidor/pgp-pq-gnupg.unprotected.asc'),
+    ('a standard key, version 6', 'klavidor/pgp-pq-standard.unprotected.asc'),
   ]) {
     test('$name: a copy with a new user ID and one with a new expiry merge to both, either way round', () async {
       final key = _key(path);

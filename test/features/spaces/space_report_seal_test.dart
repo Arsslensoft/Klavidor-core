@@ -8,11 +8,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/kem1.dart';
-import 'package:kemlock_core/crypto/account/keys.dart';
-import 'package:kemlock_core/features/spaces/space_report_seal.dart';
-import 'package:kemlock_core/models/space_report_meta.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/kem1.dart';
+import 'package:klavidor_core/crypto/account/keys.dart';
+import 'package:klavidor_core/features/spaces/space_report_seal.dart';
+import 'package:klavidor_core/models/space_report_meta.dart';
 import 'package:test/test.dart';
 
 import '../../crypto/vectors.dart';

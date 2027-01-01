@@ -21,7 +21,7 @@ show() {
   openssl x509 -in $1.pem -outform DER -out $1.der
 }
 
-# Self-signed, one per kind of key Kemlock generates in a slot
+# Self-signed, one per kind of key Klavidor generates in a slot
 openssl req -x509 -new -key $K/rsa2048.pkcs8.pem -sha256 -subj "/CN=Ada Example" -not_before 20261101000000Z -not_after 20281101000000Z -set_serial 0x1a2b3c4d5e6f708192a3b4c5d6e7f801 -out rsa2048.selfsigned.pem && show rsa2048.selfsigned
 openssl req -x509 -new -key $K/p256.pkcs8.pem -sha256 -subj "/CN=Ada Example" -not_before 20261101000000Z -not_after 20281101000000Z -set_serial 0x2a2b3c4d5e6f708192a3b4c5d6e7f802 -out p256.selfsigned.pem && show p256.selfsigned
 openssl req -x509 -new -key $K/p384.pkcs8.pem -sha384 -subj "/CN=Ada Example" -not_before 20261101000000Z -not_after 20281101000000Z -set_serial 0x3a2b3c4d5e6f708192a3b4c5d6e7f803 -out p384.selfsigned.pem && show p384.selfsigned
@@ -33,7 +33,7 @@ openssl req -x509 -new -key $K/p256.pkcs8.pem -sha256 -subj "/CN=Far Example" -n
 # Several name parts and a common name that is not ASCII (names.cnf is UTF-8)
 openssl req -x509 -new -key $K/p256.pkcs8.pem -sha256 -config names.cnf -not_before 20261101000000Z -not_after 20281101000000Z -set_serial 0x06 -out p256.names.pem && show p256.names
 
-# A kind of key Kemlock does not generate in a slot but must still read
+# A kind of key Klavidor does not generate in a slot but must still read
 openssl req -x509 -new -key $K/ed25519.pkcs8.pem -subj "/CN=Ed Example" -not_before 20261101000000Z -not_after 20281101000000Z -set_serial 0x07 -out ed25519.selfsigned.pem && show ed25519.selfsigned
 
 # A PKCS#10 request for the P-256 key

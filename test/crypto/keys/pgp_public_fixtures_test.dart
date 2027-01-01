@@ -4,9 +4,9 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/openpgp/armor.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart';
-import 'package:kemlock_core/crypto/keys/pem.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/armor.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart';
+import 'package:klavidor_core/crypto/keys/pem.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';

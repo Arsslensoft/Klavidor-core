@@ -3,7 +3,7 @@
 GnuPG's form of a key whose secret parts are on an OpenPGP card: each
 secret key packet holds the public key, then, in place of the secret, the
 GNU extension S2K that says "divert to card" and names the card by its
-serial number. Kemlock stores a card key's private half in this form
+serial number. Klavidor stores a card key's private half in this form
 (openspec: add-openpgp-card, design decision 4). Never regenerate these
 files; add new ones beside them.
 
@@ -80,7 +80,7 @@ gpg:       secret keys read: 1
 
 ## `stub-ed25519-subkey.gpg`
 
-Written by Kemlock's `cardStubKey` (`lib/crypto/keys/openpgp/writer.dart`)
+Written by Klavidor's `cardStubKey` (`lib/crypto/keys/openpgp/writer.dart`)
 on 2026-11-17 from the same public key and card, with only the subkey on
 the card: the primary key gets the stub that says it has no secret here
 (mode 1, nothing after it), the subkey the "divert to card" stub. The

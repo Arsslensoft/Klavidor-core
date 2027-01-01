@@ -1,15 +1,15 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/export/csv_export.dart';
-import 'package:kemlock_core/features/import/formats/csv_logins.dart';
-import 'package:kemlock_core/features/import/formats/import_extras.dart';
-import 'package:kemlock_core/features/import/importers.dart';
-import 'package:kemlock_core/models/custom_field.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/website_rule.dart';
+import 'package:klavidor_core/features/export/csv_export.dart';
+import 'package:klavidor_core/features/import/formats/csv_logins.dart';
+import 'package:klavidor_core/features/import/formats/import_extras.dart';
+import 'package:klavidor_core/features/import/importers.dart';
+import 'package:klavidor_core/models/custom_field.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/website_rule.dart';
 import 'package:test/test.dart';
 
 ForeignImport _read(String text) {

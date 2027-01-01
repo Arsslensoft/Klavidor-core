@@ -27,7 +27,7 @@ import 'dart:math' show max;
 
 import 'package:crypto/crypto.dart' as hash;
 
-import '../sync/kemlock/km_cache.dart' show KmCache, kmOwnerKey;
+import '../sync/klavidor/km_cache.dart' show KmCache, kmOwnerKey;
 import '../sync/sync_merge.dart' show Lists, sameLists;
 
 /// What the vault's last run left in its cache: how far it read, and each space's items by their revision.

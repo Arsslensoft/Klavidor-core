@@ -4,11 +4,11 @@ library;
 // What closes the WebDAV copy of a moved space (docs/plans/add-server-spaces.md, design 7 and task 8.4), read from the verified
 // chain and the space's items, which every member's app derives the same: a removal that marked keys, a key replacement, and the
 // marker the Owner writes. An invitation that never held a key is none of them.
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/features/spaces/space_bridge.dart';
-import 'package:kemlock_core/features/spaces/space_state.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_cache.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_kinds.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/features/spaces/space_bridge.dart';
+import 'package:klavidor_core/features/spaces/space_state.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_cache.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_kinds.dart';
 import 'package:test/test.dart';
 
 import 'chain_kit.dart';

@@ -21,7 +21,7 @@ class FakeWebDav {
   int _version = 0;
   void Function()? _before;
 
-  /// The files by URL path, e.g. `/files/me/Kemlock/backmycodes-sync.json`.
+  /// The files by URL path, e.g. `/files/me/Klavidor/backmycodes-sync.json`.
   final files = <String, FakeFile>{};
 
   /// Binary files, as attached files are written, by URL path.

@@ -4,9 +4,9 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/aes_gcm.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/vault/key_unlock.dart';
+import 'package:klavidor_core/crypto/aes_gcm.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/vault/key_unlock.dart';
 import 'package:test/test.dart';
 
 Uint8List _filled(int byte) => Uint8List.fromList(List.filled(32, byte));

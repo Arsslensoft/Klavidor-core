@@ -4,7 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/convert/convert.dart';
+import 'package:klavidor_core/features/convert/convert.dart';
 import 'package:test/test.dart';
 
 import 'samples.dart';

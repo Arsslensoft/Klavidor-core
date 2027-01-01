@@ -4,9 +4,9 @@ library;
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:kemlock_core/models/json.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/website_rule.dart';
+import 'package:klavidor_core/models/json.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/website_rule.dart';
 import 'package:test/test.dart';
 
 import '../compat/before_cards/login.dart' as before_cards;

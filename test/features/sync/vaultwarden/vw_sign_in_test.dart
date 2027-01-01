@@ -5,9 +5,9 @@ library;
 // API key, and a second try that derives no second key.
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/bitwarden.dart';
-import 'package:kemlock_core/features/sync/vaultwarden/vw_api.dart';
-import 'package:kemlock_core/features/sync/vaultwarden/vw_sign_in.dart';
+import 'package:klavidor_core/crypto/bitwarden.dart';
+import 'package:klavidor_core/features/sync/vaultwarden/vw_api.dart';
+import 'package:klavidor_core/features/sync/vaultwarden/vw_sign_in.dart';
 import 'package:test/test.dart';
 
 import 'fake_vaultwarden.dart';

@@ -6,8 +6,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:kemlock_core/features/generator/forwarders/forwarder.dart';
-import 'package:kemlock_core/features/generator/forwarders/forwarders.dart';
+import 'package:klavidor_core/features/generator/forwarders/forwarder.dart';
+import 'package:klavidor_core/features/generator/forwarders/forwarders.dart';
 import 'package:test/test.dart';
 
 const _token = 'tok-SECRET-123';

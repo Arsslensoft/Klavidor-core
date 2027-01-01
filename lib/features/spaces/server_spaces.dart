@@ -71,18 +71,18 @@ import '../../crypto/account/sig2.dart' show SigSuite;
 import '../../crypto/bytes.dart' show constantTimeEquals;
 import '../../models/json.dart' show asInt, jsonEquals;
 import '../../models/report_settings.dart' show ChainHead;
-import '../sync/kemlock/km_account.dart';
-import '../sync/kemlock/km_api.dart';
-import '../sync/kemlock/km_cache.dart';
-import '../sync/kemlock/km_crypto.dart' show kmPaddedJson;
-import '../sync/kemlock/km_files.dart';
-import '../sync/kemlock/km_item_signer.dart';
-import '../sync/kemlock/km_kinds.dart';
-import '../sync/kemlock/km_move_plan.dart' show kmEntryHash;
-import '../sync/kemlock/km_signed_writes.dart';
-import '../sync/kemlock/km_sync.dart' show KmScopeSync, kmCarryingHad, kmKeepingLost, kmMergeSiblingSet;
-import '../sync/kemlock/km_taken.dart';
-import '../sync/kemlock/km_unreadable.dart';
+import '../sync/klavidor/km_account.dart';
+import '../sync/klavidor/km_api.dart';
+import '../sync/klavidor/km_cache.dart';
+import '../sync/klavidor/km_crypto.dart' show kmPaddedJson;
+import '../sync/klavidor/km_files.dart';
+import '../sync/klavidor/km_item_signer.dart';
+import '../sync/klavidor/km_kinds.dart';
+import '../sync/klavidor/km_move_plan.dart' show kmEntryHash;
+import '../sync/klavidor/km_signed_writes.dart';
+import '../sync/klavidor/km_sync.dart' show KmScopeSync, kmCarryingHad, kmKeepingLost, kmMergeSiblingSet;
+import '../sync/klavidor/km_taken.dart';
+import '../sync/klavidor/km_unreadable.dart';
 import '../sync/removal_guard.dart';
 import '../sync/space_bridge_run.dart' show listsAsDoc;
 import '../sync/sync.dart';
@@ -509,10 +509,10 @@ class KmSpaceSync {
   /// Notes what a batch is about to send in a value of its own ([KmCacheStore.writeSent]). Null: it goes into the cache.
   final Future<void> Function(Map<String, List<KmSent>> sent)? saveSent;
 
-  /// Whether this space is persistently pinned to signed-only writes (e.g. from [keyKemlockSignedWrites]), surviving sign-out.
+  /// Whether this space is persistently pinned to signed-only writes (e.g. from [keyKlavidorSignedWrites]), surviving sign-out.
   final Future<bool> Function()? loadSignedOnly;
 
-  /// Persists that this space requires signed-only writes whenever observed (e.g. to [keyKemlockSignedWrites]).
+  /// Persists that this space requires signed-only writes whenever observed (e.g. to [keyKlavidorSignedWrites]).
   final Future<void> Function()? saveSignedOnly;
 
   /// The anchor of the chain this device accepted for the space (the epoch and the link of every record), and where it

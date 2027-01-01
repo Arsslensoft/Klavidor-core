@@ -6,10 +6,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:kemlock_core/crypto/aes_gcm.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/crypto/scrypt.dart';
-import 'package:kemlock_core/vault/key_unlock.dart';
+import 'package:klavidor_core/crypto/aes_gcm.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/scrypt.dart';
+import 'package:klavidor_core/vault/key_unlock.dart';
 import 'package:test/test.dart';
 
 /// One file of test/fixtures/vault/key-unlock.

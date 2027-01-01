@@ -40,7 +40,7 @@ import '../../models/vault_file.dart';
 import '../../models/vault_key.dart';
 import '../keys/key_bridge.dart' show grownPgpKey, keyIdentity;
 import '../spaces/space_head_store.dart' show SpaceAnchors;
-import 'kemlock/km_files.dart' show kmUnnamedFile;
+import 'klavidor/km_files.dart' show kmUnnamedFile;
 
 const _dayMs = 24 * 60 * 60 * 1000;
 

@@ -4,10 +4,10 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/bcrypt_pbkdf.dart';
-import 'package:kemlock_core/crypto/keys/keys.dart';
-import 'package:kemlock_core/crypto/keys/openssh.dart';
-import 'package:kemlock_core/crypto/keys/pem.dart';
+import 'package:klavidor_core/crypto/keys/bcrypt_pbkdf.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart';
+import 'package:klavidor_core/crypto/keys/openssh.dart';
+import 'package:klavidor_core/crypto/keys/pem.dart';
 import 'package:test/test.dart';
 
 import '../vectors.dart';
@@ -15,7 +15,7 @@ import 'fixtures.dart';
 
 // The keys in test/fixtures/keys/openssh were made by ssh-keygen from
 // OpenSSH 10.2 (tool/keys/make_fixtures.sh), and fingerprints.txt is what
-// `ssh-keygen -l` printed for each .pub file. The kemlock/*.openssh files
+// `ssh-keygen -l` printed for each .pub file. The klavidor/*.openssh files
 // were written by tool/keys/write_samples.dart and opened by
 // `ssh-keygen -y` (NOTES.md).
 
@@ -62,7 +62,7 @@ void main() {
 
       test('${k.name}: the PKCS#8 it keeps is the key `openssl pkey -check` called valid (NOTES.md)', () async {
         final key = await readPrivateKey(keyFixture('openssh/${k.name}'));
-        expect(exportPkcs8Pem(key), keyFixtureText('kemlock/${k.name}.from-openssh.pkcs8.pem'));
+        expect(exportPkcs8Pem(key), keyFixtureText('klavidor/${k.name}.from-openssh.pkcs8.pem'));
       });
     }
 
@@ -181,7 +181,7 @@ void main() {
 
     test('the keys ssh-keygen -y opened with the passphrase (NOTES.md)', () async {
       for (final k in _keys) {
-        final key = await readPrivateKey(keyFixtureText('kemlock/${k.name}.openssh'), passphrase: _passphrase);
+        final key = await readPrivateKey(keyFixtureText('klavidor/${k.name}.openssh'), passphrase: _passphrase);
         expect(sshPublicKeyLine(key), keyFixtureText('openssh/${k.name}.pub').trim());
       }
     });

@@ -1,8 +1,8 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/crypto/background.dart';
-import 'package:kemlock_core/crypto/background_stub.dart' as stub;
+import 'package:klavidor_core/crypto/background.dart';
+import 'package:klavidor_core/crypto/background_stub.dart' as stub;
 import 'package:test/test.dart';
 
 // `runInBackground` is the one place the account crypto reaches isolates. On the VM it is an isolate; under

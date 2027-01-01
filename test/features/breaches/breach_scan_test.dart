@@ -1,10 +1,10 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/breaches/breach_list.dart';
-import 'package:kemlock_core/features/breaches/breach_scan.dart';
-import 'package:kemlock_core/models/backup_service.dart';
-import 'package:kemlock_core/models/otp_account.dart';
+import 'package:klavidor_core/features/breaches/breach_list.dart';
+import 'package:klavidor_core/features/breaches/breach_scan.dart';
+import 'package:klavidor_core/models/backup_service.dart';
+import 'package:klavidor_core/models/otp_account.dart';
 import 'package:test/test.dart';
 
 import 'breach_list_test.dart' show hibpFixture;

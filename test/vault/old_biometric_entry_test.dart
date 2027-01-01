@@ -2,12 +2,12 @@
 library;
 
 // An entry of an earlier version keeps the private key beside the key that opens it: it is deleted, never opened.
-import 'package:kemlock_core/core/storage/key_value_store.dart';
-import 'package:kemlock_core/core/storage/preferences_interface.dart';
-import 'package:kemlock_core/platform/unlock_keys_interface.dart';
-import 'package:kemlock_core/vault/biometrics_interface.dart';
-import 'package:kemlock_core/vault/vault_registry.dart';
-import 'package:kemlock_core/vault/vault_store.dart';
+import 'package:klavidor_core/core/storage/key_value_store.dart';
+import 'package:klavidor_core/core/storage/preferences_interface.dart';
+import 'package:klavidor_core/platform/unlock_keys_interface.dart';
+import 'package:klavidor_core/vault/biometrics_interface.dart';
+import 'package:klavidor_core/vault/vault_registry.dart';
+import 'package:klavidor_core/vault/vault_store.dart';
 import 'package:test/test.dart';
 
 import '../helpers/old_biometric_entry.dart';

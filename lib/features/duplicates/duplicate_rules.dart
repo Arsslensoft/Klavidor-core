@@ -3,7 +3,7 @@
 // skip an entry the vault already has, and the cleaner makes its tags from
 // the same inputs, so any pair import skips is a group the cleaner shows.
 //
-// Pure Dart, no Flutter package: it moves into `kemlock_core` unchanged.
+// Pure Dart, no Flutter package: it moves into `klavidor_core` unchanged.
 // Sync's `_dropDuplicateAccounts` is a third rule, which stays as it is on
 // purpose (design 8).
 import 'dart:convert';

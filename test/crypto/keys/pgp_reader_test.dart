@@ -7,15 +7,15 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart' as c;
-import 'package:kemlock_core/crypto/keys/keys.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/armor.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart' show parseKeyPacket, parseSignature, readTransferableKey;
-import 'package:kemlock_core/crypto/keys/openpgp/packets.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/signatures.dart'
+import 'package:klavidor_core/crypto/keys/keys.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/armor.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart' show parseKeyPacket, parseSignature, readTransferableKey;
+import 'package:klavidor_core/crypto/keys/openpgp/packets.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/signatures.dart'
     show Subpacket, hashedKey, readSubpackets, subpacket, verifyBackSignature, verifyDigest, verifySelfSignatures, writeSubpackets;
-import 'package:kemlock_core/crypto/keys/pem.dart';
-import 'package:kemlock_core/crypto/keys/pgp.dart' as pgp;
-import 'package:kemlock_core/crypto/ml_dsa.dart';
+import 'package:klavidor_core/crypto/keys/pem.dart';
+import 'package:klavidor_core/crypto/keys/pgp.dart' as pgp;
+import 'package:klavidor_core/crypto/ml_dsa.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';
@@ -462,7 +462,7 @@ void main() {
   // A change to a key copies a self-signature's subpackets into the new one
   group('the subpackets of a self-signature', () {
     final files = [
-      for (final dir in ['gnupg', 'gnupg/expiry', 'gnupg/editing', 'rfc9580', 'kemlock', 'other/editing'])
+      for (final dir in ['gnupg', 'gnupg/expiry', 'gnupg/editing', 'rfc9580', 'klavidor', 'other/editing'])
         for (final file in Directory('test/fixtures/keys/$dir').listSync().whereType<File>())
           if (RegExp(r'\.(secret|public)\.(asc|gpg)$').hasMatch(file.path)) file,
       for (final file in Directory('test/fixtures/pgp/gnupg').listSync().whereType<File>())

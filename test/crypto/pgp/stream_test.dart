@@ -5,8 +5,8 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/openpgp/pgp_error.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/stream.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/pgp_error.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/stream.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';

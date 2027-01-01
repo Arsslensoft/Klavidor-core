@@ -1,11 +1,11 @@
 import 'dart:convert';
 
-import 'package:kemlock_core/crypto/bitwarden.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/features/sync/sync_crypto.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/features/sync/vaultwarden/vw_formats.dart';
-import 'package:kemlock_core/features/sync/vaultwarden/vw_models.dart';
+import 'package:klavidor_core/crypto/bitwarden.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/features/sync/sync_crypto.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/features/sync/vaultwarden/vw_formats.dart';
+import 'package:klavidor_core/features/sync/vaultwarden/vw_models.dart';
 
 import 'fake_vaultwarden.dart';
 import 'vw_writer.dart';

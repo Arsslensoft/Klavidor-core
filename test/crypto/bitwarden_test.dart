@@ -5,8 +5,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/bitwarden.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/bitwarden.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
 import 'package:test/test.dart';
 
 import 'vectors.dart';

@@ -42,7 +42,7 @@ it; only then is it kept. A browser does this: it keeps no file it was not asked
 
 ## The browser's own store
 
-A browser keeps the blobs in an IndexedDB database (`kemlock-item-files`), one record per `<vault id>/<attachment id>`, the `KMA1`
+A browser keeps the blobs in an IndexedDB database (`klavidor-item-files`), one record per `<vault id>/<attachment id>`, the `KMA1`
 bytes as they are. Nothing is stored in the clear. Blobs of a vault that no entry names any more are removed. A vault that syncs
 with nothing keeps its files only there (an export that includes files is the backup). A vault that later syncs with WebDAV uploads
 them in its next run, and one that moves to Klavidor Server sends them with their items. `BlobAttachmentStore` is the pure-Dart

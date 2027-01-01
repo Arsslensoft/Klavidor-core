@@ -1,22 +1,22 @@
-# Kemlock-core
+# Klavidor-core
 
-The pure-Dart core of Kemlock, a post-quantum encrypted authenticator and password manager. It holds
+The pure-Dart core of Klavidor, a post-quantum encrypted authenticator and password manager. It holds
 the crypto (ML-KEM-1024, ML-DSA, scrypt, AES-GCM, OPAQUE, account crypto), the vault models and
-store, the sync engines (WebDAV, Kemlock Server), the one-way Move from Vaultwarden, OTP, the password generator and site
-matching. Public, AGPL-3.0-only, `git@github.com:Arsslensoft/Kemlock-core.git`.
+store, the sync engines (WebDAV, Klavidor Server), the one-way Move from Vaultwarden, OTP, the password generator and site
+matching. Public, AGPL-3.0-only, `git@github.com:Arsslensoft/Klavidor-core.git`.
 
 Two consumers depend on it as a git dependency pinned to a commit (it is not on pub.dev): the
-Flutter app (`git@github.com:Arsslensoft/Kemlock.git`, private, checked out next to this one as
-`../kemlock`, in `mobile/`) and the browser extension
-([Kemlock-browser](https://github.com/Arsslensoft/Kemlock-browser), `../kemlock-browser`), which
+Flutter app (`git@github.com:Arsslensoft/Klavidor.git`, private, checked out next to this one as
+`../klavidor`, in `mobile/`) and the browser extension
+([Klavidor-browser](https://github.com/Arsslensoft/Klavidor-browser), `../klavidor-browser`), which
 compiles it to WebAssembly with dart2wasm. The code moved in from the app's `mobile/lib` on 23
 November 2026 at the same paths, and each of the app's old files now only exports its file from
-here: `lib/crypto/ml_kem.dart` there is `package:kemlock_core/crypto/ml_kem.dart`.
+here: `lib/crypto/ml_kem.dart` there is `package:klavidor_core/crypto/ml_kem.dart`.
 
 ## Layout
 
 - `lib/`: the package, at the app's old paths (`crypto/`, `models/`, `vault/`, `core/`,
-  `features/sync/`, …). Libraries are imported by path; `lib/kemlock_core.dart` only describes
+  `features/sync/`, …). Libraries are imported by path; `lib/klavidor_core.dart` only describes
   them. A file with an `_io` half (`x.dart` exporting `x_stub.dart if (dart.library.io) x_io.dart`)
   keeps `dart:io` and isolates there.
 - `test/`: `package:test` tests, mirroring `lib/`. `test/fixtures/` holds what older versions wrote;
@@ -66,7 +66,7 @@ commit; never lump unrelated work into one commit like "fix" or "refactoring".
 - Types: `feat`, `fix`, `test`, `chore`, `docs`, `refactor`, `revert`, plus `perf`, `ci` and
   `build` where they fit.
 - The scope is the area touched: `crypto`, `models`, `vault`, `sync`, `webdav`, `vaultwarden` (the move from it),
-  `kemlock` (the Kemlock Server engine), `otp`, `generator`, `websites`, `deps`, `ci`, `docs`.
+  `klavidor` (the Klavidor Server engine), `otp`, `generator`, `websites`, `deps`, `ci`, `docs`.
 - A test goes in its own `test(scope)` commit, after the commit for the code it checks, unless it is
   the regression test of a fix, which goes in with the fix.
 - Lockfile and dependency changes go in with the feature that needs them, or in their own commit

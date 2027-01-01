@@ -1,7 +1,7 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/core/project_links.dart';
+import 'package:klavidor_core/core/project_links.dart';
 import 'package:test/test.dart';
 
 void main() {

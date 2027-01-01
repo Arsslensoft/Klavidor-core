@@ -1,10 +1,10 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/reports/change_password_requests.dart';
-import 'package:kemlock_core/features/spaces/space_scope.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_space_reports_api.dart';
-import 'package:kemlock_core/models/login.dart';
+import 'package:klavidor_core/features/reports/change_password_requests.dart';
+import 'package:klavidor_core/features/spaces/space_scope.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_space_reports_api.dart';
+import 'package:klavidor_core/models/login.dart';
 import 'package:test/test.dart';
 
 const _space = '3f2c9a71-e4b0-4856-8a00-000000000001';

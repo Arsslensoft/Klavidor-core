@@ -44,7 +44,7 @@ const PINS = [
   flutter('\\bFlutter '),
   flutter('Flutter SDK, version '),
   flutter('--branch ', ' https://github\\.com/flutter/flutter'),
-  flutter('kemlock-flutter:'),
+  flutter('klavidor-flutter:'),
   flutter('\\bflutter@'),
   flutter('flutter_linux_'),
   { name: 'flutter-archive', re: /(?<version>[0-9a-f]{64}) {2}\/tmp\/flutter\.tar\.xz/dg },

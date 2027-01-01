@@ -3,13 +3,13 @@ library;
 
 // A change or a deletion another device dates far ahead of this device's clock (a wrong clock, or a hostile writer of a shared
 // file) must not win every later edit and undo every later deletion: dates past five minutes ahead are read as that far ahead.
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/crypto/keys/keys.dart' as crypto;
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/trash.dart';
-import 'package:kemlock_core/models/vault_key.dart';
-import 'package:kemlock_core/vault/trash.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart' as crypto;
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/trash.dart';
+import 'package:klavidor_core/models/vault_key.dart';
+import 'package:klavidor_core/vault/trash.dart';
 import 'package:test/test.dart';
 
 import '../keys/pgp_kit.dart';

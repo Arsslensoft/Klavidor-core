@@ -3,9 +3,9 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/account/prf_wrap.dart';
-import 'package:kemlock_core/crypto/account/secret_key.dart';
-import 'package:kemlock_core/crypto/account/secret_key_copy.dart';
+import 'package:klavidor_core/crypto/account/prf_wrap.dart';
+import 'package:klavidor_core/crypto/account/secret_key.dart';
+import 'package:klavidor_core/crypto/account/secret_key_copy.dart';
 import 'package:test/test.dart';
 
 import '../account/server_vectors.dart';

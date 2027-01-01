@@ -3,8 +3,8 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/crypto/account/dedup.dart';
-import 'package:kemlock_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/dedup.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
 import 'package:test/test.dart';
 
 import '../vectors.dart';

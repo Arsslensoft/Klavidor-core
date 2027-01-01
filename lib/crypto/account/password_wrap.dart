@@ -1,4 +1,4 @@
-// The password wrap of the root key (Kemlock-only accounts), `docs/crypto.md`
+// The password wrap of the root key (Klavidor-only accounts), `docs/crypto.md`
 // "The password wrap of the root key":
 //
 //   wrap key = HKDF(ikm = master key || OPAQUE export key, salt = absent,

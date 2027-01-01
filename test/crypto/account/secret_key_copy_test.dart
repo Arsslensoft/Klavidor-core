@@ -3,12 +3,12 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/fingerprint_check.dart';
-import 'package:kemlock_core/crypto/account/keys.dart';
-import 'package:kemlock_core/crypto/account/prf_wrap.dart';
-import 'package:kemlock_core/crypto/account/secret_key.dart';
-import 'package:kemlock_core/crypto/account/secret_key_copy.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/fingerprint_check.dart';
+import 'package:klavidor_core/crypto/account/keys.dart';
+import 'package:klavidor_core/crypto/account/prf_wrap.dart';
+import 'package:klavidor_core/crypto/account/secret_key.dart';
+import 'package:klavidor_core/crypto/account/secret_key_copy.dart';
 import 'package:test/test.dart';
 
 const _userId = '00000000-0000-4000-8000-000000000001';

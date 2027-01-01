@@ -4,8 +4,8 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/git_signature.dart';
-import 'package:kemlock_core/crypto/keys/sshsig.dart';
+import 'package:klavidor_core/crypto/keys/git_signature.dart';
+import 'package:klavidor_core/crypto/keys/sshsig.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';

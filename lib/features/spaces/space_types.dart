@@ -2,7 +2,7 @@
 // "Values"): roles, Custom permissions, collection permissions and what they give together, who a
 // grant is for, which key a seal or a replacement is for and what a name names.
 //
-// Roles, permissions and the rules between them are the server's own (kemlock-domain's spaces.rs):
+// Roles, permissions and the rules between them are the server's own (klavidor-domain's spaces.rs):
 // Owner, Admin, Custom and Member, three Custom permissions, and five permissions on a collection
 // grant.
 //

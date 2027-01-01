@@ -4,8 +4,8 @@ library;
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart' as hash;
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/legacy_ids.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/legacy_ids.dart';
 import 'package:test/test.dart';
 
 /// `uuidv8(h)` of RFC 9562 section 5.8 as crypto.md has it, written out here

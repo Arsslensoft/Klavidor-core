@@ -4,16 +4,16 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/reports/report_engine.dart';
-import 'package:kemlock_core/features/reports/report_input_builder.dart';
-import 'package:kemlock_core/features/reports/report_types.dart';
-import 'package:kemlock_core/features/reports/strength/strength.dart';
-import 'package:kemlock_core/models/health_ignore.dart';
-import 'package:kemlock_core/models/identity.dart';
-import 'package:kemlock_core/models/json.dart' show unset;
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/payment_card.dart';
-import 'package:kemlock_core/models/vault_key.dart';
+import 'package:klavidor_core/features/reports/report_engine.dart';
+import 'package:klavidor_core/features/reports/report_input_builder.dart';
+import 'package:klavidor_core/features/reports/report_types.dart';
+import 'package:klavidor_core/features/reports/strength/strength.dart';
+import 'package:klavidor_core/models/health_ignore.dart';
+import 'package:klavidor_core/models/identity.dart';
+import 'package:klavidor_core/models/json.dart' show unset;
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/payment_card.dart';
+import 'package:klavidor_core/models/vault_key.dart';
 import 'package:test/test.dart';
 
 int _end(int year, int month, int day) => DateTime.utc(year, month, day + 1).millisecondsSinceEpoch - 1;

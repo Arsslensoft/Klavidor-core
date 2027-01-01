@@ -4,16 +4,16 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/openpgp/armor.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/ecdh.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/packets.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/pgp_error.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/pq_kem.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/secret_key.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/session_key.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/stream.dart';
-import 'package:kemlock_core/crypto/ml_kem.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/armor.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/ecdh.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/packets.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/pgp_error.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/pq_kem.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/secret_key.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/session_key.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/stream.dart';
+import 'package:klavidor_core/crypto/ml_kem.dart';
 import 'package:test/test.dart';
 
 import '../vectors.dart';

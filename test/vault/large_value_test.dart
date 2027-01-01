@@ -4,10 +4,10 @@ library;
 // A large value is sealed off the calling thread, so it can be done after something saved or removed later.
 import 'dart:convert';
 
-import 'package:kemlock_core/core/storage/key_value_store.dart';
-import 'package:kemlock_core/crypto/aes_gcm.dart';
-import 'package:kemlock_core/vault/vault_registry.dart';
-import 'package:kemlock_core/vault/vault_store.dart';
+import 'package:klavidor_core/core/storage/key_value_store.dart';
+import 'package:klavidor_core/crypto/aes_gcm.dart';
+import 'package:klavidor_core/vault/vault_registry.dart';
+import 'package:klavidor_core/vault/vault_store.dart';
 import 'package:test/test.dart';
 
 import 'fast_kdf.dart';

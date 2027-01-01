@@ -3,10 +3,10 @@ library;
 
 // An imported address becomes a website rule only when it is a host, an http or https address, or an application id. A screen that
 // opens a rule's address must never be given `javascript:`, `data:` or `file:`; what the file said is kept as a text field.
-import 'package:kemlock_core/features/import/formats/csv_logins.dart';
-import 'package:kemlock_core/features/import/formats/foreign_items.dart';
-import 'package:kemlock_core/models/custom_field.dart';
-import 'package:kemlock_core/models/website_rule.dart';
+import 'package:klavidor_core/features/import/formats/csv_logins.dart';
+import 'package:klavidor_core/features/import/formats/foreign_items.dart';
+import 'package:klavidor_core/models/custom_field.dart';
+import 'package:klavidor_core/models/website_rule.dart';
 import 'package:test/test.dart';
 
 void main() {

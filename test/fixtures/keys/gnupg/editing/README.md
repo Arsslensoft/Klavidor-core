@@ -95,17 +95,17 @@ gpgconf --kill gpg-agent
 rm -rf "${GNUPGHOME:?}"
 ```
 
-## What GnuPG made of Kemlock's changes
+## What GnuPG made of Klavidor's changes
 
 `gnupg-check.txt` is the output of one run of `tool/keys/gnupg_check.sh`
 (run as `bash -o igncr tool/keys/gnupg_check.sh` in Git Bash, which
 checks the scripts out with CR LF), on 2026-11-17 with GnuPG 2.4.9. Its
-second part imports each change Kemlock made to the keys here and to
+second part imports each change Klavidor made to the keys here and to
 `../../other/editing/direct-key`, one at a time, into a fresh home: a new
 expiry for the key and its subkeys, never, a new expiry for one subkey, a
 new user ID made the main one, a new encryption subkey, a new signing
 subkey (and on the RSA key an RSA 4096 one), and a revocation; then each
-revocation certificate Kemlock made over the key's original public key.
+revocation certificate Klavidor made over the key's original public key.
 GnuPG took every one with no error and no warning, every signature was
 good, it listed the new subkeys with their usage, the new user ID first
 and valid, the new dates, and each revocation with its reason and

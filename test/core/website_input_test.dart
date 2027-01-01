@@ -1,9 +1,9 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/core/website_input.dart';
-import 'package:kemlock_core/core/website_rules.dart';
-import 'package:kemlock_core/models/website_rule.dart';
+import 'package:klavidor_core/core/website_input.dart';
+import 'package:klavidor_core/core/website_rules.dart';
+import 'package:klavidor_core/models/website_rule.dart';
 import 'package:test/test.dart';
 
 // the add-cards-identities-and-websites plan, task 7.1

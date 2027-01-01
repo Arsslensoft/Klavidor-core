@@ -3,7 +3,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
 import 'package:test/test.dart';
 
 void main() {

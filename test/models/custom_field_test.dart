@@ -3,8 +3,8 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/models/custom_field.dart';
-import 'package:kemlock_core/models/json.dart';
+import 'package:klavidor_core/models/custom_field.dart';
+import 'package:klavidor_core/models/json.dart';
 import 'package:test/test.dart';
 
 void main() {

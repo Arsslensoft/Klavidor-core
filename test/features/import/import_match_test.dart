@@ -1,11 +1,11 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/import/import_merge.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/passkey.dart';
-import 'package:kemlock_core/models/payment_card.dart';
+import 'package:klavidor_core/features/import/import_merge.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/passkey.dart';
+import 'package:klavidor_core/models/payment_card.dart';
 import 'package:test/test.dart';
 
 Login _login(

@@ -6,22 +6,22 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/bytes.dart' show b64url;
-import 'package:kemlock_core/crypto/keys/keys.dart' as crypto;
-import 'package:kemlock_core/features/keys/key_bridge.dart' show vaultKeyOf;
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/backup_service.dart';
-import 'package:kemlock_core/models/contact.dart';
-import 'package:kemlock_core/models/identity.dart';
-import 'package:kemlock_core/models/item_link.dart';
-import 'package:kemlock_core/models/key_account.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/passkey.dart';
-import 'package:kemlock_core/models/payment_card.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/vault_key.dart';
-import 'package:kemlock_core/vault/qr_transfer.dart';
+import 'package:klavidor_core/crypto/bytes.dart' show b64url;
+import 'package:klavidor_core/crypto/keys/keys.dart' as crypto;
+import 'package:klavidor_core/features/keys/key_bridge.dart' show vaultKeyOf;
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/backup_service.dart';
+import 'package:klavidor_core/models/contact.dart';
+import 'package:klavidor_core/models/identity.dart';
+import 'package:klavidor_core/models/item_link.dart';
+import 'package:klavidor_core/models/key_account.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/passkey.dart';
+import 'package:klavidor_core/models/payment_card.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/vault_key.dart';
+import 'package:klavidor_core/vault/qr_transfer.dart';
 import 'package:test/test.dart';
 
 const _base32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -171,7 +171,7 @@ void main() {
 
     // openspec: add-post-quantum-pgp, task 8.6
     test('moves a vault holding a standard post-quantum key: its codes go in one QR code, and the key stays out', () async {
-      final parsed = await crypto.readPrivateKey(File('test/fixtures/keys/kemlock/pgp-pq-standard.unprotected.asc').readAsStringSync());
+      final parsed = await crypto.readPrivateKey(File('test/fixtures/keys/klavidor/pgp-pq-standard.unprotected.asc').readAsStringSync());
       final lists = Lists(
         accounts: small,
         backupServices: _services,

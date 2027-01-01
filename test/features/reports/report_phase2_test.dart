@@ -4,11 +4,11 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/reports/report_engine.dart';
-import 'package:kemlock_core/features/reports/report_score.dart';
-import 'package:kemlock_core/features/reports/report_types.dart';
-import 'package:kemlock_core/features/reports/strength/strength.dart';
-import 'package:kemlock_core/models/health_ignore.dart';
+import 'package:klavidor_core/features/reports/report_engine.dart';
+import 'package:klavidor_core/features/reports/report_score.dart';
+import 'package:klavidor_core/features/reports/report_types.dart';
+import 'package:klavidor_core/features/reports/strength/strength.dart';
+import 'package:klavidor_core/models/health_ignore.dart';
 import 'package:test/test.dart';
 
 const _now = 1764892800000;

@@ -53,7 +53,7 @@ gpg --list-packets direct-key.secret.asc > direct-key.packets.txt 2>&1
 sq --home "$SEQUOIA_HOME" inspect direct-key.secret.asc >> direct-key.packets.txt 2>&1
 ```
 
-## What Sequoia made of Kemlock's changes
+## What Sequoia made of Klavidor's changes
 
 `sq-check.txt` is the output of `tool/keys/sq_check.sh` with sq 1.3.1 in
 Alpine Linux 3.24.4 on 2026-11-17, over a run of
@@ -61,5 +61,5 @@ Alpine Linux 3.24.4 on 2026-11-17, over a run of
 are not those of `../../gnupg/editing/gnupg-check.txt`): the same changes
 to the same four keys. sq imported each with no error, showed the new
 dates, subkeys and user ID, linted no problem, and took each bare
-revocation certificate Kemlock wrote ("imported revocation certificate"),
+revocation certificate Klavidor wrote ("imported revocation certificate"),
 after which the key showed as revoked.

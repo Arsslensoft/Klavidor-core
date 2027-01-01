@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import 'package:kemlock_core/core/storage/key_value_store.dart';
-import 'package:kemlock_core/crypto/aes_gcm.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/vault/vault_registry.dart';
-import 'package:kemlock_core/vault/vault_store.dart';
+import 'package:klavidor_core/core/storage/key_value_store.dart';
+import 'package:klavidor_core/crypto/aes_gcm.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/vault/vault_registry.dart';
+import 'package:klavidor_core/vault/vault_store.dart';
 
 /// Writes the biometric entry versions before the hardware key wrote, as the
 /// Capacitor plugin's flow did: a random seal key beside the private key it

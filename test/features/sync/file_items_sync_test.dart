@@ -5,16 +5,16 @@ library;
 // and carried with the other kinds.
 import 'dart:convert';
 
-import 'package:kemlock_core/crypto/account/encoding.dart' show Owner;
-import 'package:kemlock_core/features/export/credential_export_plan.dart';
-import 'package:kemlock_core/features/export/export_scope.dart';
-import 'package:kemlock_core/features/spaces/space_scope.dart';
-import 'package:kemlock_core/features/sync/attachment_sync.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_kinds.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/vault_file.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart' show Owner;
+import 'package:klavidor_core/features/export/credential_export_plan.dart';
+import 'package:klavidor_core/features/export/export_scope.dart';
+import 'package:klavidor_core/features/spaces/space_scope.dart';
+import 'package:klavidor_core/features/sync/attachment_sync.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_kinds.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/vault_file.dart';
 import 'package:test/test.dart';
 
 const _now = 1_800_000_000_000;

@@ -2,15 +2,15 @@
 library;
 
 // Identity documents, contacts and certificates in the duplicate finder (crypto.md, "Duplicate tags").
-import 'package:kemlock_core/features/duplicates/dedup_cache.dart';
-import 'package:kemlock_core/features/duplicates/dedup_store.dart';
-import 'package:kemlock_core/features/duplicates/dedup_tagger.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_matcher.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_rules.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_tags.dart';
-import 'package:kemlock_core/models/contact.dart';
-import 'package:kemlock_core/models/identity.dart';
-import 'package:kemlock_core/models/vault_key.dart';
+import 'package:klavidor_core/features/duplicates/dedup_cache.dart';
+import 'package:klavidor_core/features/duplicates/dedup_store.dart';
+import 'package:klavidor_core/features/duplicates/dedup_tagger.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_matcher.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_rules.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_tags.dart';
+import 'package:klavidor_core/models/contact.dart';
+import 'package:klavidor_core/models/identity.dart';
+import 'package:klavidor_core/models/vault_key.dart';
 import 'package:test/test.dart';
 
 Identity _identity(String id, {String name = 'Zoe Muller', String email = 'zoe@example.org', List<String> documents = const []}) =>

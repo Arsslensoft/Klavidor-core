@@ -43,4 +43,4 @@ In A.8 to A.11 the decrypted data is a literal data packet (`Hello, world!`,
 format `b`, no name) followed by a padding packet (tag 21).
 
 Appendix A.12's messages use Argon2 with 2 GB of memory and are not here:
-Kemlock refuses Argon2 by name.
+Klavidor refuses Argon2 by name.

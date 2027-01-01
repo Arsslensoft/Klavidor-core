@@ -14,7 +14,7 @@ library;
 import '../../crypto/account/encoding.dart';
 import '../../crypto/account/legacy_ids.dart';
 import '../../models/login.dart';
-import '../sync/kemlock/km_dedup_api.dart';
+import '../sync/klavidor/km_dedup_api.dart';
 import 'dedup_cache.dart';
 import 'dedup_tagger.dart';
 import 'duplicate_matcher.dart';

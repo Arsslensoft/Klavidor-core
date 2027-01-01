@@ -8,53 +8,53 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:kemlock_core/core/public_suffix_list.dart';
-import 'package:kemlock_core/core/storage/key_value_store.dart';
-import 'package:kemlock_core/core/website_rules.dart';
-import 'package:kemlock_core/core/websites.dart';
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/manifest.dart';
-import 'package:kemlock_core/crypto/account/manifest_compare.dart';
-import 'package:kemlock_core/crypto/aes_gcm.dart';
-import 'package:kemlock_core/crypto/attachment_format.dart';
-import 'package:kemlock_core/crypto/bitwarden.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/crypto/pbkdf2.dart';
-import 'package:kemlock_core/crypto/scrypt.dart';
-import 'package:kemlock_core/features/accounts/otp.dart';
-import 'package:kemlock_core/features/generator/generator.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_auth_api.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_dedup_api.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_device_key.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_dpop.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_files.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_passkey.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_platform_passkey.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_sends_api.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_session.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_signin.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_sso.dart';
-import 'package:kemlock_core/features/sync/sync.dart';
-import 'package:kemlock_core/features/sync/sync_crypto.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/features/sync/vaultwarden/vw_api.dart';
-import 'package:kemlock_core/features/sync/webdav.dart';
-import 'package:kemlock_core/models/key_account.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/website_rule.dart';
-import 'package:kemlock_core/vault/export_archive.dart';
-import 'package:kemlock_core/vault/qr_transfer.dart';
-import 'package:kemlock_core/vault/vault_export.dart';
-import 'package:kemlock_core/vault/vault_registry.dart';
-import 'package:kemlock_core/vault/vault_store.dart';
+import 'package:klavidor_core/core/public_suffix_list.dart';
+import 'package:klavidor_core/core/storage/key_value_store.dart';
+import 'package:klavidor_core/core/website_rules.dart';
+import 'package:klavidor_core/core/websites.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/manifest.dart';
+import 'package:klavidor_core/crypto/account/manifest_compare.dart';
+import 'package:klavidor_core/crypto/aes_gcm.dart';
+import 'package:klavidor_core/crypto/attachment_format.dart';
+import 'package:klavidor_core/crypto/bitwarden.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/pbkdf2.dart';
+import 'package:klavidor_core/crypto/scrypt.dart';
+import 'package:klavidor_core/features/accounts/otp.dart';
+import 'package:klavidor_core/features/generator/generator.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_api.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_auth_api.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_dedup_api.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_device_key.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_dpop.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_files.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_passkey.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_platform_passkey.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_sends_api.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_session.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_signin.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_sso.dart';
+import 'package:klavidor_core/features/sync/sync.dart';
+import 'package:klavidor_core/features/sync/sync_crypto.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/features/sync/vaultwarden/vw_api.dart';
+import 'package:klavidor_core/features/sync/webdav.dart';
+import 'package:klavidor_core/models/key_account.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/website_rule.dart';
+import 'package:klavidor_core/vault/export_archive.dart';
+import 'package:klavidor_core/vault/qr_transfer.dart';
+import 'package:klavidor_core/vault/vault_export.dart';
+import 'package:klavidor_core/vault/vault_registry.dart';
+import 'package:klavidor_core/vault/vault_store.dart';
 import 'package:test/test.dart';
 
-import 'features/sync/kemlock/fake_kemlock_accounts.dart';
-import 'features/sync/kemlock/fake_kemlock_server.dart';
-import 'features/sync/kemlock/km_sync_kit.dart';
+import 'features/sync/klavidor/fake_klavidor_accounts.dart';
+import 'features/sync/klavidor/fake_klavidor_server.dart';
+import 'features/sync/klavidor/km_sync_kit.dart';
 import 'vault/fast_kdf.dart';
 
 const _idA = '3f2c9a71-e4b0-4856-8a00-0000000000a1';
@@ -158,7 +158,7 @@ void main() {
     });
 
     test('unlisted high-revision tombstone is held and does not poison DeletedItems', () async {
-      final server = FakeKemlockServer()..checkTokens = false;
+      final server = FakeKlavidorServer()..checkTokens = false;
       final clock = KmClock();
       final first = KmPhone(
         server,
@@ -180,7 +180,7 @@ void main() {
     });
 
     test('tampered items:batch response fails before signing a manifest', () async {
-      final server = FakeKemlockServer()..checkTokens = false;
+      final server = FakeKlavidorServer()..checkTokens = false;
       final clock = KmClock();
       var manifestsPut = 0;
       server.respond = (request) async {
@@ -405,7 +405,7 @@ void main() {
 
     test('kmPasskeySignIn rejects mismatched rpId before invoking asserter', () async {
       final account = await KmTestAccount.create(_idA);
-      final fakeServer = FakeKemlockAccountServer(userId: account.userId);
+      final fakeServer = FakeKlavidorAccountServer(userId: account.userId);
       fakeServer.respond = (request) async {
         if (request.url.path.endsWith('/auth/passkey/options')) {
           return http.Response(
@@ -424,7 +424,7 @@ void main() {
       final key = SoftwareDeviceKey.generate();
       final signIn = KmSignIn(
         api: KmApi(fakeServer.client, proofs: KmDpop(key)),
-        server: FakeKemlockServer.url,
+        server: FakeKlavidorServer.url,
         device: const KmDeviceInfo(name: 'Test', kind: 'kemlock-android'),
         opaque: FakeKmOpaque(),
         deviceKey: const {'protection': 'software'},
@@ -523,11 +523,11 @@ void main() {
   group('KC-11: UTF-8 SSO state comparison', () {
     test('rejects non-ASCII state whose UTF-16 low bytes collide with expected ASCII state', () async {
       final account = await KmTestAccount.create(_idA);
-      final fakeServer = FakeKemlockAccountServer(userId: account.userId);
+      final fakeServer = FakeKlavidorAccountServer(userId: account.userId);
       final key = SoftwareDeviceKey.generate();
       final signIn = KmSignIn(
         api: KmApi(fakeServer.client, proofs: KmDpop(key)),
-        server: FakeKemlockServer.url,
+        server: FakeKlavidorServer.url,
         device: const KmDeviceInfo(name: 'Test', kind: 'kemlock-android'),
         opaque: FakeKmOpaque(),
         deviceKey: const {'protection': 'software'},
@@ -593,7 +593,7 @@ void main() {
     test('KmFiles.download skips negative file size and rejects mismatched plaintext length', () async {
       final key = randomBytes(32);
       final sealed = kma1EncryptSync(Uint8List.fromList([1, 2, 3, 4]), key);
-      final server = FakeKemlockServer()..checkTokens = false;
+      final server = FakeKlavidorServer()..checkTokens = false;
       final api = KmApi(MockClient((_) async => http.Response.bytes(sealed, 200)));
       final store = FakeFileStore();
       final session = KmSession(

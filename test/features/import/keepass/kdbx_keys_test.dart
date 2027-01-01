@@ -5,8 +5,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as hash;
-import 'package:kemlock_core/features/import/formats/keepass/kdbx_error.dart';
-import 'package:kemlock_core/features/import/formats/keepass/kdbx_keys.dart';
+import 'package:klavidor_core/features/import/formats/keepass/kdbx_error.dart';
+import 'package:klavidor_core/features/import/formats/keepass/kdbx_keys.dart';
 import 'package:test/test.dart';
 
 import '../../../helpers/kdbx_writer.dart';

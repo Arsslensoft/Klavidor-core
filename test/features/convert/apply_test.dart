@@ -1,14 +1,14 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/convert/convert.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/backup_service.dart';
-import 'package:kemlock_core/models/item_link.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/payment_card.dart';
-import 'package:kemlock_core/models/secure_note.dart';
+import 'package:klavidor_core/features/convert/convert.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/backup_service.dart';
+import 'package:klavidor_core/models/item_link.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/payment_card.dart';
+import 'package:klavidor_core/models/secure_note.dart';
 import 'package:test/test.dart';
 
 const _login = 'aaaaaaaa-0000-4000-8000-000000000001';

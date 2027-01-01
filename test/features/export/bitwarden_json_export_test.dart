@@ -4,22 +4,22 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/crypto/keys/keys.dart' as crypto;
-import 'package:kemlock_core/features/export/bitwarden_json_export.dart';
-import 'package:kemlock_core/features/export/csv_export.dart';
-import 'package:kemlock_core/features/import/formats/csv_logins.dart';
-import 'package:kemlock_core/features/import/import_file.dart';
-import 'package:kemlock_core/features/import/importers.dart';
-import 'package:kemlock_core/features/import/password_managers.dart';
-import 'package:kemlock_core/features/keys/key_bridge.dart' show vaultKeyOf;
-import 'package:kemlock_core/models/custom_field.dart';
-import 'package:kemlock_core/models/identity.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/payment_card.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/vault_key.dart';
-import 'package:kemlock_core/models/website_rule.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart' as crypto;
+import 'package:klavidor_core/features/export/bitwarden_json_export.dart';
+import 'package:klavidor_core/features/export/csv_export.dart';
+import 'package:klavidor_core/features/import/formats/csv_logins.dart';
+import 'package:klavidor_core/features/import/import_file.dart';
+import 'package:klavidor_core/features/import/importers.dart';
+import 'package:klavidor_core/features/import/password_managers.dart';
+import 'package:klavidor_core/features/keys/key_bridge.dart' show vaultKeyOf;
+import 'package:klavidor_core/models/custom_field.dart';
+import 'package:klavidor_core/models/identity.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/payment_card.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/vault_key.dart';
+import 'package:klavidor_core/models/website_rule.dart';
 import 'package:test/test.dart';
 
 String Function() _ids() {

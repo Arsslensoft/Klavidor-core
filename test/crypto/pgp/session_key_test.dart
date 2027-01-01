@@ -7,14 +7,14 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/modes.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/packets.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/pgp_error.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/s2k.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/secret_key.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/session_key.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/stream.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/modes.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/packets.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/pgp_error.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/s2k.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/secret_key.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/session_key.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/stream.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';
@@ -40,8 +40,8 @@ void main() {
       ('to-ed25519.ocb.gpg', () => Keys.ed, null),
       ('to-rsa3072.seipd.gpg', () => Keys.rsa, null),
       ('to-rsa3072.ocb.gpg', () => Keys.rsa, null),
-      ('to-kemlock-ed25519.gpg', () => Keys.kemlockEd, null),
-      ('to-kemlock-rsa4096.gpg', () => Keys.kemlockRsa, null),
+      ('to-klavidor-ed25519.gpg', () => Keys.klavidorEd, null),
+      ('to-klavidor-rsa4096.gpg', () => Keys.klavidorRsa, null),
       ('to-protected-ed25519.gpg', () => Keys.edProtected, fixturePassphrase),
       ('to-protected-rsa3072.gpg', () => Keys.rsaProtected, fixturePassphrase),
       ('aes128.gpg', () => Keys.ed, null),
@@ -74,7 +74,7 @@ void main() {
 
     test('another key, and a changed packet, give the one error', () async {
       final pkesk = parsePkesk(packetBody('gnupg/to-ed25519.seipd.gpg', 1));
-      final other = _subkey(Keys.kemlockEd);
+      final other = _subkey(Keys.klavidorEd);
       await expectLater(openPkesk(pkesk, other, unlockSecretKey(other)), throwsPgp(PgpProblem.damaged, 'session key'));
       final rsaPkesk = parsePkesk(packetBody('gnupg/to-rsa3072.seipd.gpg', 1));
       final rsaOther = _subkey(Keys.rsaProtected);
@@ -162,7 +162,7 @@ void main() {
     final sessionKey = Uint8List.fromList(List.generate(32, (i) => 255 - i));
 
     test('a PKESK written to each kind of key reads back', () async {
-      for (final key in [Keys.ed, Keys.rsa, Keys.kemlockEd, Keys.kemlockRsa]) {
+      for (final key in [Keys.ed, Keys.rsa, Keys.klavidorEd, Keys.klavidorRsa]) {
         final subkey = _subkey(key);
         final random = Uint8List.fromList(List.generate(pkeskRandomLength(subkey, 32), (i) => (i * 7 + 1) % 256));
         final body = await writePkesk3(subkey, cipherAes256, sessionKey, random);
@@ -191,7 +191,7 @@ void main() {
       for (final (file, versions) in [
         ('keys/rfc9980/a1-secret.asc', [3, 6]),
         ('keys/rfc9980/a2-secret.asc', [3, 6]),
-        ('keys/kemlock/pgp-pq-standard.unprotected.asc', [3, 6]),
+        ('keys/klavidor/pgp-pq-standard.unprotected.asc', [3, 6]),
         ('keys/gnupg/pqc/ky768-cv25519.secret.asc', [3]),
         ('keys/gnupg/pqc/pqc.secret.asc', [3]),
         ('keys/gnupg/pqc/ky1024-bp384.secret.asc', [3]),

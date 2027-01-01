@@ -4,12 +4,12 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/algorithms.dart';
-import 'package:kemlock_core/crypto/keys/keys.dart';
-import 'package:kemlock_core/crypto/keys/openssh.dart';
-import 'package:kemlock_core/crypto/keys/pem.dart';
-import 'package:kemlock_core/crypto/keys/pkcs8.dart';
-import 'package:kemlock_core/crypto/keys/sshsig.dart';
+import 'package:klavidor_core/crypto/keys/algorithms.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart';
+import 'package:klavidor_core/crypto/keys/openssh.dart';
+import 'package:klavidor_core/crypto/keys/pem.dart';
+import 'package:klavidor_core/crypto/keys/pkcs8.dart';
+import 'package:klavidor_core/crypto/keys/sshsig.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';

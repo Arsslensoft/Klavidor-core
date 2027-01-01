@@ -16,7 +16,7 @@
 library;
 
 import '../../crypto/account/encoding.dart';
-import '../sync/kemlock/km_api.dart';
+import '../sync/klavidor/km_api.dart';
 import 'space_chain.dart';
 import 'space_seals.dart';
 

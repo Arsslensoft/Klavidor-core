@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:kemlock_core/crypto/keys/keys.dart' as crypto;
-import 'package:kemlock_core/features/keys/key_bridge.dart';
-import 'package:kemlock_core/models/vault_key.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart' as crypto;
+import 'package:klavidor_core/features/keys/key_bridge.dart';
+import 'package:klavidor_core/models/vault_key.dart';
 
 /// The GnuPG keys of test/fixtures/keys/gnupg/expiry, by file name: never,
 /// expired, future, revoked, revoked-expired and subkey-expired.

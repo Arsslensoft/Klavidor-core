@@ -23,11 +23,11 @@ import 'package:crypto/crypto.dart';
 import '../../crypto/p256.dart';
 
 /// Klavidor's AAGUID, which says which provider made a passkey.
-const kemlockAaguid = 'f85899be-d2db-4b3b-9b10-9b48e146dc1c';
+const klavidorAaguid = 'f85899be-d2db-4b3b-9b10-9b48e146dc1c';
 
-/// [kemlockAaguid] as its 16 bytes.
-final Uint8List kemlockAaguidBytes = Uint8List.fromList([
-  for (var i = 0; i < 32; i += 2) int.parse(kemlockAaguid.replaceAll('-', '').substring(i, i + 2), radix: 16),
+/// [klavidorAaguid] as its 16 bytes.
+final Uint8List klavidorAaguidBytes = Uint8List.fromList([
+  for (var i = 0; i < 32; i += 2) int.parse(klavidorAaguid.replaceAll('-', '').substring(i, i + 2), radix: 16),
 ]);
 
 /// The User Verified (UV) flag bit in authenticator data.
@@ -105,7 +105,7 @@ Uint8List registrationAuthData({
     ..add(rpIdHash(rpId))
     ..addByte(flags)
     ..add(Uint8List(4))
-    ..add(kemlockAaguidBytes)
+    ..add(klavidorAaguidBytes)
     ..add([credentialId.length >> 8, credentialId.length & 0xff])
     ..add(credentialId)
     ..add(coseKey);

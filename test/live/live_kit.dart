@@ -1,10 +1,10 @@
-// A phone of a real Klavidor Server account, for the tests in this folder, which only run when KEMLOCK_URL,
-// KEMLOCK_EMAIL and KEMLOCK_PASSWORD are set. The web vault's end-to-end test (kemlock-server,
+// A phone of a real Klavidor Server account, for the tests in this folder, which only run when KLAVIDOR_URL,
+// KLAVIDOR_EMAIL and KLAVIDOR_PASSWORD are set. The web vault's end-to-end test (kemlock-server,
 // web/e2e/x-core-client.spec.ts) runs it one step at a time between what it does in the browser, so that the two
 // clients meet on one server.
 //
 // The device key, the session, the entries of each scope and the attached files are kept in a folder, so that each
-// step is the same phone as the one before. KEMLOCK_TOTP_SECRET is the base32 secret of the account's authenticator
+// step is the same phone as the one before. KLAVIDOR_TOTP_SECRET is the base32 secret of the account's authenticator
 // app, for the sign-in of an account that asks for a code. The phone keeps a second device key beside the first, as
 // the apps do: its seed is in the folder.
 //
@@ -15,38 +15,38 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
-import 'package:kemlock_core/core/ids.dart';
-import 'package:kemlock_core/crypto/account/secret_key.dart';
-import 'package:kemlock_core/crypto/attachment_core.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/features/accounts/otp.dart';
-import 'package:kemlock_core/features/duplicates/dedup_tagger.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_matcher.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_merge.dart';
-import 'package:kemlock_core/features/spaces/server_spaces.dart';
-import 'package:kemlock_core/features/spaces/space_head_store.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_auth_api.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_cache.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_device_key.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_device_proof.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_dpop.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_files.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_host.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_kinds.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_models.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_register.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_session.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_signin.dart';
-import 'package:kemlock_core/features/sync/sync.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/trash.dart';
-import 'package:kemlock_core/models/vault_entry.dart';
-import 'package:kemlock_core/models/website_rule.dart';
-import 'package:kemlock_core/vault/attachment_seal.dart';
+import 'package:klavidor_core/core/ids.dart';
+import 'package:klavidor_core/crypto/account/secret_key.dart';
+import 'package:klavidor_core/crypto/attachment_core.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/features/accounts/otp.dart';
+import 'package:klavidor_core/features/duplicates/dedup_tagger.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_matcher.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_merge.dart';
+import 'package:klavidor_core/features/spaces/server_spaces.dart';
+import 'package:klavidor_core/features/spaces/space_head_store.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_api.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_auth_api.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_cache.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_device_key.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_device_proof.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_dpop.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_files.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_host.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_kinds.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_models.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_register.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_session.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_signin.dart';
+import 'package:klavidor_core/features/sync/sync.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/trash.dart';
+import 'package:klavidor_core/models/vault_entry.dart';
+import 'package:klavidor_core/models/website_rule.dart';
+import 'package:klavidor_core/vault/attachment_seal.dart';
 
 /// The environment variable [name], empty when it isn't set.
 String env(String name) => Platform.environment[name] ?? '';
@@ -204,10 +204,10 @@ class Phone {
     next.renameSync(_file(folder).path);
   }
 
-  KemlockTarget get _target => KemlockTarget(
+  KlavidorTarget get _target => KlavidorTarget(
     accountId: _state['userId']! as String,
     email: email,
-    servers: [KemlockServer(url: serverUrl.toString())],
+    servers: [KlavidorServer(url: serverUrl.toString())],
     deviceId: _state['deviceId']! as String,
   );
 
@@ -242,7 +242,7 @@ class Phone {
     held: [
       for (final item in await host.heldItems()) <String, Object?>{'id': item.id, 'kind': item.kind, 'name': item.name},
     ],
-    cache: KmCache.fromJson(await values.load(keyKemlockCache)),
+    cache: KmCache.fromJson(await values.load(keyKlavidorCache)),
   );
 
   /// Syncs the own vault, makes the changes [ops] on it and syncs them: what the phone holds after.
@@ -327,11 +327,11 @@ class Phone {
   /// the first key alone: a server that holds a second key for this device refuses that, and leaves the refresh token
   /// unused. Answers whether the tokens were renewed and what the server said to the bare request.
   Future<Map<String, Object?>> renew() async {
-    final session = (await values.load(keyKemlockSession))! as Map<String, Object?>;
+    final session = (await values.load(keyKlavidorSession))! as Map<String, Object?>;
     final tokens = session['tokens']! as Map<String, Object?>;
     final before = tokens['refresh'];
     tokens['accessExpiresAt'] = 0;
-    await values.save(keyKemlockSession, session);
+    await values.save(keyKlavidorSession, session);
     return _connected((connection) async {
       await _profile(connection);
       final client = http.Client();

@@ -3,12 +3,12 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/features/import/formats/import_extras.dart';
-import 'package:kemlock_core/features/import/formats/keepass/kdbx_error.dart';
-import 'package:kemlock_core/features/import/formats/keepass/keepass_map.dart';
-import 'package:kemlock_core/features/import/formats/keepass/keepass_model.dart';
-import 'package:kemlock_core/models/custom_field.dart';
-import 'package:kemlock_core/models/otp_account.dart';
+import 'package:klavidor_core/features/import/formats/import_extras.dart';
+import 'package:klavidor_core/features/import/formats/keepass/kdbx_error.dart';
+import 'package:klavidor_core/features/import/formats/keepass/keepass_map.dart';
+import 'package:klavidor_core/features/import/formats/keepass/keepass_model.dart';
+import 'package:klavidor_core/models/custom_field.dart';
+import 'package:klavidor_core/models/otp_account.dart';
 import 'package:test/test.dart';
 
 KeePassString _s(String key, String value, {bool protected = false}) => KeePassString(key, value, protected: protected);

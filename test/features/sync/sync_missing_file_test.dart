@@ -4,13 +4,13 @@ library;
 // A sync file that is gone once this device saw one is not a fresh start: the server may mean to bring back the entries the other
 // devices deleted, whose tombstones were in it. The sync stops with `missing` (not `older`, which is a file that is there and behind)
 // unless the caller asked the person first.
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/features/sync/space_bridge_run.dart';
-import 'package:kemlock_core/features/sync/sync.dart';
-import 'package:kemlock_core/features/sync/sync_crypto.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/features/sync/webdav.dart';
-import 'package:kemlock_core/models/otp_account.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/features/sync/space_bridge_run.dart';
+import 'package:klavidor_core/features/sync/sync.dart';
+import 'package:klavidor_core/features/sync/sync_crypto.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/features/sync/webdav.dart';
+import 'package:klavidor_core/models/otp_account.dart';
 import 'package:test/test.dart';
 
 import 'fake_webdav.dart';

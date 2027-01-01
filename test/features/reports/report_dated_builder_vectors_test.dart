@@ -4,11 +4,11 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/reports/report_expiry.dart';
-import 'package:kemlock_core/features/reports/report_input_builder.dart';
-import 'package:kemlock_core/features/reports/report_types.dart';
-import 'package:kemlock_core/models/identity.dart';
-import 'package:kemlock_core/models/payment_card.dart';
+import 'package:klavidor_core/features/reports/report_expiry.dart';
+import 'package:klavidor_core/features/reports/report_input_builder.dart';
+import 'package:klavidor_core/features/reports/report_types.dart';
+import 'package:klavidor_core/models/identity.dart';
+import 'package:klavidor_core/models/payment_card.dart';
 import 'package:test/test.dart';
 
 // The shared vectors of the input builders (docs/security-reports.md, section 2, "ReportDated"): what a card, an identity or a date

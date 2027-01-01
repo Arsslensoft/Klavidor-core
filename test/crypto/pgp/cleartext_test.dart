@@ -8,8 +8,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/openpgp/cleartext.dart';
-import 'package:kemlock_core/crypto/keys/pgp.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/cleartext.dart';
+import 'package:klavidor_core/crypto/keys/pgp.dart';
 import 'package:test/test.dart';
 
 import 'decrypt_test.dart' show throwsProblem;
@@ -202,18 +202,18 @@ void main() {
     test('a standard key clear-signs without the Hash header and the CRC line, and it is good', () async {
       final text = await sign(
         data: PgpData.bytes(_utf8('Post-quantum, in the clear.\n')),
-        signer: PgpSecretKey(binaryKey('keys/kemlock/pgp-pq-standard.unprotected.asc')),
+        signer: PgpSecretKey(binaryKey('keys/klavidor/pgp-pq-standard.unprotected.asc')),
         form: PgpSignatureForm.cleartext,
         now: fixtureNow,
       );
       final lines = utf8.decode(text).split('\n');
       expect(lines.take(2), ['-----BEGIN PGP SIGNED MESSAGE-----', '']);
       expect(lines.where((l) => l.startsWith('=')), isEmpty);
-      final verified = await _verify(text, [binaryKey('keys/kemlock/pgp-pq-standard.public.asc')]);
+      final verified = await _verify(text, [binaryKey('keys/klavidor/pgp-pq-standard.public.asc')]);
       expect(verified.signatures.single.verdict, SignatureVerdict.good);
       final changed = utf8.decode(text).replaceFirst('in the clear', 'in the dark');
       expect(
-        (await _verify(changed, [binaryKey('keys/kemlock/pgp-pq-standard.public.asc')])).signatures.single.verdict,
+        (await _verify(changed, [binaryKey('keys/klavidor/pgp-pq-standard.public.asc')])).signatures.single.verdict,
         SignatureVerdict.bad,
       );
     });

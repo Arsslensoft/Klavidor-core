@@ -4,12 +4,12 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/import/formats/cxf.dart';
-import 'package:kemlock_core/features/import/formats/cxf_map.dart';
-import 'package:kemlock_core/features/import/formats/cxf_ssh_key.dart';
-import 'package:kemlock_core/features/import/formats/cxf_writer.dart';
-import 'package:kemlock_core/features/import/importers.dart' show ForeignImport;
-import 'package:kemlock_core/models/vault_key.dart';
+import 'package:klavidor_core/features/import/formats/cxf.dart';
+import 'package:klavidor_core/features/import/formats/cxf_map.dart';
+import 'package:klavidor_core/features/import/formats/cxf_ssh_key.dart';
+import 'package:klavidor_core/features/import/formats/cxf_writer.dart';
+import 'package:klavidor_core/features/import/importers.dart' show ForeignImport;
+import 'package:klavidor_core/models/vault_key.dart';
 import 'package:test/test.dart';
 
 typedef Json = Map<String, Object?>;

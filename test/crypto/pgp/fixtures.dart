@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/openpgp/armor.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/armor.dart';
 
 /// A file under `test/fixtures/pgp`, made by the tools `NOTES.md` names.
 /// The fixtures are never regenerated.
@@ -73,8 +73,8 @@ abstract final class Keys {
   static Uint8List get rsa => binaryKey('keys/gnupg/rsa3072.secret.gpg');
   static Uint8List get edProtected => binaryKey('keys/gnupg/ed25519-protected.secret.gpg');
   static Uint8List get rsaProtected => binaryKey('keys/gnupg/rsa3072-protected.secret.gpg');
-  static Uint8List get kemlockEd => binaryKey('keys/kemlock/pgp-ed25519.unprotected.asc');
-  static Uint8List get kemlockRsa => binaryKey('keys/kemlock/pgp-rsa4096.unprotected.asc');
+  static Uint8List get klavidorEd => binaryKey('keys/klavidor/pgp-ed25519.unprotected.asc');
+  static Uint8List get klavidorRsa => binaryKey('keys/klavidor/pgp-rsa4096.unprotected.asc');
   static Uint8List get v6 => binaryKey('keys/rfc9580/v6-secret.asc');
   static Uint8List get signingSubkey => binaryKey('pgp/gnupg/signing-subkey.secret.asc');
   static Uint8List get rsa1024 => binaryKey('pgp/gnupg/rsa1024.secret.asc');

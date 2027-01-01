@@ -3,9 +3,9 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/crypto/keccak.dart';
-import 'package:kemlock_core/crypto/ml_kem.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/keccak.dart';
+import 'package:klavidor_core/crypto/ml_kem.dart';
 import 'package:test/test.dart';
 
 import 'vectors.dart';

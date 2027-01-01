@@ -4,7 +4,7 @@ library;
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart' as hash;
-import 'package:kemlock_core/crypto/zbase32.dart';
+import 'package:klavidor_core/crypto/zbase32.dart';
 import 'package:test/test.dart';
 
 void main() {

@@ -15,10 +15,10 @@ import '../../models/secure_note.dart';
 import '../../models/vault_file.dart';
 import '../spaces/server_spaces.dart' show SpaceSyncError, SpaceSyncIssue;
 import '../spaces/space_bridge.dart' show ClosedRunError;
-import 'kemlock/km_api.dart';
-import 'kemlock/km_device_proof.dart';
-import 'kemlock/km_models.dart';
-import 'kemlock/km_sync.dart';
+import 'klavidor/km_api.dart';
+import 'klavidor/km_device_proof.dart';
+import 'klavidor/km_models.dart';
+import 'klavidor/km_sync.dart';
 import 'sync_crypto.dart';
 import 'sync_merge.dart';
 import 'vaultwarden/vw_api.dart';
@@ -101,7 +101,7 @@ class Space {
 
 /// The open vault's sync settings.
 class SyncSettings {
-  const SyncSettings({this.personal, this.spaces = const [], this.vaultwarden, this.kemlock, this.extra = const {}});
+  const SyncSettings({this.personal, this.spaces = const [], this.vaultwarden, this.klavidor, this.extra = const {}});
 
   /// Reads stored settings; anything that isn't an object reads as sync off.
   factory SyncSettings.fromJson(Object? json) {
@@ -115,7 +115,7 @@ class SyncSettings {
       vaultwarden: json['vaultwarden'] is Map<String, Object?>
           ? VaultwardenTarget.fromJson(json['vaultwarden']! as Map<String, Object?>)
           : null,
-      kemlock: json['kemlock'] is Map<String, Object?> ? KemlockTarget.fromJson(json['kemlock']! as Map<String, Object?>) : null,
+      klavidor: json['kemlock'] is Map<String, Object?> ? KlavidorTarget.fromJson(json['kemlock']! as Map<String, Object?>) : null,
       extra: extraKeys(json, const {'personal', 'spaces', 'vaultwarden', 'kemlock'}),
     );
   }
@@ -131,45 +131,46 @@ class SyncSettings {
   /// Where the vault's own entries sync in Klavidor Server, or null. At most one of [personal] and
   /// this holds them ([ownEntriesClash]). Builds from before Klavidor Server sync keep it among the keys
   /// they don't know, and see sync as off.
-  final KemlockTarget? kemlock;
+  final KlavidorTarget? klavidor;
 
   /// Keys this version doesn't know, kept as they were.
   final Map<String, Object?> extra;
 
   /// Whether the vault's own entries sync anywhere.
-  bool get syncsOwnEntries => personal != null || kemlock != null;
+  bool get syncsOwnEntries => personal != null || klavidor != null;
 
   /// Both WebDAV and Klavidor Server hold the vault's own entries, which an older build that saw sync
   /// as off can leave behind by turning WebDAV on beside Klavidor Server. Neither syncs, and the
   /// sheet asks which keeps the vault's own entries, until one of them is turned off.
-  bool get ownEntriesClash => personal != null && kemlock != null;
+  bool get ownEntriesClash => personal != null && klavidor != null;
 
   Map<String, Object?> toJson() => {
     'personal': personal?.toJson(),
     'spaces': [for (final space in spaces) space.toJson()],
     'vaultwarden': ?vaultwarden?.toJson(),
-    'kemlock': ?kemlock?.toJson(),
+    'kemlock': ?klavidor?.toJson(),
     ...extra,
   };
 
   /// A copy with the given settings changed; pass null as [personal],
-  /// [vaultwarden] or [kemlock] to drop it.
-  SyncSettings copyWith({Object? personal = keep, List<Space>? spaces, Object? vaultwarden = keep, Object? kemlock = keep}) => SyncSettings(
-    personal: pick(personal, this.personal),
-    spaces: spaces ?? this.spaces,
-    vaultwarden: pick(vaultwarden, this.vaultwarden),
-    kemlock: pick(kemlock, this.kemlock),
-    extra: extra,
-  );
+  /// [vaultwarden] or [klavidor] to drop it.
+  SyncSettings copyWith({Object? personal = keep, List<Space>? spaces, Object? vaultwarden = keep, Object? klavidor = keep}) =>
+      SyncSettings(
+        personal: pick(personal, this.personal),
+        spaces: spaces ?? this.spaces,
+        vaultwarden: pick(vaultwarden, this.vaultwarden),
+        klavidor: pick(klavidor, this.klavidor),
+        extra: extra,
+      );
 
   @override
   bool operator ==(Object other) => other is SyncSettings && jsonEquals(toJson(), other.toJson());
 
   @override
-  int get hashCode => Object.hash(personal, spaces.length, vaultwarden, kemlock);
+  int get hashCode => Object.hash(personal, spaces.length, vaultwarden, klavidor);
 
   @override
-  String toString() => 'SyncSettings($personal, $spaces, $vaultwarden, $kemlock)';
+  String toString() => 'SyncSettings($personal, $spaces, $vaultwarden, $klavidor)';
 }
 
 /// What a scope held after its last sync on this device.
@@ -257,7 +258,7 @@ enum SyncProblem {
   older,
 
   /// Klavidor Server: no Klavidor Server answers at the address.
-  kemlockAddress,
+  klavidorAddress,
 
   /// Klavidor Server: the server ended this device's session (signed out from
   /// another device, or it expired); sign in again. The entries are kept.
@@ -278,7 +279,7 @@ enum SyncProblem {
   /// this device saw, or one its signed manifest doesn't match: a rolled-back,
   /// missing or resurrected item, a manifest that fails, or an item no manifest
   /// listed for over a day. Nothing was stored.
-  kemlockOlder,
+  klavidorOlder,
 
   /// A server space: its chain of changes can't be checked (it goes back, forks, is malformed or carries a signature it
   /// shouldn't). Nothing of the space was stored; the vault's other scopes synced.
@@ -311,11 +312,11 @@ const personalScope = 'personal';
 const vaultwardenScope = 'vaultwarden';
 
 /// Scope id of the vault's own entries when they sync with Klavidor Server.
-const kemlockScope = 'kemlock';
+const klavidorScope = 'kemlock';
 
 /// The scope the list of the account's server spaces reports under: its problem (the server couldn't be reached, the
 /// session ended) shows beside the ones of each space, whose scope id is the space's UUID.
-const kemlockSpacesScope = 'kemlock-spaces';
+const klavidorSpacesScope = 'kemlock-spaces';
 
 /// The vault's own sync file.
 const syncFile = 'backmycodes-sync.json';
@@ -358,7 +359,7 @@ SyncProblem problemOf(Object? error) => switch (error) {
   KmError(slug: kmDeviceKeyBusy) => SyncProblem.deviceKeyBusy,
   KmError(:final problem, :final reason) => switch (problem) {
     KmProblem.insecure => SyncProblem.insecure,
-    KmProblem.address => SyncProblem.kemlockAddress,
+    KmProblem.address => SyncProblem.klavidorAddress,
     KmProblem.auth => SyncProblem.sessionEnded,
     KmProblem.sessionEnded => reason == 'refresh-token-reuse' ? SyncProblem.sessionReused : SyncProblem.sessionEnded,
     // A run meets it only when it signs in again, on a replica: the person signs in again, with SSO
@@ -368,7 +369,7 @@ SyncProblem problemOf(Object? error) => switch (error) {
     KmProblem.fullSync || KmProblem.rateLimited || KmProblem.tooLarge || KmProblem.unsupported || KmProblem.server => SyncProblem.server,
   },
   KmSyncError(:final issue) => switch (issue) {
-    KmSyncIssue.older => SyncProblem.kemlockOlder,
+    KmSyncIssue.older => SyncProblem.klavidorOlder,
     KmSyncIssue.removals => SyncProblem.removals,
   },
   // A run that failed after its chain closed the WebDAV copy: the failure is what the person is shown
@@ -377,7 +378,7 @@ SyncProblem problemOf(Object? error) => switch (error) {
     SpaceSyncIssue.cantBeChecked => SyncProblem.spaceCantBeChecked,
     SpaceSyncIssue.rolledBack => SyncProblem.spaceRolledBack,
     SpaceSyncIssue.membersReturned => SyncProblem.spaceMembersReturned,
-    SpaceSyncIssue.older => SyncProblem.kemlockOlder,
+    SpaceSyncIssue.older => SyncProblem.klavidorOlder,
     SpaceSyncIssue.keysPending => SyncProblem.spaceKeysPending,
     SpaceSyncIssue.removals => SyncProblem.removals,
   },

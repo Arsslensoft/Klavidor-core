@@ -3,8 +3,8 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/models/space_report_meta.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/models/space_report_meta.dart';
 import 'package:test/test.dart';
 
 void main() {

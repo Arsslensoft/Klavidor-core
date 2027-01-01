@@ -1,10 +1,10 @@
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as hash;
-import 'package:kemlock_core/crypto/keys/algorithms.dart';
-import 'package:kemlock_core/crypto/keys/der.dart';
-import 'package:kemlock_core/crypto/keys/pkcs8.dart';
-import 'package:kemlock_core/crypto/keys/x509.dart';
+import 'package:klavidor_core/crypto/keys/algorithms.dart';
+import 'package:klavidor_core/crypto/keys/der.dart';
+import 'package:klavidor_core/crypto/keys/pkcs8.dart';
+import 'package:klavidor_core/crypto/keys/x509.dart';
 
 /// The signature a software [key] gives over [toBeSigned], as X.509
 /// carries it: what a slot's key gives through the card, for the tests

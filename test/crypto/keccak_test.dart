@@ -4,7 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keccak.dart';
+import 'package:klavidor_core/crypto/keccak.dart';
 import 'package:test/test.dart';
 
 import 'vectors.dart';

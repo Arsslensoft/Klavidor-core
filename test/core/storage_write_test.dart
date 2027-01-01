@@ -1,8 +1,8 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/core/storage/key_value_store.dart';
-import 'package:kemlock_core/core/storage/preferences_interface.dart';
+import 'package:klavidor_core/core/storage/key_value_store.dart';
+import 'package:klavidor_core/core/storage/preferences_interface.dart';
 import 'package:test/test.dart';
 
 /// Storage that refuses every value longer than [limit], as one near its quota does.

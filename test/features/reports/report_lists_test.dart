@@ -4,10 +4,10 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/core/public_suffix_list.dart';
-import 'package:kemlock_core/features/breaches/breach_list.dart';
-import 'package:kemlock_core/features/reports/report_input_builder.dart';
-import 'package:kemlock_core/features/reports/report_lists.dart';
+import 'package:klavidor_core/core/public_suffix_list.dart';
+import 'package:klavidor_core/features/breaches/breach_list.dart';
+import 'package:klavidor_core/features/reports/report_input_builder.dart';
+import 'package:klavidor_core/features/reports/report_lists.dart';
 import 'package:test/test.dart';
 
 import '../breaches/breach_list_test.dart' show hibpFixture;

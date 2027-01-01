@@ -1,9 +1,9 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/reports/strength/strength_match.dart';
-import 'package:kemlock_core/features/reports/strength/strength_matching.dart';
-import 'package:kemlock_core/features/reports/strength/strength_scoring.dart';
+import 'package:klavidor_core/features/reports/strength/strength_match.dart';
+import 'package:klavidor_core/features/reports/strength/strength_matching.dart';
+import 'package:klavidor_core/features/reports/strength/strength_scoring.dart';
 import 'package:test/test.dart';
 
 import 'strength_tiny_data.dart';

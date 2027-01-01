@@ -22,8 +22,8 @@ import 'dart:convert' show jsonEncode;
 
 import '../crypto/account/encoding.dart' show MalformedException, Owner, isUuidText;
 import '../crypto/account/legacy_ids.dart' show spaceUuid;
-import '../features/sync/kemlock/km_files.dart' show kmNamedFile, kmServerFileId;
-import '../features/sync/kemlock/km_kinds.dart' show kmItemId;
+import '../features/sync/klavidor/km_files.dart' show kmNamedFile, kmServerFileId;
+import '../features/sync/klavidor/km_kinds.dart' show kmItemId;
 import '../features/sync/sync_merge.dart' show Lists, joinedCopies;
 import '../models/backup_service.dart';
 import '../models/contact.dart';

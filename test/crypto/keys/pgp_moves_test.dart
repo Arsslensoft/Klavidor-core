@@ -9,12 +9,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as hash;
-import 'package:kemlock_core/crypto/keys/algorithms.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/packets.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/signatures.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/writer.dart';
-import 'package:kemlock_core/crypto/keys/pkcs8.dart';
+import 'package:klavidor_core/crypto/keys/algorithms.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/packets.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/signatures.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/writer.dart';
+import 'package:klavidor_core/crypto/keys/pkcs8.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';

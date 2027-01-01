@@ -5,7 +5,7 @@
 //
 // - **Who signs.** A confirmed member the verified chain lets write items. The server's rule is
 //   its own: edit on at least one collection, through a grant, since owners and admins read and
-//   write a collection's items only through a grant like anyone else (kemlock-domain's spaces.rs,
+//   write a collection's items only through a grant like anyone else (klavidor-domain's spaces.rs,
 //   `authorize_item_write`). The design said Owner, Admin or an edit or manage grant; the server wins.
 //   A manifest signed by anyone else, or by a key the chain doesn't confirm, is refused.
 // - **What the signature doesn't say.** Who wrote each entry. A signer lists every item of the space, the other

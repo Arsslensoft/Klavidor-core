@@ -1,7 +1,7 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/models/generated_password.dart';
+import 'package:klavidor_core/models/generated_password.dart';
 import 'package:test/test.dart';
 
 const _day = 24 * 60 * 60 * 1000;

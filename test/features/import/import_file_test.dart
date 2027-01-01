@@ -5,13 +5,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/features/import/formats/google_migration.dart';
-import 'package:kemlock_core/features/import/import_file.dart';
-import 'package:kemlock_core/features/import/importers.dart';
-import 'package:kemlock_core/models/backup_service.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/vault/export_archive.dart';
-import 'package:kemlock_core/vault/qr_transfer.dart';
+import 'package:klavidor_core/features/import/formats/google_migration.dart';
+import 'package:klavidor_core/features/import/import_file.dart';
+import 'package:klavidor_core/features/import/importers.dart';
+import 'package:klavidor_core/models/backup_service.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/vault/export_archive.dart';
+import 'package:klavidor_core/vault/qr_transfer.dart';
 import 'package:test/test.dart';
 
 import '../../vault/fast_kdf.dart';

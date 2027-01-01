@@ -3,10 +3,10 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/features/accounts/otp.dart';
-import 'package:kemlock_core/features/generator/generator.dart';
-import 'package:kemlock_core/features/safe_codes/safe_code_otp.dart';
-import 'package:kemlock_core/models/safe_code.dart';
+import 'package:klavidor_core/features/accounts/otp.dart';
+import 'package:klavidor_core/features/generator/generator.dart';
+import 'package:klavidor_core/features/safe_codes/safe_code_otp.dart';
+import 'package:klavidor_core/models/safe_code.dart';
 import 'package:test/test.dart';
 
 void main() {

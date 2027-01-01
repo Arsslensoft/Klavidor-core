@@ -4,8 +4,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/accounts/otpauth.dart';
-import 'package:kemlock_core/models/otp_account.dart';
+import 'package:klavidor_core/features/accounts/otpauth.dart';
+import 'package:klavidor_core/models/otp_account.dart';
 import 'package:test/test.dart';
 
 // RFC 6238 Appendix B seeds ("1234567890" repeated to the hash's block size), base32-encoded

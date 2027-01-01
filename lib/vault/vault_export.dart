@@ -158,7 +158,7 @@ class ExportFileError implements Exception {
   const ExportFileError(this.message);
 
   static const notJson = ExportFileError('Invalid file — not valid JSON.');
-  static const notKemlock = ExportFileError('Invalid file — not a Klavidor export.');
+  static const notKlavidor = ExportFileError('Invalid file — not a Klavidor export.');
   static const encrypted = ExportFileError('File is encrypted — use the encrypted import path.');
   static const noKit = ExportFileError('This export was made without a Recovery Kit.');
 
@@ -177,14 +177,14 @@ Map<String, Object?> _parse(String text) {
   } on FormatException {
     throw ExportFileError.notJson;
   }
-  if (parsed is! Map<String, Object?>) throw ExportFileError.notKemlock;
+  if (parsed is! Map<String, Object?>) throw ExportFileError.notKlavidor;
   return parsed;
 }
 
 Map<String, Object?> _parseEncrypted(String text) {
   final exported = _parse(text);
   final version = exported['version'];
-  if (exported['app'] != formatAppName || version is! num) throw ExportFileError.notKemlock;
+  if (exported['app'] != formatAppName || version is! num) throw ExportFileError.notKlavidor;
   if (version > exportVersion) {
     throw ExportFileError('Unsupported export version ${_jsNumber(version)}. Please update the app.');
   }
@@ -289,12 +289,12 @@ void _wipe(Uint8List bytes) => bytes.fillRange(0, bytes.length, 0);
 Future<VaultExportPayload> importVault(String text, String password, {DeriveKey deriveKey = deriveVaultKey}) async {
   final exported = _parseEncrypted(text);
   final config = exported['config'];
-  if (config is! Map<String, Object?>) throw ExportFileError.notKemlock;
+  if (config is! Map<String, Object?>) throw ExportFileError.notKlavidor;
   final saltText = config['salt'];
   final skNonceText = config['skNonce'];
   final skEncText = config['skEnc'];
   if (saltText is! String || skNonceText is! String || skEncText is! String) {
-    throw ExportFileError.notKemlock;
+    throw ExportFileError.notKlavidor;
   }
   final Uint8List salt;
   final Uint8List skNonce;
@@ -304,9 +304,9 @@ Future<VaultExportPayload> importVault(String text, String password, {DeriveKey 
     skNonce = unb64(skNonceText);
     skEnc = unb64(skEncText);
   } on FormatException {
-    throw ExportFileError.notKemlock;
+    throw ExportFileError.notKlavidor;
   }
-  if (skNonce.length != 12 || skEnc.length < 16) throw ExportFileError.notKemlock;
+  if (skNonce.length != 12 || skEnc.length < 16) throw ExportFileError.notKlavidor;
   final kek = await deriveKey(password, salt);
   final Uint8List secretKey;
   try {
@@ -341,7 +341,7 @@ Future<VaultExportPayload> importVaultWithRecoveryKey(String text, Uint8List key
   final exported = _parseEncrypted(text);
   final wrap = exported['recovery'];
   if (wrap == null) throw ExportFileError.noKit;
-  if (wrap is! Map<String, Object?>) throw ExportFileError.notKemlock;
+  if (wrap is! Map<String, Object?>) throw ExportFileError.notKlavidor;
   final config = exported['config'];
   final demand = isAuthenticatedWrapNonce(wrap['nonce']) || (config is Map<String, Object?> && isAuthenticatedWrapNonce(config['skNonce']));
   final Uint8List secretKey;
@@ -350,11 +350,11 @@ Future<VaultExportPayload> importVaultWithRecoveryKey(String text, Uint8List key
   } on AesGcmAuthError {
     rethrow;
   } on FormatException {
-    throw ExportFileError.notKemlock;
+    throw ExportFileError.notKlavidor;
   } on ArgumentError {
-    throw ExportFileError.notKemlock;
+    throw ExportFileError.notKlavidor;
   } on TypeError {
-    throw ExportFileError.notKemlock;
+    throw ExportFileError.notKlavidor;
   }
   try {
     return await _decrypt(exported, secretKey, demand: demand);
@@ -367,18 +367,18 @@ Future<VaultExportPayload> importVaultWithRecoveryKey(String text, Uint8List key
 /// one that isn't authenticated by that key is refused as a changed one is.
 Future<VaultExportPayload> _decrypt(Map<String, Object?> exported, Uint8List secretKey, {required bool demand}) async {
   final vault = exported['vault'];
-  if (vault is! Map<String, Object?>) throw ExportFileError.notKemlock;
+  if (vault is! Map<String, Object?>) throw ExportFileError.notKlavidor;
   final ({Uint8List plain, bool verified}) opened;
   try {
     opened = await openSealedValue(vault, secretKey, storageKey: exportSealKey);
   } on AesGcmAuthError {
     rethrow;
   } on FormatException {
-    throw ExportFileError.notKemlock;
+    throw ExportFileError.notKlavidor;
   } on ArgumentError {
-    throw ExportFileError.notKemlock;
+    throw ExportFileError.notKlavidor;
   } on TypeError {
-    throw ExportFileError.notKemlock;
+    throw ExportFileError.notKlavidor;
   }
   try {
     if (demand && !opened.verified) throw const AesGcmAuthError();
@@ -386,17 +386,17 @@ Future<VaultExportPayload> _decrypt(Map<String, Object?> exported, Uint8List sec
     try {
       parsed = jsonDecode(utf8.decode(opened.plain));
     } on FormatException {
-      throw ExportFileError.notKemlock;
+      throw ExportFileError.notKlavidor;
     }
     // A version 1 export holds the accounts alone
     try {
       if (parsed is List) return VaultExportPayload(accounts: _accounts(parsed), backupServices: const []);
-      if (parsed is! Map<String, Object?>) throw ExportFileError.notKemlock;
+      if (parsed is! Map<String, Object?>) throw ExportFileError.notKlavidor;
       return _payload(parsed);
     } on FormatException {
-      throw ExportFileError.notKemlock;
+      throw ExportFileError.notKlavidor;
     } on TypeError {
-      throw ExportFileError.notKemlock;
+      throw ExportFileError.notKlavidor;
     }
   } finally {
     _wipe(opened.plain);
@@ -447,20 +447,20 @@ String exportVaultPlaintext(
 /// True for an encrypted export, false for a plain one; throws [ExportFileError] for anything else.
 bool isEncryptedExport(String text) {
   final parsed = _parse(text);
-  if (parsed['app'] != formatAppName) throw ExportFileError.notKemlock;
+  if (parsed['app'] != formatAppName) throw ExportFileError.notKlavidor;
   return parsed['scheme'] != 'plaintext';
 }
 
 /// Reads a plain export; throws [ExportFileError] for an encrypted or foreign file.
 VaultExportPayload importVaultPlaintext(String text) {
   final parsed = _parse(text);
-  if (parsed['app'] != formatAppName) throw ExportFileError.notKemlock;
+  if (parsed['app'] != formatAppName) throw ExportFileError.notKlavidor;
   if (parsed['scheme'] != 'plaintext') throw ExportFileError.encrypted;
   try {
     return _payload(parsed);
   } on FormatException {
-    throw ExportFileError.notKemlock;
+    throw ExportFileError.notKlavidor;
   } on TypeError {
-    throw ExportFileError.notKemlock;
+    throw ExportFileError.notKlavidor;
   }
 }

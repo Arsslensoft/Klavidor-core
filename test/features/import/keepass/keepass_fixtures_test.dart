@@ -4,8 +4,8 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/features/import/formats/keepass/keepass_import.dart';
-import 'package:kemlock_core/models/custom_field.dart';
+import 'package:klavidor_core/features/import/formats/keepass/keepass_import.dart';
+import 'package:klavidor_core/models/custom_field.dart';
 import 'package:test/test.dart';
 
 // Written by tool/fixtures/keepass_fixtures.py, with libraries that are neither the importer's nor the test writer's. The password

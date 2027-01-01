@@ -8,12 +8,12 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:kemlock_core/crypto/attachment_format.dart';
-import 'package:kemlock_core/crypto/bitwarden.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/features/sync/vaultwarden/vw_api.dart';
-import 'package:kemlock_core/features/sync/vaultwarden/vw_attachments.dart';
-import 'package:kemlock_core/models/secure_note.dart';
+import 'package:klavidor_core/crypto/attachment_format.dart';
+import 'package:klavidor_core/crypto/bitwarden.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/features/sync/vaultwarden/vw_api.dart';
+import 'package:klavidor_core/features/sync/vaultwarden/vw_attachments.dart';
+import 'package:klavidor_core/models/secure_note.dart';
 import 'package:test/test.dart';
 
 import 'vw_writer.dart';

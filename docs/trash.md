@@ -1,7 +1,7 @@
 # The Trash: `trashedAt`
 
 Deleting an item moves it to the Trash, where it stays for 30 days before it is deleted for good. The Trash is a field of the item,
-not a list of its own, so it travels with the item through every sync and export. This is the contract between kemlock-core (Dart),
+not a list of its own, so it travels with the item through every sync and export. This is the contract between klavidor-core (Dart),
 the Klavidor app and browser extension (both on core), the Klavidor Server web vault (`web/src/features/vault/vault.ts`) and Amethystora
 Vault.
 

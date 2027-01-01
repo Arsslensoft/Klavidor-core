@@ -13,8 +13,8 @@ library;
 import 'dart:typed_data';
 
 import '../../models/space_report_meta.dart';
-import '../sync/kemlock/km_api.dart';
-import '../sync/kemlock/km_space_reports_api.dart';
+import '../sync/klavidor/km_api.dart';
+import '../sync/klavidor/km_space_reports_api.dart';
 import 'space_report_seal.dart';
 
 /// The space key of a version, or null when this device holds none of it (a keyring holds the current one only).

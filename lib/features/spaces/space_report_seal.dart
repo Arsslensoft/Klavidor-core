@@ -25,7 +25,7 @@ import '../../crypto/account/encoding.dart';
 import '../../crypto/account/kem1.dart';
 import '../../crypto/account/keys.dart';
 import '../../models/space_report_meta.dart';
-import '../sync/kemlock/km_space_reports_api.dart' show maxReportMetaBytes;
+import '../sync/klavidor/km_space_reports_api.dart' show maxReportMetaBytes;
 import 'space_keys.dart' show spaceKeyLength;
 
 /// The `kind` of the report data's `kem1` envelope.

@@ -4,7 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/reports/report_links.dart';
+import 'package:klavidor_core/features/reports/report_links.dart';
 import 'package:test/test.dart';
 
 // The shared vectors of the link helpers (docs/security-reports.md, section 4, "Change-password links"): the other clients run
