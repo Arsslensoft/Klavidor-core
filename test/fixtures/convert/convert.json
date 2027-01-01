@@ -1,0 +1,1230 @@
+[
+  {
+    "name": "a note of recovery codes to backup codes",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n1",
+        "title": "GitHub recovery codes",
+        "text": "a1b2c-d3e4f\n12345-67890\n[x] f6g7h-8i9j0",
+        "addedAt": 1
+      }
+    },
+    "to": "backup-codes",
+    "expect": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "new",
+        "serviceName": "GitHub",
+        "codes": [
+          {
+            "code": "a1b2c-d3e4f",
+            "used": false
+          },
+          {
+            "code": "12345-67890",
+            "used": false
+          },
+          {
+            "code": "f6g7h-8i9j0",
+            "used": true
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "backup codes to a note",
+    "from": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "b1",
+        "serviceName": "GitHub",
+        "codes": [
+          {
+            "code": "a1b2c-d3e4f",
+            "used": false
+          },
+          {
+            "code": "f6g7h-8i9j0",
+            "used": true
+          }
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "note",
+    "expect": {
+      "kind": "note",
+      "body": {
+        "id": "new",
+        "title": "GitHub",
+        "text": "a1b2c-d3e4f\n[x] f6g7h-8i9j0",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "numbered codes under a French title",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n2",
+        "title": "Codes de récupération - OVH",
+        "text": "Gardez-les au coffre.\n\n1. abcd1234\n2. efgh5678",
+        "addedAt": 1
+      }
+    },
+    "to": "backup-codes",
+    "expect": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "new",
+        "serviceName": "OVH",
+        "codes": [
+          {
+            "code": "abcd1234",
+            "used": false
+          },
+          {
+            "code": "efgh5678",
+            "used": false
+          }
+        ],
+        "note": "Gardez-les au coffre.",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "codes set apart by wide spaces, the first line passing the Luhn check",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n11",
+        "title": "Codes de secours Google",
+        "text": "1234 5678   2345 6789\n3456 7890   4567 8901\n5678 9012   6789 0123",
+        "addedAt": 1
+      }
+    },
+    "to": "backup-codes",
+    "expect": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "new",
+        "serviceName": "Google",
+        "codes": [
+          {
+            "code": "1234 5678",
+            "used": false
+          },
+          {
+            "code": "2345 6789",
+            "used": false
+          },
+          {
+            "code": "3456 7890",
+            "used": false
+          },
+          {
+            "code": "4567 8901",
+            "used": false
+          },
+          {
+            "code": "5678 9012",
+            "used": false
+          },
+          {
+            "code": "6789 0123",
+            "used": false
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "words that are no codes for certain",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n3",
+        "title": "GitHub backup codes",
+        "text": "apple banana\n\ncherry\nThese are the words the bank read to me over the telephone when I opened it.",
+        "addedAt": 1
+      }
+    },
+    "to": "backup-codes",
+    "expect": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "new",
+        "serviceName": "GitHub",
+        "codes": [
+          {
+            "code": "apple banana",
+            "used": false
+          },
+          {
+            "code": "cherry",
+            "used": false
+          }
+        ],
+        "note": "These are the words the bank read to me over the telephone when I opened it.",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": [
+      "codesUnsure"
+    ]
+  },
+  {
+    "name": "a card whose expiry has its word before it",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n14",
+        "title": "Travel card",
+        "text": "4111 1111 1111 1111\nExp 09/28",
+        "addedAt": 1
+      }
+    },
+    "to": "card",
+    "expect": {
+      "kind": "card",
+      "body": {
+        "id": "new",
+        "name": "Travel card",
+        "number": "4111111111111111",
+        "expMonth": 9,
+        "expYear": 2028,
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a note that asks for the password again keeps asking",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n15",
+        "title": "Example",
+        "text": "abcd-1234\nefgh-5678",
+        "reprompt": 1,
+        "addedAt": 1
+      }
+    },
+    "to": "backup-codes",
+    "expect": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "new",
+        "serviceName": "Example",
+        "codes": [
+          {
+            "code": "abcd-1234",
+            "used": false
+          },
+          {
+            "code": "efgh-5678",
+            "used": false
+          }
+        ],
+        "reprompt": 1,
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a card valid from a date and until another, without colons",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n16",
+        "title": "Travel card",
+        "text": "4111 1111 1111 1111\nValid from 01/20\nValid thru 01/25",
+        "addedAt": 1
+      }
+    },
+    "to": "card",
+    "expect": {
+      "kind": "card",
+      "body": {
+        "id": "new",
+        "name": "Travel card",
+        "number": "4111111111111111",
+        "expMonth": 1,
+        "expYear": 2025,
+        "validFromMonth": 1,
+        "validFromYear": 2020,
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "words before a card number stay",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n17",
+        "title": "Travel card",
+        "text": "Visa of my mother: 4111 1111 1111 1111",
+        "addedAt": 1
+      }
+    },
+    "to": "card",
+    "expect": {
+      "kind": "card",
+      "body": {
+        "id": "new",
+        "name": "Travel card",
+        "number": "4111111111111111",
+        "note": "Visa of my mother:",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a field used up for the secret keeps its name in the note",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n18",
+        "title": "Example",
+        "text": "",
+        "fields": [
+          {
+            "name": "Work VPN",
+            "value": "otpauth://totp/Example:ada%40example.com?issuer=Example&secret=JBSWY3DPEHPK3PXP&algorithm=SHA1&digits=6&period=30",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "otp",
+    "expect": {
+      "kind": "otp",
+      "body": {
+        "id": "new",
+        "type": "totp",
+        "issuer": "Example",
+        "label": "ada@example.com",
+        "secret": "JBSWY3DPEHPK3PXP",
+        "algorithm": "SHA1",
+        "digits": 6,
+        "period": 30,
+        "note": "Work VPN",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a login with website rules to a note",
+    "from": {
+      "kind": "login",
+      "body": {
+        "id": "l10",
+        "name": "Shop",
+        "websites": [
+          "example.com"
+        ],
+        "uris": [
+          {
+            "uri": "bank.example.com",
+            "match": 5
+          },
+          {
+            "uri": "https://example.com/login",
+            "match": 3
+          }
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "note",
+    "expect": {
+      "kind": "note",
+      "body": {
+        "id": "new",
+        "title": "Shop",
+        "text": "neverFill: bank.example.com\nwebsiteRule: exact https://example.com/login",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a note with website rules back to a login",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n19",
+        "title": "Shop",
+        "text": "neverFill: bank.example.com\nwebsiteRule: exact https://example.com/login",
+        "addedAt": 1
+      }
+    },
+    "to": "login",
+    "expect": {
+      "kind": "login",
+      "body": {
+        "id": "new",
+        "name": "Shop",
+        "websites": [
+          "example.com"
+        ],
+        "uris": [
+          {
+            "uri": "bank.example.com",
+            "match": 5
+          },
+          {
+            "uri": "https://example.com/login",
+            "match": 3
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a login with urls alone keeps the whole address",
+    "from": {
+      "kind": "login",
+      "body": {
+        "id": "l11",
+        "name": "Shop",
+        "urls": [
+          "https://example.com/account/sign-in?from=app"
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "note",
+    "expect": {
+      "kind": "note",
+      "body": {
+        "id": "new",
+        "title": "Shop",
+        "text": "website: https://example.com/account/sign-in?from=app",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a password after a second user name is not the first one's",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n20",
+        "title": "Shop",
+        "text": "username: ada\nusername: bob\npassword: made-up-password",
+        "addedAt": 1
+      }
+    },
+    "to": "login",
+    "expect": {
+      "kind": "login",
+      "body": {
+        "id": "new",
+        "name": "Shop",
+        "username": "ada",
+        "note": "username: bob\npassword: made-up-password",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "the dates codes were used on go to a hidden field",
+    "from": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "b2",
+        "serviceName": "Example",
+        "codes": [
+          {
+            "code": "abcd-1234",
+            "used": true,
+            "usedAt": 1767571200000
+          },
+          {
+            "code": "efgh-5678",
+            "used": false
+          }
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "note",
+    "expect": {
+      "kind": "note",
+      "body": {
+        "id": "new",
+        "title": "Example",
+        "text": "[x] abcd-1234\nefgh-5678",
+        "fields": [
+          {
+            "name": "usedOn",
+            "value": "abcd-1234 2026-01-05T00:00:00.000Z",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a note gives the dates back to its codes",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n21",
+        "title": "Example",
+        "text": "[x] abcd-1234\nefgh-5678",
+        "fields": [
+          {
+            "name": "usedOn",
+            "value": "abcd-1234 2026-01-05T00:00:00.000Z",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "backup-codes",
+    "expect": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "new",
+        "serviceName": "Example",
+        "codes": [
+          {
+            "code": "abcd-1234",
+            "used": true,
+            "usedAt": 1767571200000
+          },
+          {
+            "code": "efgh-5678",
+            "used": false
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a codes field keeps a code of several words whole",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n22",
+        "title": "Example",
+        "text": "",
+        "fields": [
+          {
+            "name": "codes",
+            "value": "[x] apple banana, abcd-1234 efgh-5678",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "backup-codes",
+    "expect": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "new",
+        "serviceName": "Example",
+        "codes": [
+          {
+            "code": "apple banana",
+            "used": true
+          },
+          {
+            "code": "abcd-1234",
+            "used": false
+          },
+          {
+            "code": "efgh-5678",
+            "used": false
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a login whose note holds no code",
+    "from": {
+      "kind": "login",
+      "body": {
+        "id": "l9",
+        "name": "Shop",
+        "note": "cherry",
+        "addedAt": 1
+      }
+    },
+    "to": "backup-codes",
+    "expect": {
+      "kind": "backup-codes",
+      "body": {
+        "id": "new",
+        "serviceName": "Shop",
+        "codes": [],
+        "note": "cherry",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a code to a note",
+    "from": {
+      "kind": "otp",
+      "body": {
+        "id": "o1",
+        "type": "totp",
+        "issuer": "Example",
+        "label": "ada@example.com",
+        "secret": "JBSWY3DPEHPK3PXP",
+        "algorithm": "SHA1",
+        "digits": 6,
+        "period": 30,
+        "addedAt": 1
+      }
+    },
+    "to": "note",
+    "expect": {
+      "kind": "note",
+      "body": {
+        "id": "new",
+        "title": "Example · ada@example.com",
+        "text": "",
+        "fields": [
+          {
+            "name": "secret",
+            "value": "otpauth://totp/Example:ada%40example.com?issuer=Example&secret=JBSWY3DPEHPK3PXP&algorithm=SHA1&digits=6&period=30",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a note made from a code back to the code",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n4",
+        "title": "Example · ada@example.com",
+        "text": "",
+        "fields": [
+          {
+            "name": "secret",
+            "value": "otpauth://totp/Example:ada%40example.com?issuer=Example&secret=JBSWY3DPEHPK3PXP&algorithm=SHA1&digits=6&period=30",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "otp",
+    "expect": {
+      "kind": "otp",
+      "body": {
+        "id": "new",
+        "type": "totp",
+        "issuer": "Example",
+        "label": "ada@example.com",
+        "secret": "JBSWY3DPEHPK3PXP",
+        "algorithm": "SHA1",
+        "digits": 6,
+        "period": 30,
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a labelled secret in a note to a code",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n5",
+        "title": "Example",
+        "text": "TOTP: JBSW Y3DP EHPK 3PXP",
+        "addedAt": 1
+      }
+    },
+    "to": "otp",
+    "expect": {
+      "kind": "otp",
+      "body": {
+        "id": "new",
+        "type": "totp",
+        "issuer": "Example",
+        "label": "",
+        "secret": "JBSWY3DPEHPK3PXP",
+        "algorithm": "SHA1",
+        "digits": 6,
+        "period": 30,
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a setup key in groups to a code",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n12",
+        "title": "Mail 2FA",
+        "text": "setup key: JBSW Y3DP EHPK 3PXP JBSW Y3DP",
+        "addedAt": 1
+      }
+    },
+    "to": "otp",
+    "expect": {
+      "kind": "otp",
+      "body": {
+        "id": "new",
+        "type": "totp",
+        "issuer": "Mail 2FA",
+        "label": "",
+        "secret": "JBSWY3DPEHPK3PXPJBSWY3DP",
+        "algorithm": "SHA1",
+        "digits": 6,
+        "period": 30,
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a secret in lower case groups of four, alone in a note",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n13",
+        "title": "Example",
+        "text": "jbsw y3dp ehpk 3pxp",
+        "addedAt": 1
+      }
+    },
+    "to": "otp",
+    "expect": {
+      "kind": "otp",
+      "body": {
+        "id": "new",
+        "type": "totp",
+        "issuer": "Example",
+        "label": "",
+        "secret": "JBSWY3DPEHPK3PXP",
+        "algorithm": "SHA1",
+        "digits": 6,
+        "period": 30,
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a login with an otpauth field to a code",
+    "from": {
+      "kind": "login",
+      "body": {
+        "id": "l1",
+        "name": "Example",
+        "username": "ada",
+        "password": "made-up-password",
+        "fields": [
+          {
+            "name": "2FA",
+            "value": "otpauth://totp/Example:ada?secret=JBSWY3DPEHPK3PXP&issuer=Example",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "otp",
+    "expect": {
+      "kind": "otp",
+      "body": {
+        "id": "new",
+        "type": "totp",
+        "issuer": "Example",
+        "label": "ada",
+        "secret": "JBSWY3DPEHPK3PXP",
+        "algorithm": "SHA1",
+        "digits": 6,
+        "period": 30,
+        "fields": [
+          {
+            "name": "password",
+            "value": "made-up-password",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a note with French labels to a login",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n6",
+        "title": "Shop",
+        "text": "Utilisateur : ada\nMot de passe : made-up-password\nhttps://shop.example/account\nCall them on Fridays.",
+        "tags": [
+          "home"
+        ],
+        "pinned": true,
+        "addedAt": 1
+      }
+    },
+    "to": "login",
+    "expect": {
+      "kind": "login",
+      "body": {
+        "id": "new",
+        "name": "Shop",
+        "username": "ada",
+        "password": "made-up-password",
+        "websites": [
+          "shop.example"
+        ],
+        "uris": [
+          {
+            "uri": "https://shop.example/account"
+          }
+        ],
+        "note": "Call them on Fridays.",
+        "tags": [
+          "home"
+        ],
+        "pinned": true,
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a login to a note",
+    "from": {
+      "kind": "login",
+      "body": {
+        "id": "l2",
+        "name": "Mail",
+        "username": "ada@example.com",
+        "password": "made-up-password",
+        "websites": [
+          "mail.example"
+        ],
+        "note": "Main account",
+        "addedAt": 1
+      }
+    },
+    "to": "note",
+    "expect": {
+      "kind": "note",
+      "body": {
+        "id": "new",
+        "title": "Mail",
+        "text": "username: ada@example.com\nwebsite: mail.example\n\nMain account",
+        "fields": [
+          {
+            "name": "password",
+            "value": "made-up-password",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a note made from a login back to the login",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n7",
+        "title": "Mail",
+        "text": "username: ada@example.com\nwebsite: mail.example\n\nMain account",
+        "fields": [
+          {
+            "name": "password",
+            "value": "made-up-password",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "login",
+    "expect": {
+      "kind": "login",
+      "body": {
+        "id": "new",
+        "name": "Mail",
+        "username": "ada@example.com",
+        "password": "made-up-password",
+        "websites": [
+          "mail.example"
+        ],
+        "note": "Main account",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a login with previous passwords to a note",
+    "from": {
+      "kind": "login",
+      "body": {
+        "id": "l3",
+        "name": "Bank",
+        "password": "made-up-new",
+        "previousPasswords": [
+          {
+            "password": "made-up-old",
+            "until": 5
+          }
+        ],
+        "addedAt": 1
+      }
+    },
+    "to": "note",
+    "expect": {
+      "kind": "note",
+      "body": {
+        "id": "new",
+        "title": "Bank",
+        "text": "",
+        "fields": [
+          {
+            "name": "password",
+            "value": "made-up-new",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": [
+      "historyStays"
+    ]
+  },
+  {
+    "name": "a note to a card",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n8",
+        "title": "Travel card",
+        "text": "Holder: Ada Lovelace\n4111 1111 1111 1111 05/29\nCVV: 123\nPIN: 4321\nKeep it safe.",
+        "addedAt": 1
+      }
+    },
+    "to": "card",
+    "expect": {
+      "kind": "card",
+      "body": {
+        "id": "new",
+        "name": "Travel card",
+        "cardholder": "Ada Lovelace",
+        "number": "4111111111111111",
+        "expMonth": 5,
+        "expYear": 2029,
+        "code": "123",
+        "pin": "4321",
+        "note": "Keep it safe.",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a card to a login",
+    "from": {
+      "kind": "card",
+      "body": {
+        "id": "c1",
+        "name": "Travel card",
+        "cardholder": "Ada Lovelace",
+        "number": "4111111111111111",
+        "expMonth": 5,
+        "expYear": 2029,
+        "code": "123",
+        "addedAt": 1
+      }
+    },
+    "to": "login",
+    "expect": {
+      "kind": "login",
+      "body": {
+        "id": "new",
+        "name": "Travel card",
+        "fields": [
+          {
+            "name": "cardholder",
+            "value": "Ada Lovelace",
+            "kind": "text"
+          },
+          {
+            "name": "number",
+            "value": "4111111111111111",
+            "kind": "hidden"
+          },
+          {
+            "name": "expires",
+            "value": "05/2029",
+            "kind": "text"
+          },
+          {
+            "name": "cvv",
+            "value": "123",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a card to a note",
+    "from": {
+      "kind": "card",
+      "body": {
+        "id": "c2",
+        "name": "Travel card",
+        "cardholder": "Ada Lovelace",
+        "number": "4111111111111111",
+        "expMonth": 5,
+        "expYear": 2029,
+        "code": "123",
+        "addedAt": 1
+      }
+    },
+    "to": "note",
+    "expect": {
+      "kind": "note",
+      "body": {
+        "id": "new",
+        "title": "Travel card",
+        "text": "cardholder: Ada Lovelace\nexpires: 05/2029",
+        "fields": [
+          {
+            "name": "number",
+            "value": "4111111111111111",
+            "kind": "hidden"
+          },
+          {
+            "name": "cvv",
+            "value": "123",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "an identity to a contact",
+    "from": {
+      "kind": "identity",
+      "body": {
+        "id": "i1",
+        "name": "Ada",
+        "givenName": "Ada",
+        "familyName": "Lovelace",
+        "email": "ada@example.com",
+        "phone": "+44 20 7946 0000",
+        "address": {
+          "lines": [
+            "12 Analytical Row"
+          ],
+          "city": "London",
+          "postalCode": "N1 1AA",
+          "country": "GB"
+        },
+        "addedAt": 1
+      }
+    },
+    "to": "contact",
+    "expect": {
+      "kind": "contact",
+      "body": {
+        "id": "new",
+        "name": "Ada",
+        "source": "manual",
+        "email": "ada@example.com",
+        "phone": "+44 20 7946 0000",
+        "address": "12 Analytical Row\nN1 1AA London\nGB",
+        "fields": [
+          {
+            "name": "fullName",
+            "value": "Ada Lovelace",
+            "kind": "text"
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a contact to an identity",
+    "from": {
+      "kind": "contact",
+      "body": {
+        "id": "p1",
+        "name": "Ada Lovelace",
+        "source": "manual",
+        "company": "Analytical",
+        "phone": "+44 1",
+        "address": "12 Row\nLondon",
+        "addedAt": 1
+      }
+    },
+    "to": "identity",
+    "expect": {
+      "kind": "identity",
+      "body": {
+        "id": "new",
+        "name": "Ada Lovelace",
+        "givenName": "Ada",
+        "familyName": "Lovelace",
+        "company": "Analytical",
+        "phone": "+44 1",
+        "address": {
+          "lines": [
+            "12 Row",
+            "London"
+          ]
+        },
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a note with French labels to a contact",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n9",
+        "title": "Ada Lovelace",
+        "text": "Nom: Ada Lovelace\nSociété: Analytical Engines\nTéléphone: 01 23 45 67 89\nCourriel: ada@example.com",
+        "addedAt": 1
+      }
+    },
+    "to": "contact",
+    "expect": {
+      "kind": "contact",
+      "body": {
+        "id": "new",
+        "name": "Ada Lovelace",
+        "source": "manual",
+        "company": "Analytical Engines",
+        "email": "ada@example.com",
+        "phone": "01 23 45 67 89",
+        "note": "Nom: Ada Lovelace",
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a note with French labels to an identity",
+    "from": {
+      "kind": "note",
+      "body": {
+        "id": "n10",
+        "title": "Ada",
+        "text": "Prénom: Ada\nNom: Lovelace\nDate de naissance: 1815-12-10\nAdresse: 12 rue des Calculs\nVille: Paris\nCode postal: 75001",
+        "addedAt": 1
+      }
+    },
+    "to": "identity",
+    "expect": {
+      "kind": "identity",
+      "body": {
+        "id": "new",
+        "name": "Ada",
+        "givenName": "Ada",
+        "familyName": "Lovelace",
+        "birthDate": "1815-12-10",
+        "address": {
+          "lines": [
+            "12 rue des Calculs"
+          ],
+          "city": "Paris",
+          "postalCode": "75001"
+        },
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  },
+  {
+    "name": "a safe code to a note",
+    "from": {
+      "kind": "safe-code",
+      "body": {
+        "id": "s1",
+        "name": "Family",
+        "secret": "JBSWY3DPEHPK3PXP",
+        "period": 300,
+        "wordlist": "eff_en",
+        "addedAt": 1
+      }
+    },
+    "to": "note",
+    "expect": {
+      "kind": "note",
+      "body": {
+        "id": "new",
+        "title": "Family",
+        "text": "period: 300\nwordlist: eff_en",
+        "fields": [
+          {
+            "name": "secret",
+            "value": "JBSWY3DPEHPK3PXP",
+            "kind": "hidden"
+          }
+        ],
+        "addedAt": 1800000000000
+      }
+    },
+    "notices": []
+  }
+]
