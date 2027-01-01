@@ -37,7 +37,7 @@ void main() {
     });
 
     test('has authenticator data with flags 0x5D, a counter of 0, the AAGUID, the credential id and the key', () {
-      final authData = registrationAuthData(rpId: rpId, credentialId: credentialId, point: point);
+      final authData = registrationAuthData(rpId: rpId, credentialId: credentialId, coseKey: coseEs256Key(point));
       expect(authData, bytes(registration, 'authData'));
       expect(authData.sublist(0, 32), rpIdHash(rpId));
       expect(authData[32], 0x5D);
@@ -49,7 +49,7 @@ void main() {
     });
 
     test('has an attestation object of format none, in canonical CBOR', () {
-      final authData = registrationAuthData(rpId: rpId, credentialId: credentialId, point: point);
+      final authData = registrationAuthData(rpId: rpId, credentialId: credentialId, coseKey: coseEs256Key(point));
       final object = attestationObject(authData);
       expect(object, bytes(registration, 'attestationObject'));
       // a3, "fmt", "none", "attStmt", a0, "authData", then the authenticator data as a byte string
@@ -59,8 +59,8 @@ void main() {
     });
 
     test('sets the UV flag only when userVerified is true', () {
-      final verified = registrationAuthData(rpId: rpId, credentialId: credentialId, point: point, userVerified: true);
-      final unverified = registrationAuthData(rpId: rpId, credentialId: credentialId, point: point, userVerified: false);
+      final verified = registrationAuthData(rpId: rpId, credentialId: credentialId, coseKey: coseEs256Key(point), userVerified: true);
+      final unverified = registrationAuthData(rpId: rpId, credentialId: credentialId, coseKey: coseEs256Key(point), userVerified: false);
       expect(verified, bytes(registration, 'authData'));
       expect(verified[32] & userVerifiedFlag, userVerifiedFlag);
       expect(unverified[32], 0x59);

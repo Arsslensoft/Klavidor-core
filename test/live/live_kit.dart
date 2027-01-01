@@ -5,7 +5,8 @@
 //
 // The device key, the session, the entries of each scope and the attached files are kept in a folder, so that each
 // step is the same phone as the one before. KEMLOCK_TOTP_SECRET is the base32 secret of the account's authenticator
-// app, for the sign-in of an account that asks for a code.
+// app, for the sign-in of an account that asks for a code. The phone keeps a second device key beside the first, as
+// the apps do: its seed is in the folder.
 //
 // The server may be a development one on plain http: the address is handed to core as it is, which only the
 // screens that take an address from a person check for https.
@@ -28,6 +29,7 @@ import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_auth_api.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_cache.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_device_key.dart';
+import 'package:kemlock_core/features/sync/kemlock/km_device_proof.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_dpop.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_files.dart';
 import 'package:kemlock_core/features/sync/kemlock/km_host.dart';
@@ -65,6 +67,33 @@ KmSecretKeyV2? get accountSecretKey => env('KEMLOCK_SECRET_KEY').isEmpty ? null 
 String? get skipLive => serverUrl == null || email.isEmpty || password.isEmpty
     ? 'Set KEMLOCK_URL, KEMLOCK_EMAIL and KEMLOCK_PASSWORD to run against a real Klavidor Server'
     : null;
+
+/// What the phone says it supports.
+const _features = [...kmClientFeatures, kmDeviceProofFeature];
+
+/// The phone's second device key, its seed kept in [_state]; [_keep] writes a new one out.
+class _SecondKey implements KmSecondKeyStore {
+  _SecondKey(this._state, [this._keep]);
+
+  final Map<String, Object?> _state;
+  final void Function()? _keep;
+
+  // A copy of the seed each time: it is wiped after the request it signs
+  @override
+  Future<KmPqDeviceKey?> read() async => switch (_state['secondSeed']) {
+    final String seed => KmSoftwarePqDeviceKey(unb64(seed)),
+    _ => null,
+  };
+
+  @override
+  Future<KmPqDeviceKey?> readOrMake() async {
+    if (_state['secondSeed'] == null) {
+      _state['secondSeed'] = b64(KmSoftwarePqDeviceKey.newSeed());
+      _keep?.call();
+    }
+    return read();
+  }
+}
 
 /// The code of the authenticator app's [secret] for a 30-second step after [after], waiting for it: the server takes
 /// a step once.
@@ -109,7 +138,7 @@ class Phone {
   late final KmVaultValues values = _Values(this);
   late final KmFileStore files = _Files(Directory('${folder.path}/files')..createSync(recursive: true));
   late final SoftwareDeviceKey _key = SoftwareDeviceKey.fromScalar(unb64(_state['deviceKey']! as String));
-  late final KmDpop _proofs = KmDpop(_key);
+  late final KmDpop _proofs = KmDpop(_key, second: _SecondKey(_state, _keep));
 
   static File _file(Directory folder) => File('${folder.path}/phone.json');
 
@@ -128,10 +157,15 @@ class Phone {
   static Future<Phone> signIn(Directory folder, {required String totpSecret, required int totpAfter}) async {
     folder.createSync(recursive: true);
     final key = SoftwareDeviceKey.generate();
+    final second = <String, Object?>{};
     final client = http.Client();
     try {
       final signIn = KmSignIn(
-        api: KmApi(client, proofs: KmDpop(key)),
+        api: KmApi(
+          client,
+          proofs: KmDpop(key, second: _SecondKey(second)),
+          clientFeatures: _features,
+        ),
         server: serverUrl!,
         device: KmDeviceInfo(name: 'Klavidor cross-client test', kind: 'kemlock-android', id: newUuid()),
         opaque: OpaqueKmOpaque(),
@@ -150,6 +184,7 @@ class Phone {
       if (step is! KmSignedIn || step.account == null) throw StateError('the sign-in did not open the account: $step');
       final phone = Phone._(folder, {
         'deviceKey': b64(key.scalar),
+        ...second,
         'userId': step.session.userId,
         'deviceId': step.session.deviceId,
         'totpStep': totpStep,
@@ -176,7 +211,8 @@ class Phone {
     deviceId: _state['deviceId']! as String,
   );
 
-  KmHost _host() => KmHost(values: values, clientFor: (_) => http.Client(), proofsFor: (_) async => _proofs, fileStore: files);
+  KmHost _host() =>
+      KmHost(values: values, clientFor: (_) => http.Client(), proofsFor: (_) async => _proofs, fileStore: files, clientFeatures: _features);
 
   static SyncDoc _docOf(Map<String, Object?> scope) => SyncDoc.fromJson((scope['lists'] as Map<String, Object?>?) ?? const {});
 
@@ -268,6 +304,54 @@ class Phone {
       host.dispose();
     }
   }
+
+  // ─── The session ───────────────────────────────────────────────────────
+
+  Future<T> _connected<T>(Future<T> Function(KmConnection connection) action) async {
+    final host = _host();
+    try {
+      return await host.withAccount(_target, (connection, account) => action(connection));
+    } finally {
+      await host.settle();
+      host.dispose();
+    }
+  }
+
+  Future<Map<String, Object?>?> _profile(KmConnection connection) =>
+      connection.call((token) => connection.api.call('GET', connection.server, '/account/profile', token: token));
+
+  /// Which password sign-in the server holds for the account: `authProtocolVersion` of the profile.
+  Future<Object?> protocol() => _connected((connection) async => (await _profile(connection))!['authProtocolVersion']);
+
+  /// Ends the access token, so that the next request renews it with both keys, and then asks for another renewal with
+  /// the first key alone: a server that holds a second key for this device refuses that, and leaves the refresh token
+  /// unused. Answers whether the tokens were renewed and what the server said to the bare request.
+  Future<Map<String, Object?>> renew() async {
+    final session = (await values.load(keyKemlockSession))! as Map<String, Object?>;
+    final tokens = session['tokens']! as Map<String, Object?>;
+    final before = tokens['refresh'];
+    tokens['accessExpiresAt'] = 0;
+    await values.save(keyKemlockSession, session);
+    return _connected((connection) async {
+      await _profile(connection);
+      final client = http.Client();
+      var bare = 'renewed';
+      try {
+        await KmApi(client, proofs: KmDpop(_key), clientFeatures: const []).refresh(serverUrl!, connection.session.tokens.refresh);
+      } on KmError catch (e) {
+        bare = e.slug ?? e.problem.name;
+      } finally {
+        client.close();
+      }
+      return {'renewed': connection.session.tokens.refresh != before, 'bare': bare};
+    });
+  }
+
+  /// Signs this phone out at the server.
+  Future<void> signOut() => _connected(
+    (connection) =>
+        connection.call((token) => KmAuthApi(connection.api).signOutDevice(connection.server, token, connection.session.deviceId)),
+  );
 
   // ─── A space ───────────────────────────────────────────────────────────
 

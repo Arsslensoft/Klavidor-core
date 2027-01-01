@@ -36,6 +36,8 @@ import '../../../crypto/account/kem1.dart';
 import '../../../crypto/account/sig1.dart' show Sig1;
 import '../../../crypto/account/sig2.dart' show Sig2;
 import '../../../models/json.dart';
+import 'km_device_proof.dart';
+import 'km_dpop.dart' show KmDpop;
 import 'km_models.dart' show KemlockServer;
 import 'km_reads.dart';
 import 'km_session.dart';
@@ -775,6 +777,11 @@ class KmFileStart {
   final bool presigned;
 }
 
+/// What this build of the app supports, as it tells a server that lists `client-features` (`clientFeatures`): names such
+/// as `opaque2`, `passkey-mldsa` and `device-proof-2`. A server moves an account to `opaque2` only when every device of
+/// it named it here.
+const List<String> kmClientFeatures = ['opaque2'];
+
 /// Talks to Klavidor servers through [client], which tests replace with a
 /// `MockClient`, and which pins a certificate when setup asked for it.
 class KmApi {
@@ -786,9 +793,21 @@ class KmApi {
     this.firstByte,
     this.reads,
     this.clock = DateTime.now,
+    this.clientFeatures = kmClientFeatures,
   });
 
   final http.Client client;
+
+  /// What [withClientFeatures] tells the server this build supports.
+  final List<String> clientFeatures;
+
+  /// Whether each server's config listed `client-features` when it was last read, by its address. Kept across instances:
+  /// the app makes a [KmApi] for each use.
+  static final _takesFeatures = <String, bool>{};
+
+  /// The same for [kmDeviceProofFeature]: a second proof goes only to a server whose config listed it since the app
+  /// started.
+  static final _takesDeviceProof = <String, bool>{};
 
   /// The answers this app's other reads of the account's spaces got a moment ago; null asks the server each time.
   final KmReads? reads;
@@ -867,11 +886,14 @@ class KmApi {
         opaque2IdentityKey = null;
       }
     }
+    final features = asStrings(json['features']) ?? const <String>[];
+    _takesFeatures['$server'] = features.contains('client-features');
+    _takesDeviceProof['$server'] = features.contains(kmDeviceProofFeature);
     return KmConfig(
       serverId: asString(json['serverId']),
       domain: asString(json['domain']),
       version: asString(json['version']),
-      features: asStrings(json['features']) ?? const [],
+      features: features,
       setup: asString(json['setup']),
       vaults: [
         if (listed is List<Object?>)
@@ -912,13 +934,45 @@ class KmApi {
 
   /// Renews the access token with [refreshToken], which the answer's replaces: each is used once. A
   /// session the server ended throws a `sessionEnded` [KmError] with its reason.
-  Future<KmTokens> refresh(Uri server, String refreshToken) async {
-    final res = await _send('POST', _api(server, '/auth/token'), json: {'grantType': 'refresh_token', 'refreshToken': refreshToken});
+  Future<KmTokens> refresh(Uri server, String refreshToken) => withClientFeatures(server, (features) async {
+    final res = await _sendProven(
+      server,
+      '/kem/v1/auth/token',
+      'POST',
+      _api(server, '/auth/token'),
+      json: {'grantType': 'refresh_token', 'refreshToken': refreshToken, ...features},
+    );
     final json = _expect(res);
     try {
       return KmTokens.fromResponse(json, clock().millisecondsSinceEpoch);
     } on FormatException catch (e) {
       throw KmError(KmProblem.server, status: res.statusCode, message: e.message);
+    }
+  });
+
+  /// Makes a request that starts or renews a session. [request] gets the members to add to its body or its device:
+  /// `clientFeatures` where [server] takes it, and nothing where it doesn't. An older server refuses the member, so one
+  /// that was rolled back since its config was read answers 400: the config is read again, and when it no longer lists
+  /// `client-features` the request goes once more without it.
+  Future<T> withClientFeatures<T>(Uri server, Future<T> Function(Map<String, Object?> members) request) async {
+    var takes = _takesFeatures['$server'];
+    // An empty list says what no member says, so it isn't worth a config read of its own
+    if (takes == null && clientFeatures.isNotEmpty) takes = await _readTakesFeatures(server);
+    if (takes != true) return request(const {});
+    try {
+      return await request({'clientFeatures': clientFeatures});
+    } on KmError catch (e) {
+      if (e.status != 400 || await _readTakesFeatures(server) != false) rethrow;
+      return request(const {});
+    }
+  }
+
+  /// Whether the config lists `client-features` now; null when it can't be read.
+  Future<bool?> _readTakesFeatures(Uri server) async {
+    try {
+      return (await config(server)).features.contains('client-features');
+    } on KmError {
+      return null;
     }
   }
 
@@ -945,7 +999,9 @@ class KmApi {
     final res = await _sending(
       method,
       url,
-      () => _send(method, url, token: token, json: body, proof: proof, maxBytes: maxBytes, headers: headers),
+      () => proof
+          ? _sendProven(server, root ? route : '/kem/v1$route', method, url, token: token, json: body, maxBytes: maxBytes, headers: headers)
+          : _send(method, url, token: token, json: body, proof: false, maxBytes: maxBytes, headers: headers),
     );
     if (absentIsNull && res.statusCode == 404) return null;
     // 202 Accepted with no body (a mail sent later, such as a new confirmation link) carries nothing to read either
@@ -1198,10 +1254,11 @@ class KmApi {
   // ─── The trusted-device copy ───────────────────────────────────────────
 
   /// This device's wrapped copy of the root key, with the `protection` it was stored under, or null
-  /// when the server holds none (the phone is not trusted).
+  /// when the server holds none (the phone is not trusted). Only the server's own answer says that: a proxy's 404, as
+  /// while the server restarts, throws, since the trusted keys go when there is no copy.
   Future<({Uint8List wrappedKey, String protection})?> keyCopy(Uri server, String token) async {
     final res = await _send('GET', _api(server, '/devices/key-copy'), token: token);
-    if (res.statusCode == 404) return null;
+    if (res.statusCode == 404 && _slug(_jsonOrNull(res)) == 'not-found') return null;
     final json = _expect(res);
     final wrapped = json['wrappedKey'];
     final protection = json['protection'];
@@ -1214,21 +1271,27 @@ class KmApi {
   }
 
   /// Stores this device's wrapped copy of the root key, 1 to 1,024 bytes. [protection] is one of
-  /// `secure-enclave`, `keystore`, `web-crypto` and `software`.
-  Future<void> putKeyCopy(Uri server, String token, Uint8List wrappedKey, String protection) async {
-    final res = await _send(
+  /// `secure-enclave`, `keystore`, `web-crypto` and `software`. With [keyVersion], the account's key version the copy
+  /// is of, the server refuses a copy of keys the account has replaced since.
+  Future<void> putKeyCopy(Uri server, String token, Uint8List wrappedKey, String protection, {int? keyVersion}) async {
+    Future<http.Response> send(int? version) => _send(
       'PUT',
       _api(server, '/devices/key-copy'),
       token: token,
-      json: {'wrappedKey': b64urlEncode(wrappedKey), 'protection': protection},
+      json: {'wrappedKey': b64urlEncode(wrappedKey), 'protection': protection, 'keyVersion': ?version},
     );
+    var res = await send(keyVersion);
+    // A server from before it took a key version refuses the member it doesn't know
+    if (keyVersion != null && res.statusCode == 400) res = await send(null);
     _expect(res);
   }
 
-  /// Deletes this device's copy: the phone is no longer trusted.
+  /// Deletes this device's copy: the phone is no longer trusted. A 404 counts only as the server's own, as for
+  /// [keyCopy].
   Future<void> deleteKeyCopy(Uri server, String token) async {
     final res = await _send('DELETE', _api(server, '/devices/key-copy'), token: token);
-    if (res.statusCode != 204 && res.statusCode != 404) throw _failure(res, _jsonOrNull(res));
+    if (res.statusCode == 404 && _slug(_jsonOrNull(res)) == 'not-found') return;
+    if (res.statusCode != 204) throw _failure(res, _jsonOrNull(res));
   }
 
   // ─── Files ─────────────────────────────────────────────────────────────
@@ -1309,6 +1372,44 @@ class KmApi {
     }
   }
 
+  /// [_send], with the second proof where [route] takes one and this client keeps a second key ([KmDpop.second]).
+  Future<http.Response> _sendProven(
+    Uri server,
+    String route,
+    String method,
+    Uri url, {
+    String? token,
+    Object? json,
+    int maxBytes = maxJsonBytes,
+    Map<String, String>? headers,
+  }) {
+    Future<http.Response> send(Future<Map<String, Object?>> Function(String dpopProof)? second) =>
+        _send(method, url, token: token, json: json, maxBytes: maxBytes, headers: headers, second: second);
+    final signer = proofs;
+    if (signer is! KmDpop) return send(null);
+    final store = signer.second;
+    final ask = kmDeviceProofAsk(method, route, json);
+    if (store == null || ask == null) return send(null);
+    return kmSendWithDeviceProof(
+      signer,
+      store,
+      ask,
+      send: send,
+      listed: ({reread = false}) => _listsDeviceProof(server, reread: reread),
+    );
+  }
+
+  Future<bool> _listsDeviceProof(Uri server, {required bool reread}) async {
+    if (!reread) {
+      if (_takesDeviceProof['$server'] case final known?) return known;
+    }
+    try {
+      return (await config(server)).features.contains(kmDeviceProofFeature);
+    } on KmError {
+      return false;
+    }
+  }
+
   Future<http.Response> _send(
     String method,
     Uri url, {
@@ -1321,6 +1422,7 @@ class KmApi {
     String accept = 'application/json',
     bool proof = true,
     Map<String, String>? headers,
+    Future<Map<String, Object?>> Function(String dpopProof)? second,
   }) async {
     for (var attempt = 0; ; attempt++) {
       // A redirect is never followed: it would take the phone, and its credentials, wherever the server
@@ -1333,13 +1435,19 @@ class KmApi {
         request.headers.addAll(headers);
       }
       final signer = proofs;
+      var body = json;
       if (proof) {
         if (token != null) request.headers['Authorization'] = 'DPoP $token';
-        if (signer != null) request.headers['DPoP'] = await signer.proof(method, url, accessToken: token);
+        if (signer != null) {
+          final dpop = await signer.proof(method, url, accessToken: token);
+          request.headers['DPoP'] = dpop;
+          // Signed over this very proof, so again on every sending
+          if (second != null && json is Map<String, Object?>) body = {...json, ...await second(dpop)};
+        }
       }
-      if (json != null) {
+      if (body != null) {
         request.headers['Content-Type'] = 'application/json';
-        request.bodyBytes = utf8.encode(jsonEncode(json));
+        request.bodyBytes = utf8.encode(jsonEncode(body));
       } else if (bytes != null) {
         request.headers['Content-Type'] = contentType ?? 'application/octet-stream';
         request.bodyBytes = bytes;
@@ -1511,7 +1619,14 @@ KmError _failure(http.Response res, Map<String, Object?>? json) {
       retryAfter: asInt(json?['retryAfter']) ?? int.tryParse(res.headers['retry-after'] ?? ''),
       slug: slug,
     ),
-    _ => KmError(KmProblem.server, status: status, message: message, slug: slug),
+    _ => KmError(
+      KmProblem.server,
+      status: status,
+      message: message,
+      slug: slug,
+      // A server busy writing the account's keys says when to come back
+      retryAfter: status == 503 ? int.tryParse(res.headers['retry-after'] ?? '') : null,
+    ),
   };
 }
 
@@ -1650,10 +1765,19 @@ class KmSessionHolder {
       if (clock().millisecondsSinceEpoch + KmConnection.margin.inMilliseconds < held.tokens.accessExpiresAt) return;
     }
     final refresh = _session.tokens.refresh;
+    kmKnowSecondKey(api.proofs, _session);
     final KmTokens tokens;
     try {
       tokens = await api.refresh(server, refresh);
     } on KmError catch (e) {
+      // The server holds another second key than this device signed with: another tab may have renewed meanwhile, else
+      // the sign-in is made again, with both keys new
+      if (e.slug == kmDeviceProofMismatch) {
+        final now = await _stored();
+        if (now.tokens.refresh == refresh) throw KmError(KmProblem.sessionEnded, status: e.status, reason: kmDeviceKeyLost);
+        _take(now);
+        return;
+      }
       // The answer may be all that was lost, and the token used with it: the server takes it again from the same key,
       // so it is asked once more now rather than at the next request. A 5xx says no more: a proxy may answer one after
       // the server renewed
@@ -1670,7 +1794,7 @@ class KmSessionHolder {
       _take(now);
       return;
     }
-    final next = now.withTokens(tokens);
+    final next = kmWithSecondKey(now.withTokens(tokens), api.proofs);
     await save(next);
     _take(next);
   }
@@ -1711,9 +1835,19 @@ class KmConnection {
   /// [kmCarriesLoginState]): even with `invalid_token`, such a request is never replayed and its 401 is thrown as it is.
   Future<T> call<T>(Future<T> Function(String token) request, {bool replay = true}) async {
     final used = await _live();
+    // For an approval, which the second key signs too
+    kmKnowSecondKey(api.proofs, used);
     try {
       return await request(used.tokens.access);
     } on KmError catch (e) {
+      // Refused before anything that works once was used, so it is safe to run again with another tab's tokens
+      if (e.slug == kmDeviceProofMismatch) {
+        await holder.reread();
+        if (session.tokens.refresh == used.tokens.refresh) {
+          throw KmError(KmProblem.sessionEnded, status: e.status, reason: kmDeviceKeyLost);
+        }
+        return request(session.tokens.access);
+      }
       if (!replay) rethrow;
       if (e.problem == KmProblem.sessionEnded) {
         // The tokens a [callReplacing] replaces end before their successors are here: the session goes on with those

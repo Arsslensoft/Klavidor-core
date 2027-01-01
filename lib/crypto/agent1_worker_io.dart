@@ -19,6 +19,7 @@ import 'account/kx1.dart';
 import 'account/sealed_box.dart' as sb;
 import 'account/sig1.dart';
 import 'account/sig2.dart';
+import 'ml_dsa_provider.dart';
 
 /// Persistent background-isolate worker executing `agent1` PQ crypto with an
 /// in-isolate [Agent1ExpandedKeyCache].
@@ -115,7 +116,8 @@ final class Agent1CryptoWorker {
     try {
       final isolate = await Isolate.spawn(
         _workerMain,
-        <Object?>[rx.sendPort, maxEntries, idleTtl?.inMicroseconds],
+        // The isolate's globals start at their defaults: it is told which ML-DSA to sign with
+        <Object?>[rx.sendPort, maxEntries, idleTtl?.inMicroseconds, mlDsaFactory],
         onError: errPort.sendPort,
         onExit: exitPort.sendPort,
         debugName: 'klavidor-agent1-crypto',
@@ -573,6 +575,7 @@ Future<void> _workerMain(List<Object?> init) async {
   final hostPort = init[0]! as SendPort;
   final maxEntries = init[1]! as int;
   final idleTtlMicros = init[2] as int?;
+  mlDsaFactory = init[3]! as MlDsaProviderFactory;
   final inbox = ReceivePort();
   final cache = Agent1ExpandedKeyCache(
     maxEntries: maxEntries,

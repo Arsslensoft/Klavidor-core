@@ -26,10 +26,10 @@ enum SkipReason {
   /// A code whose secret isn't Base32.
   totpSecret,
 
-  /// A passkey whose key isn't an ES256 (P-256) key; [ImportSkip.detail] names the kind.
+  /// A passkey whose key is neither an ES256 (P-256) nor an ML-DSA key; [ImportSkip.detail] names the kind.
   passkeyAlgorithm,
 
-  /// A passkey whose key is over the size limit or can't be decoded.
+  /// A passkey whose key is over the size limit, can't be decoded, or is an ML-DSA key without its seed.
   passkeyKey,
 
   /// An SSH key that is over the size limit, can't be read, or has no OpenSSH form.

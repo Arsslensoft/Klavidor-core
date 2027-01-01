@@ -211,6 +211,8 @@ void main() {
     expect(live.connection.session.tokens.access, 'new-access');
     expect(live.connection.session.tokens.refresh, 'new-refresh');
 
+    // The change itself read the profile, still with the old token
+    authHeaders.clear();
     await live.profile();
     expect(authHeaders, ['DPoP new-access']);
     expect(seen.any((s) => s.path == '/auth/token'), isFalse);
@@ -473,7 +475,7 @@ void main() {
       changes.newCredential(_profile(), testAccount(), 'new password 34'),
       throwsA(isA<KmAccountError>().having((e) => e.issue, 'issue', KmAccountIssue.downgrade)),
     );
-    expect(seen, isEmpty);
+    expect(seen.map((s) => s.path).toSet(), {'/account/profile'}, reason: 'nothing but the profile is asked');
   });
 
   test('a 401 for a request that carries a login state is a wrong password and is not run again (L4)', () async {

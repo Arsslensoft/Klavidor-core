@@ -9,12 +9,13 @@
 /// the Secret Key it holds; what prelogin says about one is not read. Nothing derived from a password is kept: every key made here
 /// is wiped before a call returns.
 ///
-/// Both protocols are handled, whichever the account uses (`authProtocolVersion`, from the profile). An `opaque1` account
-/// proves the password as the last two messages of `/auth/opaque/*`. An `opaque2` account does it over `/kem/v2/auth/login/*`
-/// (the 3-KEM exchange, with the server's `kx1` key checked against its `sig2` identity key before anything derived from
-/// the password is sent), and registers its new record at the server's active epoch (`docs/opaque2-pq-spec.md`). Neither
-/// changes the account's protocol or Secret Key version: an `opaque1` account is not upgraded here, and `opaque2` never goes
-/// back (the server refuses it).
+/// Both protocols are handled, whichever the account uses: its protocol and epoch are read from a fresh profile before
+/// each proof and each new record, since another device may have moved the account (`docs/opaque2-pq-spec.md`, 4.9). An
+/// `opaque1` account proves the password as the last two messages of `/auth/opaque/*`. An `opaque2` account does it over
+/// `/kem/v2/auth/login/*` (the 3-KEM exchange, with the server's `kx1` key of the account's epoch checked against its
+/// `sig2` identity key before anything derived from the password is sent), and registers its new record at the server's
+/// active epoch. Neither changes the account's protocol: an `opaque1` account is moved only by a sign-in, and `opaque2`
+/// never goes back (the server refuses it).
 ///
 /// Pure Dart, no Flutter.
 library;
@@ -69,9 +70,9 @@ enum KmAccountIssue {
   /// password was sent.
   downgrade,
 
-  /// The account is on `opaque2`, and this device holds no identity key for the server from before: the server's own
-  /// word isn't taken. Nothing derived from the password was sent.
-  serverKeyUnknown,
+  /// The server names another identity key than the one this device remembers for it. Nothing derived from the password
+  /// was sent.
+  serverChanged,
 
   /// The server didn't take the fresh proof: a wrong, expired or used one. Not a wrong password.
   proofRefused,
@@ -253,13 +254,13 @@ class KmAccountChanges {
   /// The `opaque2` messages, for accounts with `authProtocolVersion` 2.
   final KmOpaque2 opaque2;
 
-  /// The 2,624-byte `sig2` identity key of the server as this phone already holds it. An `opaque2` account's password is
-  /// only proved or changed with it: without it that is [KmAccountIssue.serverKeyUnknown], and a server that advertises
-  /// another key is refused as a [KmAccountIssue.downgrade].
+  /// The 2,624-byte `sig2` identity key of the server as this device remembers it. A server that advertises another is
+  /// refused as [KmAccountIssue.serverChanged]. Without one, a proof takes the advertised key (the envelope proves it),
+  /// and a new record only the very key such a proof just held.
   final Uint8List? pinnedOpaque2ServerKey;
 
-  /// Reads that pin for a server when [pinnedOpaque2ServerKey] is not given, for a caller that keeps it in an async store (the
-  /// pin the first verified sign-in leaves). It is asked once, when the first `opaque2` key is checked.
+  /// Reads that key for a server when [pinnedOpaque2ServerKey] is not given, for a caller that keeps it in an async store
+  /// (what the first proved sign-in leaves).
   final Future<Uint8List?> Function(Uri server)? loadPinnedOpaque2ServerKey;
 
   /// The downgrade pins this phone keeps for the account (the highest `secretKeyVersion` and `authProtocolVersion` it saw
@@ -271,6 +272,10 @@ class KmAccountChanges {
 
   KmApi get _api => connection.api;
   Uri get _server => connection.server;
+
+  /// What the last [proveCurrent] used: the account's protocol, and for `opaque2` the key its envelope held.
+  int? _provedProtocol;
+  ({int epoch, Uint8List kx1Public})? _provedServerKey;
 
   Future<Map<String, Object?>> _call(String method, String route, {Object? body, bool once = false}) async =>
       (await connection.call<Map<String, Object?>?>(
@@ -348,7 +353,7 @@ class KmAccountChanges {
   }
 
   /// The last two messages of a fresh OPAQUE login for [profile]'s account, as `{loginState, finalization}` ([KmPasswordProof.body]),
-  /// with the Secret Key version they were made with.
+  /// with the Secret Key version they were made with. The protocol and epoch are read anew from the server's profile.
   ///
   /// [withKeys] is lent the keys the proof made, the password key, the Secret Key it used and the export key, for a wrap of
   /// a new root key under the same password (a rotation). They are wiped once it returns.
@@ -358,20 +363,22 @@ class KmAccountChanges {
     KmHeldSecretKey secretKey = const KmHeldSecretKey(),
     Future<void> Function(Uint8List passwordKey, Uint8List? secretKey, Uint8List exportKey, int secretKeyVersion)? withKeys,
   }) async {
-    final protocol = await _checkedProtocol(profile);
-    // An account the profile or a pin says has a Secret Key needs it held here before anything is asked of the server
+    // A protocol this version does not know is not asked about at all
+    _protocolOf(profile);
+    // Read anew: another device may have moved the account since [profile] was
+    final now = await this.profile();
+    final protocol = await _checkedProtocol(now);
+    if (protocol < profile.authProtocolVersion) {
+      throw KmAccountError(KmAccountIssue.downgrade, detail: 'the profile says authProtocolVersion $protocol now');
+    }
+    // An account the profile or a pin says has a Secret Key needs it held here before anything is derived from the password
     final version = secretKey.version;
-    if (version < await _minSecretKeyVersion(profile)) throw const KmAccountError(KmAccountIssue.secretKeyRequired);
+    if (version < await _minSecretKeyVersion(profile) || version < now.secretKeyVersion) {
+      throw const KmAccountError(KmAccountIssue.secretKeyRequired);
+    }
     final auth = KmAuthApi(_api, clock: clock);
     final prelogin = await auth.prelogin(_server, profile.email);
-    // Said before Argon2id runs: a server that answers with another protocol than the account's is not the one it was made on
-    if (prelogin.authProtocolVersion != protocol) {
-      throw KmAccountError(
-        KmAccountIssue.downgrade,
-        detail: 'prelogin says authProtocolVersion ${prelogin.authProtocolVersion}, the profile $protocol',
-      );
-    }
-    final serverKey = protocol == 2 ? await _verifiedServerKey(prelogin) : null;
+    final serverKey = protocol == 2 ? await _accountServerKey(prelogin, now.opaqueEpoch) : null;
     final settings = prelogin.settings;
     final salt = prelogin.salt;
     if (settings == null || salt == null) throw const KmAccountError(KmAccountIssue.wrongPassword);
@@ -393,24 +400,29 @@ class KmAccountChanges {
           serverKey,
           withExportKey: withKeys == null ? null : (exportKey) => withKeys(masterKey, sk, exportKey, version),
         );
+        _provedServerKey = serverKey;
+        _provedProtocol = protocol;
         await _remember(profile, version, protocol);
         return (body: body, secretKeyVersion: version);
       }
       final started = opaque.start(authSecret);
       try {
         final first = await auth.opaqueStart(_server, profile.email, started.request);
-        final ({Uint8List finalization, Uint8List exportKey}) finished;
+        final ({Uint8List finalization, Uint8List exportKey, Uint8List sessionKey}) finished;
         try {
           finished = opaque.finish(started.state, first.response);
         } on OpaqueException catch (e) {
           if (e.failure == OpaqueFailure.authentication) throw const KmAccountError(KmAccountIssue.wrongPassword);
           throw KmAccountError(KmAccountIssue.unsupported, detail: e.message);
         }
+        wipe(finished.sessionKey);
         try {
           await withKeys?.call(masterKey, sk, finished.exportKey, version);
         } finally {
           wipe(finished.exportKey);
         }
+        _provedServerKey = null;
+        _provedProtocol = protocol;
         await _remember(profile, version, protocol);
         return (body: {'loginState': first.loginState, 'finalization': b64urlEncode(finished.finalization)}, secretKeyVersion: version);
       } finally {
@@ -445,32 +457,47 @@ class KmAccountChanges {
   /// Whether the server lists [feature]: what a field a server must know to take is sent on.
   Future<bool> _lists(String feature) async => (await _config()).features.contains(feature);
 
-  /// The `kx1` key and epoch [prelogin] names, once its `sig2` signature verifies under the server's identity key as this
-  /// phone pinned it, never the one the server offers now. A missing or malformed key, a key the server changed, or a
-  /// signature that does not verify is a [KmAccountIssue.downgrade] error, and no pinned key is
-  /// [KmAccountIssue.serverKeyUnknown], before any password-derived value leaves.
-  Future<({int epoch, Uint8List kx1Public})> _verifiedServerKey(KmPrelogin prelogin) async {
+  /// The identity key [prelogin]'s keys are checked against: the one this device remembers for the server, else the one the
+  /// server advertises. An advertised key other than the remembered one is [KmAccountIssue.serverChanged].
+  Future<({Uint8List key, bool remembered})> _identityKey(KmPrelogin prelogin) async {
+    final advertised = prelogin.serverIdentityPublic ?? (await _config()).opaque2IdentityKey;
+    final remembered = pinnedOpaque2ServerKey ?? await loadPinnedOpaque2ServerKey?.call(_server);
+    if (remembered != null) {
+      if (advertised != null && !constantTimeEquals(remembered, advertised)) {
+        throw const KmAccountError(KmAccountIssue.serverChanged);
+      }
+      return (key: remembered, remembered: true);
+    }
+    if (advertised == null || advertised.length != Sig2.publicKeyLength) {
+      throw const KmAccountError(KmAccountIssue.downgrade, detail: 'the server names no identity key');
+    }
+    return (key: advertised, remembered: false);
+  }
+
+  /// [kx1Public] of [epoch], once [signature] verifies under [identity]; else a [KmAccountIssue.downgrade] error, before any
+  /// password-derived value leaves.
+  Future<({int epoch, Uint8List kx1Public})> _signedKey(Uint8List identity, int epoch, Uint8List? kx1Public, Uint8List? signature) async {
     KmAccountError refuse(String why) => KmAccountError(KmAccountIssue.downgrade, detail: why);
-    final key = prelogin.serverKx1Public;
-    final signature = prelogin.serverKx1Sig;
-    if (key == null || signature == null || key.length != Kx1.publicKeyLength || signature.length != Sig2.signatureLength) {
+    if (kx1Public == null || signature == null || kx1Public.length != Kx1.publicKeyLength || signature.length != Sig2.signatureLength) {
       throw refuse('missing or malformed opaque2 server key in prelogin');
     }
-    // The key is the one this device already holds; the one the server names now is only compared with it
-    final identity = pinnedOpaque2ServerKey ?? await loadPinnedOpaque2ServerKey?.call(_server);
-    if (identity == null || identity.length != Sig2.publicKeyLength) {
-      throw const KmAccountError(KmAccountIssue.serverKeyUnknown);
+    final ok = await verifyOpaque2ServerKey(epoch: epoch, serverKx1Public: kx1Public, signature: signature, identityPublicKey: identity);
+    if (!ok) throw refuse('the server key is not signed by its identity key');
+    return (epoch: epoch, kx1Public: kx1Public);
+  }
+
+  /// The key of the account's own [epoch], for a proof: from `serverKeys`, or from prelogin's own members on a server
+  /// without them. An epoch the server doesn't offer is [KmAccountIssue.signInAgain].
+  Future<({int epoch, Uint8List kx1Public})> _accountServerKey(KmPrelogin prelogin, int epoch) async {
+    const again = KmAccountError(KmAccountIssue.signInAgain, detail: 'the server no longer offers the account’s epoch');
+    final identity = await _identityKey(prelogin);
+    if (prelogin.signIn == 2) {
+      final entry = prelogin.serverKeys.where((key) => key.epoch == epoch).firstOrNull;
+      if (entry == null) throw again;
+      return _signedKey(identity.key, epoch, entry.kx1Public, entry.signature);
     }
-    final advertised = (await _config()).opaque2IdentityKey;
-    if (advertised != null && !constantTimeEquals(identity, advertised)) throw refuse('opaque2 server identity key changed');
-    final ok = await verifyOpaque2ServerKey(
-      epoch: prelogin.opaqueEpoch,
-      serverKx1Public: key,
-      signature: signature,
-      identityPublicKey: identity,
-    );
-    if (!ok) throw refuse('opaque2 serverKx1Sig verification failed');
-    return (epoch: prelogin.opaqueEpoch, kx1Public: key);
+    if (prelogin.opaqueEpoch != epoch) throw again;
+    return _signedKey(identity.key, epoch, prelogin.serverKx1Public, prelogin.serverKx1Sig);
   }
 
   /// The `opaque2` login of [profile]'s account, as far as the server needs it for a re-check: Msg 1 over
@@ -491,13 +518,14 @@ class KmAccountChanges {
     );
     try {
       final first = await auth.opaque2LoginStart(_server, profile.email, started.request);
-      final ({Uint8List finalization, Uint8List exportKey}) finished;
+      final ({Uint8List finalization, Uint8List exportKey, Uint8List sessionKey}) finished;
       try {
         finished = await opaque2.finish(started.state, authSecret, first.response);
       } on OpaqueException catch (e) {
         if (e.failure == OpaqueFailure.authentication) throw const KmAccountError(KmAccountIssue.wrongPassword);
         throw KmAccountError(KmAccountIssue.unsupported, detail: e.message);
       }
+      wipe(finished.sessionKey);
       try {
         await withExportKey?.call(finished.exportKey);
       } finally {
@@ -509,17 +537,39 @@ class KmAccountChanges {
     }
   }
 
-  /// The key a registration of an `opaque2` record is made to: the server's **active** epoch, which is not always the epoch
-  /// of this account's own prelogin (an account keeps the epoch it last registered at, and the server evaluates a
-  /// registration only at the active one: the epoch is in the request). Prelogin answers an address with no account with
-  /// the active epoch and its signed key, which is how a sign-up learns it too, so a never-used address is asked.
-  Future<({int epoch, Uint8List kx1Public})> _activeServerKey() async {
-    final probe = '${randomBytes(12).map((b) => b.toRadixString(16).padLeft(2, '0')).join()}@kemlock.invalid';
-    final prelogin = await KmAuthApi(_api, clock: clock).prelogin(_server, probe);
-    if (prelogin.authProtocolVersion != 2) {
-      throw KmAccountError(KmAccountIssue.downgrade, detail: 'prelogin says authProtocolVersion ${prelogin.authProtocolVersion}');
+  /// The key a new `opaque2` record is registered to: the server's **active** epoch's, signed by the identity key this device
+  /// remembers, or, without one, the very key the proof just before held (else [KmAccountIssue.signInAgain]). A
+  /// [firstPassword] has no proof before it, and takes the advertised key, as a sign-up does.
+  Future<({int epoch, Uint8List kx1Public})> _activeServerKey(String email, {required bool firstPassword}) async {
+    final auth = KmAuthApi(_api, clock: clock);
+    var prelogin = await auth.prelogin(_server, email);
+    final KmServerKey? entry;
+    if (prelogin.signIn == 2) {
+      entry = prelogin.serverKeys.firstOrNull;
+      if (entry == null || entry.epoch != prelogin.opaqueEpoch) {
+        throw const KmAccountError(KmAccountIssue.downgrade, detail: 'the server names no key of its active epoch');
+      }
+    } else {
+      // A server without `serverKeys` answers an account with its own epoch, and an address with no account with the
+      // active one, which is how a sign-up learns it
+      final probe = '${randomBytes(12).map((b) => b.toRadixString(16).padLeft(2, '0')).join()}@kemlock.invalid';
+      prelogin = await auth.prelogin(_server, probe);
+      entry = null;
     }
-    return _verifiedServerKey(prelogin);
+    final identity = await _identityKey(prelogin);
+    final key = await _signedKey(
+      identity.key,
+      entry?.epoch ?? prelogin.opaqueEpoch,
+      entry?.kx1Public ?? prelogin.serverKx1Public,
+      entry?.signature ?? prelogin.serverKx1Sig,
+    );
+    if (!identity.remembered && !firstPassword) {
+      final proved = _provedServerKey;
+      if (proved == null || proved.epoch != key.epoch || !constantTimeEquals(proved.kx1Public, key.kx1Public)) {
+        throw const KmAccountError(KmAccountIssue.signInAgain, detail: 'nothing vouches for the key of the active epoch');
+      }
+    }
+    return key;
   }
 
   void _disposeState(Object state) {
@@ -570,7 +620,8 @@ class KmAccountChanges {
     int provedSecretKeyVersion = 0,
     KmSecretKeyV2? newSecretKey,
   }) async {
-    final protocol = await _checkedProtocol(profile);
+    // The new record keeps the protocol the password was just proved under, else the one the server's profile says now
+    final protocol = _provedProtocol ?? await _checkedProtocol(await this.profile());
     const settings = Argon2idSettings();
     // The new record keeps the Secret Key the password was just proved with, and no lower one than the phone pinned: a profile
     // that says less than either is a server taking the Secret Key off the account
@@ -590,7 +641,7 @@ class KmAccountChanges {
     // The key the server keeps a sealed copy of, when it takes one
     final copied = version == 2 && await _lists('secret-key') ? newSecretKey ?? secretKey.v2 : null;
     // Asked before Argon2id: a server whose key doesn't verify gets nothing derived from the password
-    final serverKey = protocol == 2 ? await _activeServerKey() : null;
+    final serverKey = protocol == 2 ? await _activeServerKey(profile.email, firstPassword: route == '/account/password/first/start') : null;
     final passwordKey = await deriveMasterKey(password, salt, settings: settings, runner: argon2);
     Uint8List? authSecret;
     Uint8List? exportKey;
@@ -983,7 +1034,12 @@ class KmAccountChanges {
   Future<void> _holdAddress(KmProfile profile, String email, int secretKeyVersion, {bool replaces = true}) async {
     final before = replaces ? profile.pendingEmail : null;
     if (before != null && before.trim().toLowerCase() != email) await pins?.dropAddressChangePins(_server, before);
-    await pins?.pinAddressChange(_server, email, secretKeyVersion: secretKeyVersion, authProtocolVersion: _protocolOf(profile));
+    await pins?.pinAddressChange(
+      _server,
+      email,
+      secretKeyVersion: secretKeyVersion,
+      authProtocolVersion: _provedProtocol ?? _protocolOf(profile),
+    );
   }
 
   /// Opens the link of an address change (`POST /account/email/confirm`); no session is needed, so any device does it.

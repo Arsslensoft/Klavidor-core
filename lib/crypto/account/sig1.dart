@@ -11,7 +11,8 @@
 // accept both. The context is a label such as "bundle" or "manifest"; a
 // signature made under one does not verify under another.
 //
-// `MlDsa65` is not constant-time (see ml_dsa.dart); Ed25519 is
+// ML-DSA is the platform's (ml_dsa_provider.dart): the Dart code, which is not
+// constant-time, unless the platform has a better one. Ed25519 is
 // `package:cryptography`'s.
 
 library;
@@ -22,6 +23,7 @@ import 'package:cryptography/cryptography.dart' as c;
 
 import '../bytes.dart';
 import '../ml_dsa.dart';
+import '../ml_dsa_provider.dart';
 import 'ed25519_scalar.dart';
 import 'encoding.dart';
 
@@ -105,10 +107,9 @@ abstract final class Sig1 {
   /// The 1984-byte public key of the 64-byte [privateKey].
   static Future<Uint8List> publicKeyOf(Uint8List privateKey) async {
     requireLength(privateKey, privateKeyLength, 'a sig1 private key');
-    final mlDsa = MlDsa65.keygen(Uint8List.fromList(privateKey.sublist(0, 32)));
-    wipe(mlDsa.secretKey);
+    final mlDsaPublicKey = mlDsa.publicKeyFromSeed(MlDsaLevel.l65, Uint8List.sublistView(privateKey, 0, 32));
     final ed = await c.Ed25519().newKeyPairFromSeed(privateKey.sublist(32, 64));
-    return concatBytes([mlDsa.publicKey, (await ed.extractPublicKey()).bytes]);
+    return concatBytes([mlDsaPublicKey, (await ed.extractPublicKey()).bytes]);
   }
 
   /// The 3373-byte signature of [message] under [privateKey] in [context].
@@ -125,20 +126,20 @@ abstract final class Sig1 {
     Uint8List? randomness,
   }) async {
     requireLength(privateKey, privateKeyLength, 'a sig1 private key');
-    final mlDsa = MlDsa65.keygen(Uint8List.fromList(privateKey.sublist(0, 32)));
+    final mlDsaKey = mlDsa.expand(MlDsaLevel.l65, Uint8List.sublistView(privateKey, 0, 32));
     try {
       final ed = c.Ed25519();
       final pair = await ed.newKeyPairFromSeed(privateKey.sublist(32, 64));
       final signatures = <Uint8List>[];
       for (final message in messages) {
         final signed = _signedMessage(context, message);
-        final mlDsaSignature = MlDsa65.sign(mlDsa.secretKey, signed, randomness: randomness);
+        final mlDsaSignature = mlDsaKey.sign(signed, randomness: randomness);
         final edSignature = (await ed.sign(signed, keyPair: pair)).bytes;
         signatures.add(concatBytes([mlDsaSignature, edSignature]));
       }
       return signatures;
     } finally {
-      wipe(mlDsa.secretKey);
+      mlDsaKey.dispose();
     }
   }
 
@@ -154,7 +155,8 @@ abstract final class Sig1 {
       return false;
     }
     final signed = _signedMessage(context, message);
-    final mlDsaOk = MlDsa65.verify(
+    final mlDsaOk = mlDsa.verify(
+      MlDsaLevel.l65,
       Uint8List.sublistView(publicKey, 0, _mlDsaPublic),
       signed,
       Uint8List.sublistView(signature, 0, _mlDsaSignature),

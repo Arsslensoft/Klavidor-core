@@ -1,8 +1,8 @@
 @TestOn('vm')
 library;
 
-// Making an account (`POST /kem/v1/accounts/register/start` and `/finish`): what is sent, what stays on the phone, and the
-// answers a person can act on.
+// Making an account (`POST /kem/v1/accounts/register/start` and `/finish`, or `/kem/v2/auth/register/*` for an `opaque2`
+// one): what is sent, what stays on the phone, and the answers a person can act on.
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -50,7 +50,7 @@ void main() {
     );
 
     expect(done, (userId: kmTestUser, admin: true, confirmationRequired: false));
-    final start = seen.first.body! as Map<String, Object?>;
+    final start = seen.firstWhere((s) => s.path == '/accounts/register/start').body! as Map<String, Object?>;
     expect(start['email'], 'me@example.com');
     expect(start['inviteToken'], 'INVITE');
     final finish = seen.last.body! as Map<String, Object?>;
@@ -201,7 +201,10 @@ void main() {
       (409, KmRegisterIssue.accountExists),
       (422, KmRegisterIssue.refused),
     ]) {
-      final api = _api((request, body) async => http.Response('{}', status, headers: {'content-type': 'application/problem+json'}), []);
+      final api = _api((request, body) async {
+        if (request.url.path.endsWith('/config')) return jsonResponse({'features': <String>[]});
+        return http.Response('{}', status, headers: {'content-type': 'application/problem+json'});
+      }, []);
       await expectLater(
         registerKmAccount(
           api: api,
@@ -241,6 +244,103 @@ void main() {
       ),
       throwsA(isA<KmRegisterError>().having((e) => e.issue, 'issue', KmRegisterIssue.accountExists).having((e) => e.sent, 'sent', isTrue)),
     );
+  });
+
+  group('on a server that offers opaque2', () {
+    late FakeServerKeys keys;
+    setUpAll(() async {
+      keys = await FakeServerKeys.create(epochs: const [2, 1]);
+    });
+
+    Future<http.Response> Function(http.Request, Object?) server({bool signIn = true, String? refuses, Uint8List? identity}) =>
+        (request, body) async {
+          final path = request.url.path;
+          if (path.endsWith('/config')) {
+            return jsonResponse({
+              'features': ['opaque2', 'secret-key'],
+            });
+          }
+          if (path.endsWith('/auth/prelogin')) {
+            return jsonResponse({
+              'kdf': {'memoryKib': 65536, 'iterations': 3, 'parallelism': 4, 'salt': b64urlEncode(fakeSalt)},
+              'secretKeyVersion': 0,
+              ...signIn ? keys.prelogin() : {'opaqueEpoch': 2, 'authProtocolVersion': 1},
+              if (identity != null) 'serverIdentityPublic': b64urlEncode(identity),
+            });
+          }
+          if (refuses != null && path.endsWith('/kem/v2/auth/register/$refuses')) {
+            return http.Response(
+              '{"type":"urn:kemlock:problem:opaque2-not-offered","status":400}',
+              400,
+              headers: {'content-type': 'application/problem+json'},
+            );
+          }
+          if (path.endsWith('/kem/v2/auth/register/start')) {
+            return jsonResponse({'epoch': 2, 'sealedOprfResp': b64urlEncode(Uint8List(60)), 'response': b64urlEncode(Uint8List(60))});
+          }
+          if (path.endsWith('/accounts/register/start')) return jsonResponse({'response': b64urlEncode(Uint8List(32))});
+          return jsonResponse({'userId': kmTestUser, 'admin': false}, 201);
+        };
+
+    Future<KmRegistered> register(List<Seen> seen, Future<http.Response> Function(http.Request, Object?) handler, {Uint8List? pinned}) =>
+        registerKmAccount(
+          api: _api(handler, seen),
+          server: kmTestServer,
+          email: 'me@example.com',
+          name: '',
+          password: 'a long enough password',
+          secretKey: _secretKey,
+          strength: _strong,
+          opaque: FakeKmOpaque(),
+          opaque2: FakeKmOpaque2(),
+          pinnedOpaque2ServerKey: pinned,
+          argon2: cheapArgon2,
+          newId: () => kmTestUser,
+        );
+
+    Map<String, Object?> sentTo(List<Seen> seen, String path) => seen.firstWhere((s) => s.path == path).body! as Map<String, Object?>;
+
+    test('makes an opaque2 account under the active epoch, with its sealed Secret Key', () async {
+      final seen = <Seen>[];
+      await register(seen, server());
+
+      final start = sentTo(seen, '/kem/v2/auth/register/start');
+      expect(start['epoch'], 2);
+      final finish = sentTo(seen, '/kem/v2/auth/register/finish');
+      final kdf = finish['kdf']! as Map<String, Object?>;
+      final salt = b64urlDecode(kdf['salt']! as String);
+      final master = await deriveMasterKey('a long enough password', salt, runner: cheapArgon2);
+      final authSecret = derive2skdAuthSecretV3(passwordKey: master, secretKey: _secretKey.bytes, salt: salt);
+      expect(finish['upload'], b64urlEncode(FakeKmOpaque2.record(authSecret)));
+      expect(finish['opaqueEpoch'], 2);
+      expect(finish['secretKeyVersion'], 2);
+      expect(finish.containsKey('sealedSecretKey'), isTrue);
+      expect(seen.any((s) => s.path.startsWith('/accounts/register')), isFalse);
+    });
+
+    test('makes an opaque1 account where the administrator turned opaque2 off, at the start or the finish', () async {
+      for (final at in ['start', 'finish']) {
+        final seen = <Seen>[];
+        await register(seen, server(refuses: at));
+        expect(sentTo(seen, '/accounts/register/finish')['secretKeyVersion'], 2, reason: at);
+      }
+    });
+
+    test('makes an opaque1 account where the server cannot sign an opaque2 one in', () async {
+      final seen = <Seen>[];
+      await register(seen, server(signIn: false));
+      expect(seen.any((s) => s.path.startsWith('/kem/v2/')), isFalse);
+      expect(seen.any((s) => s.path == '/accounts/register/finish'), isTrue);
+    });
+
+    test('a server that names another identity key than the remembered one gets nothing of the password', () async {
+      final seen = <Seen>[];
+      await expectLater(
+        register(seen, server(), pinned: Uint8List.fromList(keys.identity.publicKey)..[0] ^= 1),
+        throwsA(isA<KmRegisterError>().having((e) => e.issue, 'issue', KmRegisterIssue.serverChanged)),
+      );
+      expect(seen.any((s) => s.path.contains('register')), isFalse);
+    });
   });
 
   test('sign-ups are open unless the config says they are not, and a new link is asked for the address', () async {

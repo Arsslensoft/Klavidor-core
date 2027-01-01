@@ -43,3 +43,29 @@ order; its key is HKDF-SHA-256 as above but with the info
 `kemlock-login-inbox-v1`, and the record is written in the order the case
 shows it. Dart, Kotlin and Swift must each seal every record to its file,
 byte for byte, and open it.
+
+## The passkey page's second seal
+
+`webauthn-seal-2.json` is the server's `web/src/lib/webauthnSeal2.vector.json`,
+the same bytes, written by its `web/scripts/webauthn-seal-vector.mjs` (Node's
+own crypto) and never edited. The page's tests reproduce its `result` byte for
+byte and `km_webauthn_create_test.dart` opens it.
+
+## ML-DSA passkeys
+
+`mldsa.json` holds ML-DSA-44, -65 and -87 passkey keys and what a provider builds from them, written once by
+`python3 tool/fixtures/passkey_mldsa_openssl.py` with OpenSSL 4.0.4 and never regenerated. The Dart, Kotlin and
+Swift tests read it, and each must build the same bytes.
+
+The seeds are fixed (32 counting bytes from 0x00, 0x20 and 0x40). The relying party, credential id, AAGUID and
+client data are those of `passkeys.json`, so the bytes signed are its `signedBytes`. Binary values are standard
+base64.
+
+- `pkcs8`: the key as the vault keeps it, the seed alone (54 bytes). `pkcs8SeedAndExpanded` and `pkcs8Expanded`
+  are OpenSSL's `seed-priv` and `priv-only` forms of the same key, for the importers.
+- `publicKey`, `spki`: the public key and its SubjectPublicKeyInfo, both OpenSSL's.
+- `coseKey`: `{1: 7, 3: alg, -1: public key}` (RFC 9964), then `authData` (flags 0x5D, counter 0) and
+  `attestationObject` (`fmt` `none`). These three are put together by the script, apart from the code under test.
+- `signature`: OpenSSL's deterministic signature of `signedBytes` (`-pkeyopt deterministic:1`: 32 zero bytes of
+  randomness), pure ML-DSA with an empty context. It was verified with `openssl pkeyutl -verify`. Providers sign
+  hedged; a test gives the zero randomness to get these bytes.

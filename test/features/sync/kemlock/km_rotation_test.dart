@@ -2079,10 +2079,10 @@ void main() {
     expect(result.spacesToAsk, [kitSpace]);
   });
 
-  test('a password record of a server this device holds no key of is said as that', () async {
+  test('a protocol 2 password record on a server that names no identity key is refused as a weaker sign-in', () async {
     server.protocol = 2;
 
-    await expectLater(rotate(), stopsWith(KmRotationIssue.serverKeyUnknown));
+    await expectLater(rotate(), stopsWith(KmRotationIssue.weakerSignIn));
 
     await expectNothingChanged();
   });

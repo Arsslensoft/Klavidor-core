@@ -34,11 +34,12 @@ late KmTestAccount _account;
   FakeKemlockAccountServer server, {
   KmDeviceInfo device = _device,
   KmSecretKeyV2? secretKey,
+  Uri? url,
 }) {
   final key = SoftwareDeviceKey.generate();
   final signIn = KmSignIn(
     api: KmApi(server.client, proofs: KmDpop(key)),
-    server: FakeKemlockServer.url,
+    server: url ?? FakeKemlockServer.url,
     device: device,
     opaque: FakeKmOpaque(),
     deviceKey: const {'protection': 'software'},
@@ -495,6 +496,7 @@ void main() {
       final wrapper = _Wrapper();
       final trust = KmTrust(wrapper: wrapper);
       final tag = kmTrustTag('main', _account.userId);
+      server.accountKeyVersion = 2;
       await trust.trust(
         api: signIn.api,
         server: FakeKemlockServer.url,
@@ -559,6 +561,7 @@ void main() {
       server.material = replaced.material();
       await expectLater(signIn.openWithTrust(session, trust, tag), throwsA(isA<KmTrustUnreadable>()));
 
+      server.accountKeyVersion = 2;
       await trustAt(2);
       server.material = _account.material();
       await expectLater(signIn.openWithTrust(session, trust, tag), throwsA(isA<KmTrustUnreadable>()));
@@ -576,6 +579,64 @@ void main() {
       expect(again.toJson()['later'], 1);
     });
   });
+
+  group('what this build supports', () {
+    // A server at an address of its own each time, so what its config listed stays with the test
+    Uri at(String name) => Uri.parse('https://$name.example.com');
+    Map<String, Object?> body(http.Request request) => jsonDecode(request.body) as Map<String, Object?>;
+
+    /// Signs in at [url], having read its config as the sheet does.
+    Future<({KmSignedIn done, SoftwareDeviceKey key})> signedInAt(FakeKemlockAccountServer server, Uri url) async {
+      final (:signIn, :key) = _signIn(server, url: url);
+      await signIn.ways(_email);
+      return (done: _signedIn(await signIn.password(_email, _password)), key: key);
+    }
+
+    test('a server that does not list client-features is not sent the member', () async {
+      final server = await _opaqueServer();
+      final url = at('older');
+      final (:done, :key) = await signedInAt(server, url);
+      await KmApi(server.client, proofs: KmDpop(key)).refresh(url, done.session.tokens.refresh);
+      expect(server.devicesSeen.single.keys, isNot(contains('clientFeatures')));
+      expect(body(server.requests.last).keys, isNot(contains('clientFeatures')));
+    });
+
+    test('a server that lists client-features is sent the list at sign-in and at a refresh', () async {
+      final server = await _opaqueServer();
+      server.features = [...server.features, 'client-features'];
+      final url = at('newer');
+      final (:done, :key) = await signedInAt(server, url);
+      expect(server.devicesSeen.single['clientFeatures'], ['opaque2']);
+      await KmApi(server.client, proofs: KmDpop(key)).refresh(url, done.session.tokens.refresh);
+      expect(body(server.requests.last)['clientFeatures'], ['opaque2']);
+    });
+
+    test('a build with something to report reads the config first where nothing had', () async {
+      final server = await _opaqueServer();
+      server.features = [...server.features, 'client-features'];
+      final (:done, :key) = await signedInAt(server, at('signed-in'));
+      server.requests.clear();
+      final api = KmApi(server.client, proofs: KmDpop(key), clientFeatures: const ['opaque2']);
+      await api.refresh(at('unread'), done.session.tokens.refresh);
+      expect(_paths(server).first, '/config');
+      expect(body(server.requests.last)['clientFeatures'], ['opaque2']);
+    });
+
+    test('a server rolled back since its config was read is asked once more without the member', () async {
+      final server = await _opaqueServer();
+      server.features = [...server.features, 'client-features'];
+      final url = at('rolled-back');
+      final (:done, :key) = await signedInAt(server, url);
+      server.features = [...server.features]..remove('client-features');
+      server.respond = (request) async =>
+          request.body.contains('clientFeatures') ? server.problem(400, 'invalid-request') : await server.handle(request);
+      server.requests.clear();
+      final tokens = await KmApi(server.client, proofs: KmDpop(key)).refresh(url, done.session.tokens.refresh);
+      expect(tokens.refresh, isNot(done.session.tokens.refresh));
+      expect(_paths(server), ['/auth/token', '/config', '/auth/token']);
+      expect(body(server.requests.last).keys, isNot(contains('clientFeatures')));
+    });
+  });
 }
 
 /// A wrapping key that leaves the bytes as they are.
@@ -589,16 +650,23 @@ class _Wrapper implements KmKeyWrapper {
   String get protection => 'keystore';
 
   @override
-  Future<void> create(String tag) async {
+  bool get makesTrust3 => false;
+
+  @override
+  Future<DateTime?> madeAt(String tag) async => null;
+
+  @override
+  Future<Uint8List> createAndWrap(String tag, Uint8List key) async {
     made++;
     _tags.add(tag);
+    return Uint8List.fromList(key);
   }
 
   @override
   Future<bool> exists(String tag) async => _tags.contains(tag);
 
   @override
-  Future<Uint8List> wrap(String tag, Uint8List key) async => Uint8List.fromList(key);
+  Future<bool> usable(String tag, {Uint8List? wrapped}) async => _tags.contains(tag);
 
   @override
   Future<Uint8List> unwrap(String tag, Uint8List wrapped) async => Uint8List.fromList(wrapped);

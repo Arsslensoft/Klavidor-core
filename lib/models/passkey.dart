@@ -2,9 +2,13 @@ import 'item_link.dart';
 import 'json.dart';
 import 'trash.dart';
 
-/// COSE's number for ES256, ECDSA with P-256 and SHA-256: the only kind of
-/// passkey Klavidor makes or keeps.
+/// COSE's number for ES256, ECDSA with P-256 and SHA-256.
 const coseEs256 = -7;
+
+/// COSE's numbers for ML-DSA-44, -65 and -87 (RFC 9964).
+const coseMlDsa44 = -48;
+const coseMlDsa65 = -49;
+const coseMlDsa87 = -50;
 
 /// The largest WebAuthn signature counter (unsigned 32-bit integer).
 const maxPasskeySignCount = 0xffffffff;
@@ -15,9 +19,10 @@ int _readSignCount(Object? value) {
   return count > maxPasskeySignCount ? maxPasskeySignCount : count;
 }
 
-/// A passkey: a P-256 key pair a site or an app registered for one of its
-/// users, which signs that user in. Keys it doesn't know are kept in
-/// [extra] and written back.
+/// A passkey: a key pair (ES256 or ML-DSA, see `passkey_algorithm.dart`) a
+/// site or an app registered for one of its users, which signs that user in.
+/// Keys it doesn't know are kept in [extra] and written back, and so is a
+/// passkey of an algorithm it doesn't know, which it never signs with.
 ///
 /// A passkey is the vault's own or, since 2026-12-07, a shared space's: the person who moves one into a space is told that everyone
 /// who can see it there can sign in as them (`docs/space-passkeys.md`). [spaceId] is the space's id, null for the vault's own.
@@ -105,10 +110,10 @@ class Passkey implements Trashable<Passkey> {
   final String userName;
   final String? userDisplayName;
 
-  /// The private key, PKCS#8 DER in base64. Never shown.
+  /// The private key, PKCS#8 DER in base64 (an ML-DSA key's seed alone). Never shown.
   final String privateKey;
 
-  /// The COSE algorithm, [coseEs256].
+  /// The COSE algorithm, [coseEs256] when the record names none.
   final int algorithm;
 
   /// The WebAuthn signature counter (`0` when not tracked, omitted from JSON while `0`).

@@ -15,6 +15,7 @@ import 'package:cryptography/cryptography.dart' as c;
 
 import '../bytes.dart';
 import '../ml_dsa.dart';
+import '../ml_dsa_provider.dart';
 import 'ed25519_scalar.dart';
 import 'encoding.dart';
 import 'sig1.dart';
@@ -70,10 +71,9 @@ abstract final class Sig2 {
   /// The 2624-byte public key of the 64-byte [privateKey].
   static Future<Uint8List> publicKeyOf(Uint8List privateKey) async {
     requireLength(privateKey, privateKeyLength, 'a sig2 private key');
-    final mlDsa = MlDsa87.keygen(Uint8List.fromList(privateKey.sublist(0, 32)));
-    wipe(mlDsa.secretKey);
+    final mlDsaPublicKey = mlDsa.publicKeyFromSeed(MlDsaLevel.l87, Uint8List.sublistView(privateKey, 0, 32));
     final ed = await c.Ed25519().newKeyPairFromSeed(privateKey.sublist(32, 64));
-    return concatBytes([mlDsa.publicKey, (await ed.extractPublicKey()).bytes]);
+    return concatBytes([mlDsaPublicKey, (await ed.extractPublicKey()).bytes]);
   }
 
   /// The 4691-byte signature of [message] under [privateKey] in [context].
@@ -88,20 +88,20 @@ abstract final class Sig2 {
     Uint8List? randomness,
   }) async {
     requireLength(privateKey, privateKeyLength, 'a sig2 private key');
-    final mlDsa = MlDsa87.keygen(Uint8List.fromList(privateKey.sublist(0, 32)));
+    final mlDsaKey = mlDsa.expand(MlDsaLevel.l87, Uint8List.sublistView(privateKey, 0, 32));
     try {
       final ed = c.Ed25519();
       final pair = await ed.newKeyPairFromSeed(privateKey.sublist(32, 64));
       final signatures = <Uint8List>[];
       for (final message in messages) {
         final signed = _signedMessage(context, message);
-        final mlDsaSignature = MlDsa87.sign(mlDsa.secretKey, signed, randomness: randomness);
+        final mlDsaSignature = mlDsaKey.sign(signed, randomness: randomness);
         final edSignature = (await ed.sign(signed, keyPair: pair)).bytes;
         signatures.add(concatBytes([mlDsaSignature, edSignature]));
       }
       return signatures;
     } finally {
-      wipe(mlDsa.secretKey);
+      mlDsaKey.dispose();
     }
   }
 
@@ -114,7 +114,8 @@ abstract final class Sig2 {
       return false;
     }
     final signed = _signedMessage(context, message);
-    final mlDsaOk = MlDsa87.verify(
+    final mlDsaOk = mlDsa.verify(
+      MlDsaLevel.l87,
       Uint8List.sublistView(publicKey, 0, _mlDsaPublic),
       signed,
       Uint8List.sublistView(signature, 0, _mlDsaSignature),
@@ -183,26 +184,21 @@ final class ExpandedSigPrivateKey {
 
   final SigSuite suite;
   final Uint8List publicKey;
-  final ExpandedMlDsaSecretKey _mlDsaKey;
+  final MlDsaExpandedKey _mlDsaKey;
   final c.SimpleKeyPair _edKeyPair;
   bool _disposed = false;
 
   bool get isDisposed => _disposed;
 
-  /// Expands a 64-byte [privateKey] seed once for [suite], precomputing `A_hat`
-  /// and the NTT secret vectors.
+  /// Expands a 64-byte [privateKey] seed once for [suite], with the platform's
+  /// ML-DSA (ml_dsa_provider.dart).
   static Future<ExpandedSigPrivateKey> expand(Uint8List privateKey, {SigSuite suite = SigSuite.sig2}) async {
     requireLength(privateKey, Sig2.privateKeyLength, 'a signing private key');
-    final seed = Uint8List.fromList(privateKey.sublist(0, 32));
-    final ExpandedMlDsaSecretKey mlDsaKey;
-    try {
-      mlDsaKey = switch (suite) {
-        SigSuite.sig1 => MlDsa65.expandSeed(seed),
-        SigSuite.sig2 => MlDsa87.expandSeed(seed),
-      };
-    } finally {
-      wipe(seed);
-    }
+    final level = switch (suite) {
+      SigSuite.sig1 => MlDsaLevel.l65,
+      SigSuite.sig2 => MlDsaLevel.l87,
+    };
+    final mlDsaKey = mlDsa.expand(level, Uint8List.sublistView(privateKey, 0, 32));
     final edSeed = Uint8List.fromList(privateKey.sublist(32, 64));
     final c.SimpleKeyPair edPair;
     final List<int> edPk;
@@ -225,15 +221,12 @@ final class ExpandedSigPrivateKey {
       SigSuite.sig1 => _signedMessageSig1(context, message),
       SigSuite.sig2 => _signedMessage(context, message),
     };
-    final mlDsaSignature = switch (suite) {
-      SigSuite.sig1 => MlDsa65.signExpanded(_mlDsaKey, signed, randomness: randomness),
-      SigSuite.sig2 => MlDsa87.signExpanded(_mlDsaKey, signed, randomness: randomness),
-    };
+    final mlDsaSignature = _mlDsaKey.sign(signed, randomness: randomness);
     final edSignature = (await c.Ed25519().sign(signed, keyPair: _edKeyPair)).bytes;
     return concatBytes([mlDsaSignature, edSignature]);
   }
 
-  /// Zeroizes the pre-expanded ML-DSA secret NTT vectors and drops the Ed25519 key pair, whose bytes the
+  /// Zeroizes the expanded ML-DSA secret key and drops the Ed25519 key pair, whose bytes the
   /// cryptography package leaves to the garbage collector instead of overwriting them.
   void dispose() {
     if (_disposed) return;

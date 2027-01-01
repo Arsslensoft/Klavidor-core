@@ -46,7 +46,11 @@ class _FakeKmOpaque2 implements KmOpaque2 {
   }) async => (request: _tag('req2', authSecret, epoch), state: Uint8List.fromList(authSecret));
 
   @override
-  Future<({Uint8List finalization, Uint8List exportKey})> finish(Object state, Uint8List authSecret, Uint8List response) async {
+  Future<({Uint8List finalization, Uint8List exportKey, Uint8List sessionKey})> finish(
+    Object state,
+    Uint8List authSecret,
+    Uint8List response,
+  ) async {
     final expected = _tag('resp2', authSecret, 0);
     if (response.length != expected.length) {
       throw const OpaqueException(OpaqueFailure.authentication, 'bad response');
@@ -56,7 +60,7 @@ class _FakeKmOpaque2 implements KmOpaque2 {
         throw const OpaqueException(OpaqueFailure.authentication, 'bad response');
       }
     }
-    return (finalization: _tag('mac2', authSecret, 0), exportKey: exportOf(authSecret));
+    return (finalization: _tag('mac2', authSecret, 0), exportKey: exportOf(authSecret), sessionKey: Uint8List(64));
   }
 
   @override
@@ -297,8 +301,8 @@ void main() {
     });
   });
 
-  group('KmSignIn opaque2 + sk2 + sig2 & anti-downgrade pinning', () {
-    test('signs in with opaque2 + sk2 + sig2 v2 bundle and blocks protocol/key downgrades before Argon2id', () async {
+  group('a pinned device on a server without signIn: 2 (4.11)', () {
+    test('signs in with opaque2’s own login, changes nothing it remembers, and refuses other keys before Argon2id', () async {
       final vec = readServerCases('opaque2.json').first;
       final bundleVec = readServerCases('bundle-v2.json').first;
       final userId = uuidText(fromHex(bundleVec['account_id']! as String));
@@ -324,9 +328,9 @@ void main() {
         rootKey: rootKey,
       );
 
-      var reportedAuthVersion = 2;
-      const reportedSkVersion = 2;
+      var namesIdentity = true;
       var activeSig = serverKx1Sig;
+      final finishes = <Map<String, Object?>>[];
 
       final mockClient = MockClient((req) async {
         final headers = {'content-type': 'application/json', 'dpop-nonce': 'n1'};
@@ -350,14 +354,13 @@ void main() {
           return http.Response(
             jsonEncode({
               'kdf': {'memoryKib': 65536, 'iterations': 3, 'parallelism': 4, 'salt': b64urlEncode(salt)},
-              'secretKeyVersion': reportedSkVersion,
+              'secretKeyVersion': 2,
               'opaqueEpoch': epoch,
-              'authProtocolVersion': reportedAuthVersion,
-              if (reportedAuthVersion == 2) ...{
-                'oprfSuite': 1,
-                'serverKx1Public': b64urlEncode(serverKx1Pk),
-                'serverKx1Sig': b64urlEncode(activeSig),
-              },
+              'authProtocolVersion': 2,
+              'oprfSuite': 1,
+              'serverKx1Public': b64urlEncode(serverKx1Pk),
+              'serverKx1Sig': b64urlEncode(activeSig),
+              if (namesIdentity) 'serverIdentityPublic': b64urlEncode(serverSig2Pk),
             }),
             200,
             headers: headers,
@@ -371,6 +374,7 @@ void main() {
           );
         }
         if (req.url.path == '/kem/v2/auth/login/finish') {
+          finishes.add(jsonDecode(req.body) as Map<String, Object?>);
           return http.Response(
             jsonEncode({
               'status': 'signed_in',
@@ -406,55 +410,8 @@ void main() {
       final serverUri = Uri.parse('https://kem.example.com');
       Uint8List? pinnedServerKey;
 
-      final signIn = KmSignIn(
-        api: KmApi(mockClient, proofs: KmDpop(SoftwareDeviceKey.generate())),
-        server: serverUri,
-        device: const KmDeviceInfo(name: 'Pixel 9', kind: 'kemlock-android'),
-        opaque: FakeKmOpaque(),
-        opaque2: _FakeKmOpaque2(),
-        secretKeyV2: sk2,
-        pinnedOpaque2ServerKey: serverSig2Pk,
-        rememberSecretKeyVersion: (v) => store.pinSecretKeyVersion(serverUri, email, v),
-        rememberAuthProtocolVersion: (v) => store.pinAuthProtocolVersion(serverUri, email, v),
-        rememberOpaque2ServerKey: (k) async => pinnedServerKey = k,
-        argon2: cheapArgon2,
-      );
-
-      final step = await signIn.password(email, password) as KmSignedIn;
-      expect(step.account!.rootKey, rootKey);
-      expect(step.account!.sig1PublicKey, hasLength(Sig2.publicKeyLength));
-      expect(await store.minAuthProtocolVersion(serverUri, email), 2);
-      expect(await store.minSecretKeyVersion(serverUri, email), 2);
-      expect(pinnedServerKey, serverSig2Pk);
-
-      // 1. Server attempting authProtocolVersion 2 -> 1 downgrade is blocked BEFORE Argon2id runs!
-      reportedAuthVersion = 1;
       var argon2Calls = 0;
-      final downgradeSignIn = KmSignIn(
-        api: KmApi(mockClient, proofs: KmDpop(SoftwareDeviceKey.generate())),
-        server: serverUri,
-        device: const KmDeviceInfo(name: 'Pixel 9', kind: 'kemlock-android'),
-        opaque: FakeKmOpaque(),
-        opaque2: _FakeKmOpaque2(),
-        secretKeyV2: sk2,
-        minAuthProtocolVersion: await store.minAuthProtocolVersion(serverUri, email),
-        minSecretKeyVersion: await store.minSecretKeyVersion(serverUri, email),
-        pinnedOpaque2ServerKey: pinnedServerKey,
-        argon2: (pw, s, cfg) async {
-          argon2Calls++;
-          return cheapArgon2(pw, s, cfg);
-        },
-      );
-      await expectLater(
-        downgradeSignIn.password(email, password),
-        throwsA(isA<KmSignInError>().having((e) => e.issue, 'issue', KmSignInIssue.downgrade)),
-      );
-      expect(argon2Calls, 0);
-
-      // 2. Tampered serverKx1Sig is blocked BEFORE Argon2id runs!
-      reportedAuthVersion = 2;
-      activeSig = Uint8List.fromList(serverKx1Sig)..[10] ^= 1;
-      final badSigSignIn = KmSignIn(
+      KmSignIn pinned({Uint8List? identity}) => KmSignIn(
         api: KmApi(mockClient, proofs: KmDpop(SoftwareDeviceKey.generate())),
         server: serverUri,
         device: const KmDeviceInfo(name: 'Pixel 9', kind: 'kemlock-android'),
@@ -462,41 +419,44 @@ void main() {
         opaque2: _FakeKmOpaque2(),
         secretKeyV2: sk2,
         minAuthProtocolVersion: 2,
-        minSecretKeyVersion: 2,
-        pinnedOpaque2ServerKey: pinnedServerKey,
-        argon2: (pw, s, cfg) async {
+        pinnedOpaque2ServerKey: identity,
+        rememberSecretKeyVersion: (v) => store.pinSecretKeyVersion(serverUri, email, v),
+        rememberAuthProtocolVersion: (v) => store.pinAuthProtocolVersion(serverUri, email, v),
+        rememberOpaque2ServerKey: (k) async => pinnedServerKey = k,
+        argon2: (pw, salt, settings) async {
           argon2Calls++;
-          return cheapArgon2(pw, s, cfg);
+          return cheapArgon2(pw, salt, settings);
         },
       );
-      await expectLater(
-        badSigSignIn.password(email, password),
-        throwsA(isA<KmSignInError>().having((e) => e.issue, 'issue', KmSignInIssue.downgrade)),
-      );
-      expect(argon2Calls, 0);
 
-      // 3. With no identity key held, or with another, nothing is derived from the password
-      activeSig = serverKx1Sig;
-      for (final (pinned, issue) in [
-        (null, KmSignInIssue.serverKeyUnknown),
-        (Uint8List.fromList(serverSig2Pk)..[3] ^= 1, KmSignInIssue.downgrade),
-      ]) {
-        final refused = KmSignIn(
-          api: KmApi(mockClient, proofs: KmDpop(SoftwareDeviceKey.generate())),
-          server: serverUri,
-          device: const KmDeviceInfo(name: 'Pixel 9', kind: 'kemlock-android'),
-          opaque: FakeKmOpaque(),
-          opaque2: _FakeKmOpaque2(),
-          secretKeyV2: sk2,
-          pinnedOpaque2ServerKey: pinned,
-          argon2: (pw, s, cfg) async {
-            argon2Calls++;
-            return cheapArgon2(pw, s, cfg);
-          },
+      final step = await pinned(identity: serverSig2Pk).password(email, password) as KmSignedIn;
+      expect(step.account!.rootKey, rootKey);
+      expect(step.account!.sig1PublicKey, hasLength(Sig2.publicKeyLength));
+      expect(finishes.single.keys, isNot(contains('deviceMac')), reason: 'an older server refuses the member');
+      expect(await store.minAuthProtocolVersion(serverUri, email), 1);
+      expect(await store.minSecretKeyVersion(serverUri, email), 0);
+      expect(pinnedServerKey, isNull);
+
+      Future<void> refused(Uint8List? identity, KmSignInIssue issue) async {
+        argon2Calls = 0;
+        await expectLater(
+          pinned(identity: identity).password(email, password),
+          throwsA(isA<KmSignInError>().having((e) => e.issue, 'issue', issue)),
         );
-        await expectLater(refused.password(email, password), throwsA(isA<KmSignInError>().having((e) => e.issue, 'issue', issue)));
+        expect(argon2Calls, 0, reason: issue.name);
       }
-      expect(argon2Calls, 0);
+
+      // A server that names no identity key, or signs its key otherwise
+      namesIdentity = false;
+      await refused(serverSig2Pk, KmSignInIssue.downgrade);
+      namesIdentity = true;
+      activeSig = Uint8List.fromList(serverKx1Sig)..[10] ^= 1;
+      await refused(serverSig2Pk, KmSignInIssue.downgrade);
+      activeSig = serverKx1Sig;
+
+      // No identity key held, or another
+      await refused(null, KmSignInIssue.downgrade);
+      await refused(Uint8List.fromList(serverSig2Pk)..[3] ^= 1, KmSignInIssue.serverChanged);
       sk2.wipeKey();
     });
 
