@@ -8,7 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/pgp.dart';
+import 'package:klavidor_core/crypto/keys/pgp.dart';
 import 'package:test/test.dart';
 
 import 'decrypt_test.dart' show throwsProblem;
@@ -29,8 +29,8 @@ void main() {
         ('gnupg/armored.asc', [edSubkey], EncryptedForm.seipd1),
         ('gnupg/signed-encrypted.gpg', [edSubkey], EncryptedForm.seipd1),
         ('gnupg/large.gpg', [edSubkey], EncryptedForm.seipd1),
-        ('kemlock/to-two.signed.asc', [edSubkey, rsaSubkey], EncryptedForm.seipd1),
-        ('kemlock/report.txt.gpg', [edSubkey, rsaSubkey], EncryptedForm.seipd1),
+        ('klavidor/to-two.signed.asc', [edSubkey, rsaSubkey], EncryptedForm.seipd1),
+        ('klavidor/report.txt.gpg', [edSubkey, rsaSubkey], EncryptedForm.seipd1),
       ]) {
         final info = _inspect(fixture);
         expect(info.kind, PgpMessageKind.encrypted, reason: fixture);
@@ -64,8 +64,8 @@ void main() {
         ('gnupg/sym-default.gpg', 'AES-256'),
         ('gnupg/sym-aes128.gpg', 'AES-128'),
         ('gnupg/sym-s2k0.gpg', 'AES-256'),
-        ('kemlock/passphrase.asc', 'AES-256'),
-        ('kemlock/passphrase.signed.gpg', 'AES-256'),
+        ('klavidor/passphrase.asc', 'AES-256'),
+        ('klavidor/passphrase.signed.gpg', 'AES-256'),
       ]) {
         final info = _inspect(fixture);
         expect(
@@ -102,10 +102,10 @@ void main() {
       expect(_inspect('gnupg/two-signers.gpg').kind, PgpMessageKind.signed);
       expect(_inspect('rfc9580/a7-inline-signed.asc').kind, PgpMessageKind.signed);
       expect(_inspect('gnupg/clearsigned.asc').kind, PgpMessageKind.cleartextSigned);
-      expect(_inspect('kemlock/clearsigned.asc').kind, PgpMessageKind.cleartextSigned);
+      expect(_inspect('klavidor/clearsigned.asc').kind, PgpMessageKind.cleartextSigned);
       expect(_inspect('gnupg/message.txt.ed25519.sig').kind, PgpMessageKind.detachedSignature);
       expect(_inspect('gnupg/message.txt.ed25519.asc').kind, PgpMessageKind.detachedSignature);
-      expect(_inspect('kemlock/report.txt.rsa3072.sig').kind, PgpMessageKind.detachedSignature);
+      expect(_inspect('klavidor/report.txt.rsa3072.sig').kind, PgpMessageKind.detachedSignature);
     });
 
     test('keys are told from messages', () {
@@ -162,7 +162,7 @@ void main() {
         expect(key.transferableKey, public);
         expect(key.info.isSecret, isFalse);
       }
-      expect((await readPgpPublicKey(Keys.kemlockRsa)).info.isSecret, isFalse);
+      expect((await readPgpPublicKey(Keys.klavidorRsa)).info.isSecret, isFalse);
     });
 
     test('a pasted key with a mail around it, and the version 6 sample', () async {

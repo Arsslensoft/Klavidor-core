@@ -9,7 +9,7 @@ library;
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/pgp.dart';
+import 'package:klavidor_core/crypto/keys/pgp.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';

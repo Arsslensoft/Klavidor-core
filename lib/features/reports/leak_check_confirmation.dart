@@ -18,7 +18,7 @@ import 'dart:convert';
 import '../../core/storage/key_value_store.dart';
 import '../../models/report_settings.dart';
 
-/// The device-local key of the answer. The contract calls it `kemlock_report_leakcheck_confirm`; the store only keeps keys that
+/// The device-local key of the answer. The contract calls it `klavidor_report_leakcheck_confirm`; the store only keeps keys that
 /// start with [storagePrefix], so it is written with it.
 const keyReportLeakCheckConfirm = '${storagePrefix}report_leakcheck_confirm';
 

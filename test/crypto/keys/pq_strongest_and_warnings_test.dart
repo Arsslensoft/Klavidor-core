@@ -4,16 +4,16 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/curve448.dart';
-import 'package:kemlock_core/crypto/keys/keys.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/armor.dart';
-import 'package:kemlock_core/crypto/keys/pem.dart';
-import 'package:kemlock_core/crypto/keys/pgp.dart' as pgp;
-import 'package:kemlock_core/crypto/keys/pkcs8.dart';
-import 'package:kemlock_core/crypto/keys/sshsig.dart';
-import 'package:kemlock_core/crypto/ml_dsa.dart';
-import 'package:kemlock_core/features/keys/key_bridge.dart';
-import 'package:kemlock_core/models/vault_key.dart' show KeyOrigin;
+import 'package:klavidor_core/crypto/curve448.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/armor.dart';
+import 'package:klavidor_core/crypto/keys/pem.dart';
+import 'package:klavidor_core/crypto/keys/pgp.dart' as pgp;
+import 'package:klavidor_core/crypto/keys/pkcs8.dart';
+import 'package:klavidor_core/crypto/keys/sshsig.dart';
+import 'package:klavidor_core/crypto/ml_dsa.dart';
+import 'package:klavidor_core/features/keys/key_bridge.dart';
+import 'package:klavidor_core/models/vault_key.dart' show KeyOrigin;
 import 'package:test/test.dart';
 
 import 'fixtures.dart' as fix;

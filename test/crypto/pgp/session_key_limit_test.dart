@@ -4,7 +4,7 @@ library;
 // Each session key packet of a message can cost a private key operation, so a message may carry only so many.
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/pgp.dart';
+import 'package:klavidor_core/crypto/keys/pgp.dart';
 import 'package:test/test.dart';
 
 import 'decrypt_test.dart' show throwsProblem;

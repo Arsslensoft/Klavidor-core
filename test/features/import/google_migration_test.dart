@@ -1,9 +1,9 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/import/formats/google_migration.dart';
-import 'package:kemlock_core/features/import/importers.dart';
-import 'package:kemlock_core/models/otp_account.dart';
+import 'package:klavidor_core/features/import/formats/google_migration.dart';
+import 'package:klavidor_core/features/import/importers.dart';
+import 'package:klavidor_core/models/otp_account.dart';
 import 'package:test/test.dart';
 
 OtpAccount _code(

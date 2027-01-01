@@ -3,9 +3,9 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/crypto/kdf.dart';
-import 'package:kemlock_core/crypto/pbkdf2.dart';
-import 'package:kemlock_core/crypto/scrypt.dart';
+import 'package:klavidor_core/crypto/kdf.dart';
+import 'package:klavidor_core/crypto/pbkdf2.dart';
+import 'package:klavidor_core/crypto/scrypt.dart';
 import 'package:test/test.dart';
 
 void main() {

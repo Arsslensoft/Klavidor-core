@@ -1,5 +1,5 @@
-import 'package:kemlock_core/features/spaces/space_contact.dart';
-import 'package:kemlock_core/features/spaces/space_state.dart';
+import 'package:klavidor_core/features/spaces/space_contact.dart';
+import 'package:klavidor_core/features/spaces/space_state.dart';
 import 'package:test/test.dart';
 
 import 'chain_kit.dart';

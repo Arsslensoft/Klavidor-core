@@ -12,9 +12,9 @@ library;
 // parameters, as the app does.
 import 'dart:io';
 
-import 'package:kemlock_core/models/key_account.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/vault/vault_export.dart';
+import 'package:klavidor_core/models/key_account.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/vault/vault_export.dart';
 import 'package:test/test.dart';
 
 /// The password of the encrypted fixture, also in the fixtures' README.

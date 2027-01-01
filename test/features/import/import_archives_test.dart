@@ -6,10 +6,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:kemlock_core/features/import/formats/import_extras.dart';
-import 'package:kemlock_core/features/import/import_file.dart';
-import 'package:kemlock_core/features/import/import_merge.dart' show ImportPreview;
-import 'package:kemlock_core/features/import/importers.dart';
+import 'package:klavidor_core/features/import/formats/import_extras.dart';
+import 'package:klavidor_core/features/import/import_file.dart';
+import 'package:klavidor_core/features/import/import_merge.dart' show ImportPreview;
+import 'package:klavidor_core/features/import/importers.dart';
 import 'package:test/test.dart';
 
 String _fixture(String name) => File('test/fixtures/import/managers/$name').readAsStringSync();

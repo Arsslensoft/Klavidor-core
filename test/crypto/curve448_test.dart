@@ -3,7 +3,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/crypto/curve448.dart';
+import 'package:klavidor_core/crypto/curve448.dart';
 import 'package:test/test.dart';
 
 import 'vectors.dart';

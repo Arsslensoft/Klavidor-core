@@ -3,11 +3,11 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/password_wrap.dart';
-import 'package:kemlock_core/crypto/account/secret_key.dart';
-import 'package:kemlock_core/crypto/opaque/opaque_client.dart';
-import 'package:kemlock_core/crypto/opaque/opaque_messages.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/password_wrap.dart';
+import 'package:klavidor_core/crypto/account/secret_key.dart';
+import 'package:klavidor_core/crypto/opaque/opaque_client.dart';
+import 'package:klavidor_core/crypto/opaque/opaque_messages.dart';
 import 'package:test/test.dart';
 
 import '../account/server_vectors.dart';

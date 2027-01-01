@@ -5,17 +5,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/crypto/keys/keys.dart' as crypto;
-import 'package:kemlock_core/crypto/p256.dart';
-import 'package:kemlock_core/features/import/formats/cxf.dart';
-import 'package:kemlock_core/features/import/formats/cxf_map.dart';
-import 'package:kemlock_core/features/import/formats/cxf_passkey.dart';
-import 'package:kemlock_core/features/import/formats/cxf_ssh_key.dart';
-import 'package:kemlock_core/features/import/formats/import_extras.dart';
-import 'package:kemlock_core/features/import/importers.dart';
-import 'package:kemlock_core/features/keys/key_bridge.dart';
-import 'package:kemlock_core/models/website_rule.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart' as crypto;
+import 'package:klavidor_core/crypto/p256.dart';
+import 'package:klavidor_core/features/import/formats/cxf.dart';
+import 'package:klavidor_core/features/import/formats/cxf_map.dart';
+import 'package:klavidor_core/features/import/formats/cxf_passkey.dart';
+import 'package:klavidor_core/features/import/formats/cxf_ssh_key.dart';
+import 'package:klavidor_core/features/import/formats/import_extras.dart';
+import 'package:klavidor_core/features/import/importers.dart';
+import 'package:klavidor_core/features/keys/key_bridge.dart';
+import 'package:klavidor_core/models/website_rule.dart';
 import 'package:test/test.dart';
 
 typedef Json = Map<String, Object?>;

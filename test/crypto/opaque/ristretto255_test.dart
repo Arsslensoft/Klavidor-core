@@ -5,9 +5,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/opaque/field25519.dart';
-import 'package:kemlock_core/crypto/opaque/ristretto255.dart';
-import 'package:kemlock_core/crypto/opaque/scalar25519.dart';
+import 'package:klavidor_core/crypto/opaque/field25519.dart';
+import 'package:klavidor_core/crypto/opaque/ristretto255.dart';
+import 'package:klavidor_core/crypto/opaque/scalar25519.dart';
 import 'package:test/test.dart';
 
 import '../vectors.dart';

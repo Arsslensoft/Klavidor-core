@@ -1,9 +1,9 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/sends/sends_recipient.dart';
-import 'package:kemlock_core/features/sends/sends_rules.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_sends_api.dart';
+import 'package:klavidor_core/features/sends/sends_recipient.dart';
+import 'package:klavidor_core/features/sends/sends_rules.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_sends_api.dart';
 import 'package:test/test.dart';
 
 void main() {

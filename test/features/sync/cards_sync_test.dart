@@ -3,11 +3,11 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/identity.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/payment_card.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/identity.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/payment_card.dart';
 import 'package:test/test.dart';
 
 import '../../compat/before_cards/sync_merge.dart' as before_cards;

@@ -1,8 +1,8 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/models/custom_field.dart';
-import 'package:kemlock_core/models/key_account.dart';
+import 'package:klavidor_core/models/custom_field.dart';
+import 'package:klavidor_core/models/key_account.dart';
 import 'package:test/test.dart';
 
 void main() {

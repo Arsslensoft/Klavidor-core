@@ -1,7 +1,7 @@
 @TestOn('vm')
 library;
 
-// The strings that kept the old name when Kemlock became Klavidor, in December 2026. Vaults, exports, sync files, stored
+// The strings that kept the old name when Klavidor became Klavidor, in December 2026. Vaults, exports, sync files, stored
 // settings, servers and signed-in devices hold them, so changing one locks people out of their data or breaks sign-in and
 // sync. The old name is written here in two halves, so that a search and replace over the repository changes the code and
 // not this list.
@@ -82,7 +82,7 @@ const _frozen = <String, List<String>>{
   'lib/features/spaces/space_chain.dart': ["'$_lower/v1/space-chain/link'"],
   'lib/features/spaces/space_seals.dart': ["'$_lower/v1/space-chain/seals'", "'$_lower/v1/space-chain/key-check'"],
   'lib/features/sync/attachment_sync.dart': ["'$_lower/v1/attachment-scope"],
-  'lib/features/sync/kemlock/km_phrase.dart': ["'$_lower approval v1'"],
+  'lib/features/sync/klavidor/km_phrase.dart': ["'$_lower approval v1'"],
   'lib/models/report_settings.dart': ["'$_lower-settings-v1|"],
   'lib/vault/key_unlock.dart': [
     "'$_title key unlock v1: key wrap'",
@@ -94,29 +94,29 @@ const _frozen = <String, List<String>>{
 
   // The Secret Key's QR payload and the sign-in callback
   'lib/crypto/account/emergency_sheet.dart': ["'$_lower-sk'", "'$_lower-sk://'"],
-  'lib/features/sync/kemlock/km_secret_key_entry.dart': ["'$_lower-sk://'"],
-  'lib/features/sync/kemlock/km_sso.dart': ["redirect.scheme != '$_lower'"],
-  'lib/features/sync/kemlock/km_webauthn_create.dart': ["'$_lower://sso'", "'$_lower-webauthn-result-v1'", "'$_lower-webauthn-result-v2'"],
+  'lib/features/sync/klavidor/km_secret_key_entry.dart': ["'$_lower-sk://'"],
+  'lib/features/sync/klavidor/km_sso.dart': ["redirect.scheme != '$_lower'"],
+  'lib/features/sync/klavidor/km_webauthn_create.dart': ["'$_lower://sso'", "'$_lower-webauthn-result-v1'", "'$_lower-webauthn-result-v2'"],
 
   // What the server says and the clients read
-  'lib/features/sync/kemlock/km_api.dart': ["'$_lower-server'", "'urn:$_lower:problem:'", "'x-$_lower-home'"],
+  'lib/features/sync/klavidor/km_api.dart': ["'$_lower-server'", "'urn:$_lower:problem:'", "'x-$_lower-home'"],
 
   // Names in stored settings, stored values and files
   'lib/features/import/formats/cxf_writer.dart': ["cxfExporterRpId = '$_lower.app'", "cxfDefaultAccountId = '$_lower'"],
   'lib/features/import/formats/dashlane_csv.dart': ["'${_lower}ImportBundle'"],
   'lib/features/reports/strength/strength_data.dart': ["'$_lower-strength-data'"],
-  'lib/features/sync/kemlock/km_cache.dart': ["'_${_lower}_'", "'_${_lower}_sent_'"],
-  'lib/features/sync/kemlock/km_files.dart': ["'${_lower}File'"],
-  'lib/features/sync/kemlock/km_move_record.dart': ["'backmycodes_${_lower}_move'"],
-  'lib/features/sync/kemlock/km_session.dart': [
+  'lib/features/sync/klavidor/km_cache.dart': ["'_${_lower}_'", "'_${_lower}_sent_'"],
+  'lib/features/sync/klavidor/km_files.dart': ["'${_lower}File'"],
+  'lib/features/sync/klavidor/km_move_record.dart': ["'backmycodes_${_lower}_move'"],
+  'lib/features/sync/klavidor/km_session.dart': [
     "'backmycodes_${_lower}_session'",
     "'backmycodes_${_lower}_account'",
     "'backmycodes_${_lower}_cache'",
   ],
-  'lib/features/sync/sync.dart': ["json['$_lower']", "'$_lower': ?", "kemlockScope = '$_lower'", "'$_lower-spaces'"],
+  'lib/features/sync/sync.dart': ["json['$_lower']", "'$_lower': ?", "klavidorScope = '$_lower'", "'$_lower-spaces'"],
   'lib/models/space_report_meta.dart': ["'$_lower-space-report-v1'"],
 
-  // What the move off Vaultwarden reads in items Kemlock wrote
+  // What the move off Vaultwarden reads in items Klavidor wrote
   'lib/features/sync/vaultwarden/vw_attachments.dart': ["'$_title attachment in Bitwarden'"],
   'lib/features/sync/vaultwarden/vw_formats.dart': [
     "fieldName = '$_title'",
@@ -125,7 +125,7 @@ const _frozen = <String, List<String>>{
     "['app'] != '$_title'",
   ],
 
-  // The `app` member of an export and a sync file, from the name before Kemlock
+  // The `app` member of an export and a sync file, from the name before Klavidor
   'lib/vault/vault_export.dart': ["formatAppName = 'BackMyCodes'"],
 };
 

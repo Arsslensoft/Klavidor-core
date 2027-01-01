@@ -5,10 +5,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/opaque/opaque_client.dart';
-import 'package:kemlock_core/crypto/opaque/opaque_messages.dart';
-import 'package:kemlock_core/crypto/opaque/ristretto255.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/opaque/opaque_client.dart';
+import 'package:klavidor_core/crypto/opaque/opaque_messages.dart';
+import 'package:klavidor_core/crypto/opaque/ristretto255.dart';
 import 'package:test/test.dart';
 
 import '../vectors.dart';
@@ -105,7 +105,7 @@ void main() {
     final v = vectors.first;
 
     test('uses the context "kemlock/v1/opaque"', () {
-      expect(kemlockOpaqueContext, 'kemlock/v1/opaque');
+      expect(klavidorOpaqueContext, 'kemlock/v1/opaque');
     });
 
     test('the context is in the transcript: the RFC KE2, made under "OPAQUE-POC", does not verify under it', () {

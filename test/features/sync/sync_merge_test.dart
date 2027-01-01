@@ -3,9 +3,9 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/backup_service.dart';
-import 'package:kemlock_core/models/otp_account.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/backup_service.dart';
+import 'package:klavidor_core/models/otp_account.dart';
 import 'package:test/test.dart';
 
 const now = 1_800_000_000_000;

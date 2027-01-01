@@ -1,7 +1,7 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/accounts/service_names.dart';
+import 'package:klavidor_core/features/accounts/service_names.dart';
 import 'package:test/test.dart';
 
 // Characters outside ASCII are written as escapes, so no editor can normalize them away.

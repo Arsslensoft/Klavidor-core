@@ -3,10 +3,10 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/manifest.dart';
-import 'package:kemlock_core/crypto/account/sig2.dart';
-import 'package:kemlock_core/features/spaces/space_manifest.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/manifest.dart';
+import 'package:klavidor_core/crypto/account/sig2.dart';
+import 'package:klavidor_core/features/spaces/space_manifest.dart';
 import 'package:test/test.dart';
 
 import 'chain_kit.dart';

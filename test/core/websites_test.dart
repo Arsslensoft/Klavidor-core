@@ -1,7 +1,7 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/core/websites.dart';
+import 'package:klavidor_core/core/websites.dart';
 import 'package:test/test.dart';
 
 String _chars(List<int> codePoints) => String.fromCharCodes(codePoints);

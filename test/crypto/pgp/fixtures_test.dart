@@ -10,7 +10,7 @@ import 'package:test/test.dart';
 
 import 'fixtures.dart';
 
-final _fileName = RegExp(r'`((?:gnupg/|kemlock/)?[A-Za-z0-9][A-Za-z0-9._-]*\.(?:asc|gpg|sig|txt))`');
+final _fileName = RegExp(r'`((?:gnupg/|klavidor/)?[A-Za-z0-9][A-Za-z0-9._-]*\.(?:asc|gpg|sig|txt))`');
 
 List<String> _named(String notes, String folder) => [
   for (final match in _fileName.allMatches(File('test/fixtures/pgp/$notes').readAsStringSync())) '$folder${match.group(1)}',
@@ -23,7 +23,7 @@ void main() {
     expect(files.where((f) => f.startsWith('rfc9580/')), hasLength(6));
     expect(files.where((f) => f.startsWith('gnupg/')).length, greaterThan(60));
     // Nothing in the folders is left unexplained
-    for (final folder in ['rfc9580', 'gnupg', 'kemlock']) {
+    for (final folder in ['rfc9580', 'gnupg', 'klavidor']) {
       for (final file in Directory('test/fixtures/pgp/$folder').listSync().whereType<File>()) {
         final name = '$folder/${file.uri.pathSegments.last}';
         if (name.endsWith('NOTES.md')) continue;

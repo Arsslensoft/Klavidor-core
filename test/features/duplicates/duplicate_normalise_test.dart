@@ -1,7 +1,7 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/duplicates/duplicate_normalise.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_normalise.dart';
 import 'package:test/test.dart';
 
 // The plan's design 3: what is made equal before values are matched or tagged

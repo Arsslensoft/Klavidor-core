@@ -1,8 +1,8 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/generator/generator.dart';
-import 'package:kemlock_core/features/generator/username_generator.dart';
+import 'package:klavidor_core/features/generator/generator.dart';
+import 'package:klavidor_core/features/generator/username_generator.dart';
 import 'package:test/test.dart';
 
 const _words = ['alpha', 'bravo', 'charlie', 'delta'];

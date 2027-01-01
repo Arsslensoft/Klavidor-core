@@ -3,18 +3,18 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/crypto/keys/keys.dart' as crypto;
-import 'package:kemlock_core/crypto/keys/keys.dart' show unionPublicKeys;
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/contact.dart';
-import 'package:kemlock_core/models/item_history.dart';
-import 'package:kemlock_core/models/key_account.dart';
-import 'package:kemlock_core/models/passkey.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/vault_entry.dart';
-import 'package:kemlock_core/models/vault_key.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart' as crypto;
+import 'package:klavidor_core/crypto/keys/keys.dart' show unionPublicKeys;
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/contact.dart';
+import 'package:klavidor_core/models/item_history.dart';
+import 'package:klavidor_core/models/key_account.dart';
+import 'package:klavidor_core/models/passkey.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/vault_entry.dart';
+import 'package:klavidor_core/models/vault_key.dart';
 import 'package:test/test.dart';
 
 import '../contacts/contacts_kit.dart';

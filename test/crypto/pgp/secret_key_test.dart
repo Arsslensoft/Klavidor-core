@@ -7,20 +7,20 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as hash;
-import 'package:kemlock_core/crypto/keys/algorithms.dart';
-import 'package:kemlock_core/crypto/keys/der.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/ecdh.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/modes.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/packets.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/pgp_error.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/rsa.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/s2k.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/secret_key.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/stream.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/writer.dart';
-import 'package:kemlock_core/crypto/ml_dsa.dart';
-import 'package:kemlock_core/crypto/ml_kem.dart';
+import 'package:klavidor_core/crypto/keys/algorithms.dart';
+import 'package:klavidor_core/crypto/keys/der.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/ecdh.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/modes.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/packets.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/pgp_error.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/rsa.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/s2k.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/secret_key.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/stream.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/writer.dart';
+import 'package:klavidor_core/crypto/ml_dsa.dart';
+import 'package:klavidor_core/crypto/ml_kem.dart';
 import 'package:pointycastle/export.dart' as pc;
 import 'package:test/test.dart';
 
@@ -101,8 +101,8 @@ void main() {
     for (final (name, key, kinds) in [
       ('gnupg/ed25519.secret.gpg', () => Keys.ed, [Ed25519Secret, X25519Secret]),
       ('gnupg/rsa3072.secret.gpg', () => Keys.rsa, [RsaSecret, RsaSecret]),
-      ('kemlock/pgp-ed25519.unprotected.asc', () => Keys.kemlockEd, [Ed25519Secret, X25519Secret]),
-      ('kemlock/pgp-rsa4096.unprotected.asc', () => Keys.kemlockRsa, [RsaSecret, RsaSecret]),
+      ('klavidor/pgp-ed25519.unprotected.asc', () => Keys.klavidorEd, [Ed25519Secret, X25519Secret]),
+      ('klavidor/pgp-rsa4096.unprotected.asc', () => Keys.klavidorRsa, [RsaSecret, RsaSecret]),
       ('rfc9580/v6-secret.asc', () => Keys.v6, [Ed25519Secret, X25519Secret]),
       ('pgp/gnupg/signing-subkey.secret.asc', () => Keys.signingSubkey, [Ed25519Secret, Ed25519Secret, X25519Secret]),
       ('pgp/gnupg/rsa1024.secret.asc', () => Keys.rsa1024, [RsaSecret, RsaSecret]),
@@ -163,8 +163,8 @@ void main() {
 
     test('the keys Klavidor exports (usage 254, AES-256, SHA-256) unlock to their unprotected twins', () async {
       for (final name in ['pgp-ed25519', 'pgp-rsa4096']) {
-        final locked = _keyPackets(binaryKey('keys/kemlock/$name.secret.asc'));
-        final plain = _keyPackets(binaryKey('keys/kemlock/$name.unprotected.asc'));
+        final locked = _keyPackets(binaryKey('keys/klavidor/$name.secret.asc'));
+        final plain = _keyPackets(binaryKey('keys/klavidor/$name.unprotected.asc'));
         expect(locked, hasLength(2));
         for (final (i, packet) in locked.indexed) {
           expect(packet.packet.body.sublist(packet.publicBody.length, packet.publicBody.length + 4), [254, 9, 3, 8]);

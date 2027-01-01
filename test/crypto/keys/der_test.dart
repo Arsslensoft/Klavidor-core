@@ -3,8 +3,8 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/der.dart';
-import 'package:kemlock_core/crypto/keys/key_error.dart';
+import 'package:klavidor_core/crypto/keys/der.dart';
+import 'package:klavidor_core/crypto/keys/key_error.dart';
 import 'package:test/test.dart';
 
 Uint8List _hex(String hex) {

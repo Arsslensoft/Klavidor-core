@@ -5,16 +5,16 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/account/dedup.dart';
-import 'package:kemlock_core/features/duplicates/dedup_cache.dart';
-import 'package:kemlock_core/features/duplicates/dedup_tagger.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_matcher.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_merge.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_rules.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_tags.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_view.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/vault_file.dart';
+import 'package:klavidor_core/crypto/account/dedup.dart';
+import 'package:klavidor_core/features/duplicates/dedup_cache.dart';
+import 'package:klavidor_core/features/duplicates/dedup_tagger.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_matcher.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_merge.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_rules.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_tags.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_view.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/vault_file.dart';
 import 'package:test/test.dart';
 
 const _hash = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';

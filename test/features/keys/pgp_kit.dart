@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:kemlock_core/crypto/keys/keys.dart' as crypto;
-import 'package:kemlock_core/features/keys/key_bridge.dart';
-import 'package:kemlock_core/models/vault_key.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart' as crypto;
+import 'package:klavidor_core/features/keys/key_bridge.dart';
+import 'package:klavidor_core/models/vault_key.dart';
 
 /// The PGP key in [path] under test/fixtures/keys, as the vault keeps it
 /// once imported: the `signing-subkey` key of `gnupg/editing` by default,

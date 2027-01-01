@@ -7,16 +7,16 @@ library;
 // no secret.
 import 'dart:io';
 
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/crypto/keys/keys.dart' as keys;
-import 'package:kemlock_core/crypto/keys/openpgp/armor.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/writer.dart' show cardStubSerials;
-import 'package:kemlock_core/crypto/keys/pem.dart';
-import 'package:kemlock_core/features/sync/sync_crypto.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/features/sync/vaultwarden/vw_formats.dart';
-import 'package:kemlock_core/features/sync/vaultwarden/vw_items.dart';
-import 'package:kemlock_core/models/vault_key.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart' as keys;
+import 'package:klavidor_core/crypto/keys/openpgp/armor.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/writer.dart' show cardStubSerials;
+import 'package:klavidor_core/crypto/keys/pem.dart';
+import 'package:klavidor_core/features/sync/sync_crypto.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/features/sync/vaultwarden/vw_formats.dart';
+import 'package:klavidor_core/features/sync/vaultwarden/vw_items.dart';
+import 'package:klavidor_core/models/vault_key.dart';
 import 'package:test/test.dart';
 
 import 'vaultwarden/vw_writer.dart';

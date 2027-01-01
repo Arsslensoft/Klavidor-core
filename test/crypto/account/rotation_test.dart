@@ -9,21 +9,21 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
-import 'package:kemlock_core/crypto/account/bundle.dart';
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/kem1.dart';
-import 'package:kemlock_core/crypto/account/keys.dart';
-import 'package:kemlock_core/crypto/account/kx1.dart';
-import 'package:kemlock_core/crypto/account/password_wrap.dart';
-import 'package:kemlock_core/crypto/account/prf_wrap.dart';
-import 'package:kemlock_core/crypto/account/private_keys.dart';
-import 'package:kemlock_core/crypto/account/recovery_kit.dart';
-import 'package:kemlock_core/crypto/account/rotation.dart';
-import 'package:kemlock_core/crypto/account/sig1.dart';
-import 'package:kemlock_core/crypto/account/sig2.dart';
-import 'package:kemlock_core/crypto/aes_gcm.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/crypto/hkdf.dart';
+import 'package:klavidor_core/crypto/account/bundle.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/kem1.dart';
+import 'package:klavidor_core/crypto/account/keys.dart';
+import 'package:klavidor_core/crypto/account/kx1.dart';
+import 'package:klavidor_core/crypto/account/password_wrap.dart';
+import 'package:klavidor_core/crypto/account/prf_wrap.dart';
+import 'package:klavidor_core/crypto/account/private_keys.dart';
+import 'package:klavidor_core/crypto/account/recovery_kit.dart';
+import 'package:klavidor_core/crypto/account/rotation.dart';
+import 'package:klavidor_core/crypto/account/sig1.dart';
+import 'package:klavidor_core/crypto/account/sig2.dart';
+import 'package:klavidor_core/crypto/aes_gcm.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/hkdf.dart';
 import 'package:test/test.dart';
 
 Uint8List _hex(Object? text) {

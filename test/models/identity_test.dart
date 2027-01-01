@@ -3,7 +3,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/models/identity.dart';
+import 'package:klavidor_core/models/identity.dart';
 import 'package:test/test.dart';
 
 void main() {

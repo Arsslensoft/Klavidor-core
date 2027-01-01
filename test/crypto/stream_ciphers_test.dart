@@ -4,7 +4,7 @@ library;
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart' as c;
-import 'package:kemlock_core/crypto/stream_ciphers.dart';
+import 'package:klavidor_core/crypto/stream_ciphers.dart';
 import 'package:pointycastle/export.dart' as pc;
 import 'package:test/test.dart';
 

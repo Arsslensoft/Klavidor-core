@@ -1,12 +1,12 @@
 # Security reports: the shared contract
 
-This is the contract between kemlock-core (Dart), the Klavidor app and browser extension (both on core),
+This is the contract between klavidor-core (Dart), the Klavidor app and browser extension (both on core),
 the Klavidor Server web vault (TypeScript) and Amethystora Vault (Rust). Each of them computes the
 same findings from the same input. `test/vectors/reports/*.json` are the shared test vectors, and every
 implementation runs them. When this file and an implementation disagree, this file wins. A change here
 needs a new vector and has to land in every implementation.
 
-The owner's plan is `kemlock-security-reports-plan-2026-12-05.md`. Its item numbers are quoted below as
+The owner's plan is `klavidor-security-reports-plan-2026-12-05.md`. Its item numbers are quoted below as
 "plan 7", for example.
 
 ## 1. Engine shape
@@ -25,15 +25,15 @@ edited, still hold. Whatever `phase` a vector file declares, its `input` and `ex
 Every vector file of `test/vectors/reports/phase1` and `phase2` has a header with a `format`, a `version`, a `phase` and a `check`, and
 its `cases`, each with a unique `name`. A runner reads the `format` first and runs only the files it knows:
 
-- **`kemlock-report-vectors`** files hold engine vectors: each case has an `input` (a `ReportInput`) and the `expected` result. A runner
+- **`klavidor-report-vectors`** files hold engine vectors: each case has an `input` (a `ReportInput`) and the `expected` result. A runner
   also runs each case once more with `logins` and `expiring` reversed, since the order of either changes nothing. A file whose header
   has `"orderSensitive": true` is the exception: its cases are run in the order written and never reversed. They exist for the rules
   that depend on the order of `expiring`, namely that the first accepted entry of an id counts and that an ignored entry never takes
   the id (§2). Absent or `false` means the file is reversed as before.
-- **`kemlock-report-link-vectors`** (`phase2/links.json`, `check` `links`): each case has a `host` and an `expected` object with
+- **`klavidor-report-link-vectors`** (`phase2/links.json`, `check` `links`): each case has a `host` and an `expected` object with
   `publicHostname`, `changePasswordUrl` and `siteUrl`, each a string or null (§4, "Change-password links"). The host is passed as
   written, with no trimming.
-- **`kemlock-report-builder-vectors`** (`phase2/dated_builder.json`, `check` `dated_builder`): each case has a `kind` and the
+- **`klavidor-report-builder-vectors`** (`phase2/dated_builder.json`, `check` `dated_builder`): each case has a `kind` and the
   builder's input, and `expected` has what the client's builder must give (§2, `ReportDated`):
   - `date`: `input.text` (a string or null), `expected.expiresAt` (an integer or null);
   - `card`: `input.expMonth` and `input.expYear` (integers or null), `expected.expiresAt`;
@@ -432,7 +432,7 @@ Its body:
   written until the person changes a setting.
 - **Per-device confirmation (plan 1):** before a device makes its first Pwned Passwords request with
   the synced `leakCheck` on, it needs the person's local confirmation. The decision is stored
-  device-locally, under the key `kemlock_report_leakcheck_confirm` (`backmycodes_report_leakcheck_confirm` in core), as JSON
+  device-locally, under the key `klavidor_report_leakcheck_confirm` (`backmycodes_report_leakcheck_confirm` in core), as JSON
   `{"choice": "confirmed" | "declined", "stamp": <int>}`. It is never synced. `stamp` is `settings.leakCheck.changedAt` at the
   moment of the answer.
   - **The stored choice** is the answer only when `stamp` equals the current `leakCheck.changedAt` and `leakCheck.value` is true;
@@ -487,7 +487,7 @@ Attribution shown under the reports:
 - "Breach data: Have I Been Pwned (CC BY 4.0)", with a link to https://haveibeenpwned.com.
 - "Data sourced from 2FA Directory by 2factorauth".
 
-## 9. Server routes (kemlock-server)
+## 9. Server routes (klavidor-server)
 
 All the routes need a signed-in account (the usual `/kem` auth) and return `Cache-Control: no-store`.
 
@@ -527,7 +527,7 @@ All the routes need a signed-in account (the usual `/kem` auth) and return `Cach
     the server release, which is the same files as core's `data/reports`.
 - **Admin settings** (the `DEFINITIONS` table), in a new group `reports`:
   - `breach_lookup_enabled`: bool, default false;
-  - `hibp_api_key`: Secret, env `KEMLOCK_HIBP_API_KEY`, never returned;
+  - `hibp_api_key`: Secret, env `KLAVIDOR_HIBP_API_KEY`, never returned;
   - `breach_lookup_vault_emails`: bool, default false;
   - `report_lists_fetch`: bool, default false.
 
@@ -627,7 +627,7 @@ server's own description is its `docs/security-reports.md`.
 
 `PUT report-meta` is refused with `409 stale-revision` (`currentRevision`), `409 stale-key-version` (`currentKeyVersion`), `423
 space-keys-pending`, `403` (not an Owner or Admin) and `400` (not base64url, empty, over 64 KiB, an unknown field). Core's client is
-`KmSpaceReportsApi` (`lib/features/sync/kemlock/km_space_reports_api.dart`), whose `putReportMeta` gives the three refusals that are
+`KmSpaceReportsApi` (`lib/features/sync/klavidor/km_space_reports_api.dart`), whose `putReportMeta` gives the three refusals that are
 about the data as results.
 
 **Replicated spaces: the stores live at the home only.** The change-password requests and the sealed report data are kept at the

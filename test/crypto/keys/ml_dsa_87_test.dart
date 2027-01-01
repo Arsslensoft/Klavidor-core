@@ -5,8 +5,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/der.dart';
-import 'package:kemlock_core/crypto/ml_dsa.dart';
+import 'package:klavidor_core/crypto/keys/der.dart';
+import 'package:klavidor_core/crypto/ml_dsa.dart';
 import 'package:test/test.dart';
 
 import '../vectors.dart';

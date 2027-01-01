@@ -4,9 +4,9 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/reports/report_engine.dart';
-import 'package:kemlock_core/features/reports/report_types.dart';
-import 'package:kemlock_core/features/reports/strength/strength.dart';
+import 'package:klavidor_core/features/reports/report_engine.dart';
+import 'package:klavidor_core/features/reports/report_types.dart';
+import 'package:klavidor_core/features/reports/strength/strength.dart';
 import 'package:test/test.dart';
 
 const _dirs = ['test/vectors/reports/phase1', 'test/vectors/reports/phase2'];

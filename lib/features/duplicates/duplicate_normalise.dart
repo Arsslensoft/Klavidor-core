@@ -1,6 +1,6 @@
 // How values are normalised before they are matched or tagged (the
 // add-duplicate-cleaner plan, design 3). Pure Dart, no Flutter, so it moves
-// into `kemlock_core` unchanged, and the server's web vault can make the
+// into `klavidor_core` unchanged, and the server's web vault can make the
 // same bytes.
 import 'dart:convert';
 

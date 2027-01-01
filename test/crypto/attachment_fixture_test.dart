@@ -6,8 +6,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:kemlock_core/crypto/attachment_format.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/attachment_format.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
 import 'package:test/test.dart';
 
 /// The KMA1 files in test/fixtures/attachments were written once, when the

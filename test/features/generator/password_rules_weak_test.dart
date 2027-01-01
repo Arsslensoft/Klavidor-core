@@ -3,8 +3,8 @@ library;
 
 // A page names its password rules, so rules that would leave a password easy to guess are not followed, and a custom set can't carry
 // control or invisible characters.
-import 'package:kemlock_core/features/generator/generator.dart';
-import 'package:kemlock_core/features/generator/password_rules.dart';
+import 'package:klavidor_core/features/generator/generator.dart';
+import 'package:klavidor_core/features/generator/password_rules.dart';
 import 'package:test/test.dart';
 
 void main() {

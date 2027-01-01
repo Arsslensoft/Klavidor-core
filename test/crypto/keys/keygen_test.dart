@@ -5,13 +5,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart' as c;
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/crypto/keys/algorithms.dart';
-import 'package:kemlock_core/crypto/keys/der.dart';
-import 'package:kemlock_core/crypto/keys/keys.dart';
-import 'package:kemlock_core/crypto/keys/pkcs8.dart';
-import 'package:kemlock_core/crypto/ml_dsa.dart';
-import 'package:kemlock_core/crypto/ml_kem.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/keys/algorithms.dart';
+import 'package:klavidor_core/crypto/keys/der.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart';
+import 'package:klavidor_core/crypto/keys/pkcs8.dart';
+import 'package:klavidor_core/crypto/ml_dsa.dart';
+import 'package:klavidor_core/crypto/ml_kem.dart';
 import 'package:pointycastle/export.dart' as pc;
 import 'package:test/test.dart';
 

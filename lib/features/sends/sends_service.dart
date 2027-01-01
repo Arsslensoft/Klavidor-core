@@ -22,11 +22,11 @@ import '../../crypto/account/argon2id.dart';
 import '../../crypto/account/encoding.dart';
 import '../../crypto/account/send.dart';
 import '../../models/secure_note.dart' show attachmentSizeLimit;
-import '../sync/kemlock/km_account.dart';
-import '../sync/kemlock/km_api.dart';
-import '../sync/kemlock/km_host.dart';
-import '../sync/kemlock/km_models.dart';
-import '../sync/kemlock/km_sends_api.dart';
+import '../sync/klavidor/km_account.dart';
+import '../sync/klavidor/km_api.dart';
+import '../sync/klavidor/km_host.dart';
+import '../sync/klavidor/km_models.dart';
+import '../sync/klavidor/km_sends_api.dart';
 import 'send_link.dart';
 
 /// The largest file a Send is made from, the app's attachment limit.
@@ -284,7 +284,7 @@ class SendsService {
   SendsService({required this.host, required this.target, this.clock = DateTime.now, this.proofRunner = isolateArgon2id});
 
   final KmHost host;
-  final KemlockTarget target;
+  final KlavidorTarget target;
   final DateTime Function() clock;
 
   /// Runs Argon2id for the password proof, [isolateArgon2id] by default.

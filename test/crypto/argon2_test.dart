@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart' as c;
 import 'package:cryptography/dart.dart' as cd;
-import 'package:kemlock_core/crypto/argon2.dart';
+import 'package:klavidor_core/crypto/argon2.dart';
 import 'package:test/test.dart';
 
 import 'vectors.dart';

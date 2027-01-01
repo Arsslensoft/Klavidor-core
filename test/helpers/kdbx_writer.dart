@@ -9,7 +9,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as hash;
 import 'package:cryptography/cryptography.dart' as c;
 import 'package:cryptography/dart.dart' as cd;
-import 'package:kemlock_core/crypto/argon2.dart';
+import 'package:klavidor_core/crypto/argon2.dart';
 import 'package:pointycastle/export.dart' as pc;
 
 enum TestCipher { aes, chaCha20 }

@@ -5,18 +5,18 @@ library;
 // deleting an entry does to the links that named it.
 import 'dart:convert';
 
-import 'package:kemlock_core/features/duplicates/dedup_cache.dart' show vaultSlot;
-import 'package:kemlock_core/features/duplicates/dedup_tagger.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_merge.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/custom_field.dart';
-import 'package:kemlock_core/models/item_link.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/payment_card.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/vault_entry.dart';
-import 'package:kemlock_core/vault/item_links.dart';
+import 'package:klavidor_core/features/duplicates/dedup_cache.dart' show vaultSlot;
+import 'package:klavidor_core/features/duplicates/dedup_tagger.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_merge.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/custom_field.dart';
+import 'package:klavidor_core/models/item_link.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/payment_card.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/vault_entry.dart';
+import 'package:klavidor_core/vault/item_links.dart';
 import 'package:test/test.dart';
 
 const _l1 = 'aaaaaaaa-0000-4000-8000-000000000001';

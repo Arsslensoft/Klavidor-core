@@ -44,7 +44,7 @@ exact container could not be verified, so the caller asks for the unencrypted ex
 
 `openImportFile` hands the text of the file inside another manager's zip to `detectImport`: `export.data` (1PUX), `data.json` (Proton
 Pass, and Bitwarden's zip export, whose attachments are not read), or every `.csv` of a Dashlane zip as one bundle,
-`{"kemlockImportBundle": "dashlane", "files": {"credentials.csv": "..."}}`, an in-memory envelope that is never written. Entries are
+`{"klavidorImportBundle": "dashlane", "files": {"credentials.csv": "..."}}`, an in-memory envelope that is never written. Entries are
 read with the size limits of `readArchiveEntry`. A zip with `export.json` is Klavidor's own and is read as before.
 
 `readImport(text, detected, {password, csvMapping})` is the call for a host: every source above comes back as an `ImportPreview`. For a

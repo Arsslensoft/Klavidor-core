@@ -4,10 +4,10 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/features/import/formats/keepass/keepass_import.dart';
-import 'package:kemlock_core/models/custom_field.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
+import 'package:klavidor_core/features/import/formats/keepass/keepass_import.dart';
+import 'package:klavidor_core/models/custom_field.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
 import 'package:test/test.dart';
 
 import '../../../helpers/kdbx_writer.dart';

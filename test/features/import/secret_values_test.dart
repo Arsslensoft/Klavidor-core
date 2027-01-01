@@ -5,9 +5,9 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/import/importers.dart';
-import 'package:kemlock_core/features/import/password_managers.dart';
-import 'package:kemlock_core/models/custom_field.dart';
+import 'package:klavidor_core/features/import/importers.dart';
+import 'package:klavidor_core/features/import/password_managers.dart';
+import 'package:klavidor_core/models/custom_field.dart';
 import 'package:test/test.dart';
 
 String _fixture(String name) => File('test/fixtures/import/managers/$name').readAsStringSync();

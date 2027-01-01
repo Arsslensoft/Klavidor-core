@@ -4,9 +4,9 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/manifest.dart';
-import 'package:kemlock_core/crypto/account/manifest_compare.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/manifest.dart';
+import 'package:klavidor_core/crypto/account/manifest_compare.dart';
 import 'package:test/test.dart';
 
 Uint8List _id(int last) => Uint8List.fromList([...List.filled(15, 0x10), last]);

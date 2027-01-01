@@ -5,13 +5,13 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/attachment_format.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/features/import/import_merge.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/vault_file.dart';
-import 'package:kemlock_core/vault/attachment_seal.dart';
-import 'package:kemlock_core/vault/vault_export.dart';
+import 'package:klavidor_core/crypto/attachment_format.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/features/import/import_merge.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/vault_file.dart';
+import 'package:klavidor_core/vault/attachment_seal.dart';
+import 'package:klavidor_core/vault/vault_export.dart';
 import 'package:test/test.dart';
 
 const _lease = VaultFile(

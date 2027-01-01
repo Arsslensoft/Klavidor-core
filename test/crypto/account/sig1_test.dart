@@ -5,9 +5,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart' as c;
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/sig1.dart';
-import 'package:kemlock_core/crypto/ml_dsa.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/sig1.dart';
+import 'package:klavidor_core/crypto/ml_dsa.dart';
 import 'package:test/test.dart';
 
 /// `m' = "kemlock/v1/sig1" || lp(context) || lp(message)`, built here from

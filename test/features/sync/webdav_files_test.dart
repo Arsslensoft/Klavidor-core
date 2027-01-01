@@ -6,7 +6,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:kemlock_core/features/sync/webdav.dart';
+import 'package:klavidor_core/features/sync/webdav.dart';
 import 'package:test/test.dart';
 
 import 'fake_webdav.dart';

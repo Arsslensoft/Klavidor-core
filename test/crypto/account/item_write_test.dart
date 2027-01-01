@@ -5,9 +5,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/item_write.dart';
-import 'package:kemlock_core/crypto/account/sig1.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/item_write.dart';
+import 'package:klavidor_core/crypto/account/sig1.dart';
 import 'package:test/test.dart';
 
 import '../vectors.dart';

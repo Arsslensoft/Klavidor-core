@@ -149,7 +149,7 @@ jobs:
             printf '\n---\n\n'
             printf 'This release has no files to download: Klavidor-core is used as a git dependency pinned to a commit.\n'
             printf 'To use it, pin this commit in `pubspec.yaml`:\n\n'
-            printf '```yaml\nkemlock_core:\n  git:\n    url: https://github.com/%s.git\n    ref: %s\n```\n' "${REPO}" "${sha}"
+            printf '```yaml\nklavidor_core:\n  git:\n    url: https://github.com/%s.git\n    ref: %s\n```\n' "${REPO}" "${sha}"
           } >> "${RUNNER_TEMP}/notes.md"
 
       # A release that is there already (a run started over) is left as it is

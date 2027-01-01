@@ -4,27 +4,27 @@ library;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as hash;
-import 'package:kemlock_core/crypto/keys/keys.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/armor.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/packets.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/pgp_error.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/secret_key.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/signatures.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/writer.dart';
-import 'package:kemlock_core/crypto/keys/pem.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/armor.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/packets.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/pgp_error.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/secret_key.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/signatures.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/writer.dart';
+import 'package:klavidor_core/crypto/keys/pem.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';
 
-// kemlock/pgp-*.asc are keys Klavidor generated (tool/keys/write_samples.dart)
+// klavidor/pgp-*.asc are keys Klavidor generated (tool/keys/write_samples.dart)
 // that GnuPG 2.5.24 imported with all signatures good (NOTES.md), and
 // tool/keys/gnupg_check.sh does the same for freshly generated keys.
 
 const _passphrase = 'fixture passphrase';
 
 /// The version 4 key types the generate sheet had before the post-quantum
-/// ones, whose fixtures are `kemlock/pgp-<name>.*`.
+/// ones, whose fixtures are `klavidor/pgp-<name>.*`.
 const _classic = [PgpKeyType.ed25519, PgpKeyType.rsa4096];
 
 /// The packets of a binary key.
@@ -131,14 +131,14 @@ void main() {
 
     test('of the keys Klavidor generated that GnuPG imported (NOTES.md)', () async {
       for (final type in _classic) {
-        expect(await verifyPgpSelfSignatures(_armored(keyFixtureText('kemlock/pgp-${type.name}.public.asc'))), isTrue);
-        expect(await verifyPgpSelfSignatures(_armored(keyFixtureText('kemlock/pgp-${type.name}.secret.asc'))), isTrue);
+        expect(await verifyPgpSelfSignatures(_armored(keyFixtureText('klavidor/pgp-${type.name}.public.asc'))), isTrue);
+        expect(await verifyPgpSelfSignatures(_armored(keyFixtureText('klavidor/pgp-${type.name}.secret.asc'))), isTrue);
       }
     });
 
     test('and finds a signature that was changed, or a user ID that was', () async {
       for (final type in _classic) {
-        final data = _armored(keyFixtureText('kemlock/pgp-${type.name}.public.asc'));
+        final data = _armored(keyFixtureText('klavidor/pgp-${type.name}.public.asc'));
         final packets = readPackets(data);
         // The last byte of the certification's signature.
         final certification = packets.firstWhere((p) => p.tag == PgpTag.signature);
@@ -155,7 +155,7 @@ void main() {
 
   group('exports', () {
     test('a generated key protected with the passphrase, which opens to the same secret parts', () async {
-      final key = await readPrivateKey(keyFixtureText('kemlock/pgp-ed25519.unprotected.asc'));
+      final key = await readPrivateKey(keyFixtureText('klavidor/pgp-ed25519.unprotected.asc'));
       final exported = exportPgpSecretKey(key, passphrase: 'another passphrase');
       final protected = await readPrivateKey(exported);
       expect(protected.pgp!.protected, isTrue);
@@ -170,12 +170,12 @@ void main() {
 
     test('the secret keys GnuPG imported with the passphrase (NOTES.md) open to the unprotected ones', () async {
       for (final type in _classic) {
-        final unprotected = _armored(keyFixtureText('kemlock/pgp-${type.name}.unprotected.asc'));
+        final unprotected = _armored(keyFixtureText('klavidor/pgp-${type.name}.unprotected.asc'));
         final plain = [
           for (final p in readPackets(unprotected))
             if (p.tag == PgpTag.secretKey || p.tag == PgpTag.secretSubkey) parseKeyPacket(p).plainSecret!,
         ];
-        expect(_openProtected(_armored(keyFixtureText('kemlock/pgp-${type.name}.secret.asc')), _passphrase), plain, reason: type.name);
+        expect(_openProtected(_armored(keyFixtureText('klavidor/pgp-${type.name}.secret.asc')), _passphrase), plain, reason: type.name);
       }
     });
 
@@ -200,13 +200,13 @@ void main() {
     });
 
     test('without a passphrase, unprotected', () async {
-      final key = await readPrivateKey(keyFixtureText('kemlock/pgp-rsa4096.unprotected.asc'));
+      final key = await readPrivateKey(keyFixtureText('klavidor/pgp-rsa4096.unprotected.asc'));
       expect(_armored(exportPgpSecretKey(key)), key.private);
     });
 
     test('one secret subkey packet protected on its own, in its header format, opens with the passphrase', () async {
       for (final path in [
-        'kemlock/pgp-ed25519.unprotected.asc',
+        'klavidor/pgp-ed25519.unprotected.asc',
         'gnupg/editing/signing-subkey.secret.asc',
         'other/editing/direct-key.secret.asc',
       ]) {
@@ -337,11 +337,11 @@ void main() {
     });
 
     test('the standard key fixture reads, verifies, and is armored without the CRC line', () async {
-      final key = await readPrivateKey(keyFixtureText('kemlock/pgp-pq-standard.unprotected.asc'));
+      final key = await readPrivateKey(keyFixtureText('klavidor/pgp-pq-standard.unprotected.asc'));
       expect(key.pgp!.primary.algorithm, 'mld65');
       expect(key.pgp!.subkeys.single.algorithm, 'mlk768');
       expect(await verifyPgpSelfSignatures(key.private), isTrue);
-      final text = keyFixtureText('kemlock/pgp-pq-standard.public.asc');
+      final text = keyFixtureText('klavidor/pgp-pq-standard.public.asc');
       expect(text, isNot(contains(RegExp(r'^=', multiLine: true))));
       expect(_armored(text), key.public);
       expect(publicKeyPem(key), text);
@@ -392,7 +392,7 @@ void main() {
       }
 
       expect(tokens(ourSub.agentKey!).take(12).toList(), tokens(theirSub.agentKey!).take(12).toList());
-      expect(await verifyPgpSelfSignatures(_armored(keyFixtureText('kemlock/pgp-pq-gnupg.public.asc'))), isTrue);
+      expect(await verifyPgpSelfSignatures(_armored(keyFixtureText('klavidor/pgp-pq-gnupg.public.asc'))), isTrue);
     });
 
     for (final type in PgpKeyType.values) {
@@ -409,7 +409,7 @@ void main() {
 
     test('a request without an expiry writes the bytes it wrote before, given the same randomness', () async {
       for (final type in _classic) {
-        final fixture = _armored(keyFixtureText('kemlock/pgp-${type.name}.unprotected.asc'));
+        final fixture = _armored(keyFixtureText('klavidor/pgp-${type.name}.unprotected.asc'));
         final packets = _keyPackets(fixture);
         final secrets = [for (final p in packets) unlockSecretKey(p)];
         final bytes = <Uint8List>[

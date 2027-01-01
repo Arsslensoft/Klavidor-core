@@ -5,10 +5,10 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/account/argon2id.dart';
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/send.dart';
-import 'package:kemlock_core/crypto/attachment_format.dart';
+import 'package:klavidor_core/crypto/account/argon2id.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/send.dart';
+import 'package:klavidor_core/crypto/attachment_format.dart';
 import 'package:test/test.dart';
 
 void main() {

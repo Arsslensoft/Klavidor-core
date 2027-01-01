@@ -12,7 +12,7 @@
 // in two owners, or under two versions of a key, gives different tags.
 //
 // This file is the tag builder other plans call, and the server's vectors in
-// `test/fixtures/server/dedup.json` hold it to `kemlock-crypto`'s bytes.
+// `test/fixtures/server/dedup.json` hold it to `klavidor-crypto`'s bytes.
 // Pure Dart, no Flutter, so the code moves into a shared package unchanged.
 
 library;

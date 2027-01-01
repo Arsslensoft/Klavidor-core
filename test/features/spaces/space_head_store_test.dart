@@ -7,12 +7,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/core/storage/key_value_store.dart';
-import 'package:kemlock_core/crypto/account/encoding.dart' show MalformedException;
-import 'package:kemlock_core/features/spaces/space_head_store.dart';
-import 'package:kemlock_core/features/spaces/space_verify.dart';
-import 'package:kemlock_core/vault/vault_registry.dart';
-import 'package:kemlock_core/vault/vault_store.dart';
+import 'package:klavidor_core/core/storage/key_value_store.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart' show MalformedException;
+import 'package:klavidor_core/features/spaces/space_head_store.dart';
+import 'package:klavidor_core/features/spaces/space_verify.dart';
+import 'package:klavidor_core/vault/vault_registry.dart';
+import 'package:klavidor_core/vault/vault_store.dart';
 import 'package:test/test.dart';
 
 import '../../vault/fast_kdf.dart';

@@ -20,7 +20,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/vault/vault_export.dart';
+import 'package:klavidor_core/vault/vault_export.dart';
 import 'package:test/test.dart';
 
 import 'contacts_fixture_inputs.dart';

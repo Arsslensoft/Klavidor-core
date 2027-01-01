@@ -6,15 +6,15 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/features/accounts/otpauth.dart';
-import 'package:kemlock_core/features/sync/sync.dart';
-import 'package:kemlock_core/features/sync/sync_crypto.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/features/sync/vaultwarden/vw_formats.dart';
-import 'package:kemlock_core/features/sync/vaultwarden/vw_models.dart';
-import 'package:kemlock_core/models/backup_service.dart';
-import 'package:kemlock_core/models/otp_account.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/features/accounts/otpauth.dart';
+import 'package:klavidor_core/features/sync/sync.dart';
+import 'package:klavidor_core/features/sync/sync_crypto.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/features/sync/vaultwarden/vw_formats.dart';
+import 'package:klavidor_core/features/sync/vaultwarden/vw_models.dart';
+import 'package:klavidor_core/models/backup_service.dart';
+import 'package:klavidor_core/models/otp_account.dart';
 import 'package:test/test.dart';
 
 import 'vw_writer.dart';

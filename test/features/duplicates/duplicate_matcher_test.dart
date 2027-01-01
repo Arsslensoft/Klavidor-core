@@ -3,18 +3,18 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/features/duplicates/dedup_cache.dart';
-import 'package:kemlock_core/features/duplicates/dedup_tagger.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_matcher.dart';
-import 'package:kemlock_core/models/backup_service.dart';
-import 'package:kemlock_core/models/contact.dart';
-import 'package:kemlock_core/models/identity.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/passkey.dart';
-import 'package:kemlock_core/models/payment_card.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/vault_key.dart';
+import 'package:klavidor_core/features/duplicates/dedup_cache.dart';
+import 'package:klavidor_core/features/duplicates/dedup_tagger.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_matcher.dart';
+import 'package:klavidor_core/models/backup_service.dart';
+import 'package:klavidor_core/models/contact.dart';
+import 'package:klavidor_core/models/identity.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/passkey.dart';
+import 'package:klavidor_core/models/payment_card.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/vault_key.dart';
 import 'package:test/test.dart';
 
 const _spaceId = 'team_Alpha-01';

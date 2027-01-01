@@ -1,8 +1,8 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/backup/backup_codes.dart';
-import 'package:kemlock_core/models/backup_service.dart';
+import 'package:klavidor_core/features/backup/backup_codes.dart';
+import 'package:klavidor_core/models/backup_service.dart';
 import 'package:test/test.dart';
 
 void main() {

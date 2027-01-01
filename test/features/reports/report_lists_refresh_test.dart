@@ -5,9 +5,9 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:kemlock_core/core/storage/key_value_store.dart';
-import 'package:kemlock_core/features/reports/report_lists.dart';
-import 'package:kemlock_core/features/reports/report_lists_refresh.dart';
+import 'package:klavidor_core/core/storage/key_value_store.dart';
+import 'package:klavidor_core/features/reports/report_lists.dart';
+import 'package:klavidor_core/features/reports/report_lists_refresh.dart';
 import 'package:test/test.dart';
 
 import '../breaches/breach_list_test.dart' show hibpFixture;

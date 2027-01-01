@@ -4,8 +4,8 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/attachment_format.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
+import 'package:klavidor_core/crypto/attachment_format.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
 import 'package:test/test.dart';
 
 Uint8List _bytes(int length) => Uint8List.fromList([for (var i = 0; i < length; i++) (i * 31 + 7) & 0xff]);

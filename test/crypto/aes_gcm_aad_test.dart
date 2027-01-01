@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/aes_gcm.dart';
+import 'package:klavidor_core/crypto/aes_gcm.dart';
 import 'package:test/test.dart';
 
 import 'vectors.dart';

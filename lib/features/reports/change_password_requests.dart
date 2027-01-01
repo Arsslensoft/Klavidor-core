@@ -11,7 +11,7 @@ library;
 
 import '../../models/login.dart';
 import '../spaces/space_scope.dart' show serverItemUuid;
-import '../sync/kemlock/km_space_reports_api.dart' show KmChangePasswordRequest;
+import '../sync/klavidor/km_space_reports_api.dart' show KmChangePasswordRequest;
 
 /// The server's item id of the login with entry id [entryId] in the space with UUID [space], lower case.
 String requestItemId(String entryId, String space) => serverItemUuid(entryId, space).toLowerCase();

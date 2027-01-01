@@ -3,9 +3,9 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/core/storage/key_value_store.dart';
-import 'package:kemlock_core/features/reports/leak_check_confirmation.dart';
-import 'package:kemlock_core/models/report_settings.dart';
+import 'package:klavidor_core/core/storage/key_value_store.dart';
+import 'package:klavidor_core/features/reports/leak_check_confirmation.dart';
+import 'package:klavidor_core/models/report_settings.dart';
 import 'package:test/test.dart';
 
 final _id = settingsItemId('user-1');

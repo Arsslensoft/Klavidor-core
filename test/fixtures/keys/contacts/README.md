@@ -34,7 +34,7 @@ For each: `<name>.public.asc` (`--export`) and `<name>.colons.txt`, what
 `gpg --list-keys --with-subkey-fingerprints --with-colons` printed, which
 the tests read the fingerprints, user IDs and dates from.
 
-`rsa3072-certified-photo.trimmed.public.asc` is the key Kemlock keeps of
+`rsa3072-certified-photo.trimmed.public.asc` is the key Klavidor keeps of
 `rsa3072-certified-photo` (`trimPublicKey`: without the other key's
 certification and the photo), written once by
 `test/crypto/keys/pgp_public_trimmed_generator_test.dart`, and

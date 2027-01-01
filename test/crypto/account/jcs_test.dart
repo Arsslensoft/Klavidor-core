@@ -3,7 +3,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/crypto/account/jcs.dart';
+import 'package:klavidor_core/crypto/account/jcs.dart';
 import 'package:test/test.dart';
 
 // Known answers worked out from RFC 8785 by hand: members sorted by the UTF-16

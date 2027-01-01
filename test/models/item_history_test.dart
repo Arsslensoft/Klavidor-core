@@ -3,14 +3,14 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/custom_field.dart';
-import 'package:kemlock_core/models/item_history.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
-import 'package:kemlock_core/models/payment_card.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/vault_file.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/custom_field.dart';
+import 'package:klavidor_core/models/item_history.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
+import 'package:klavidor_core/models/payment_card.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/vault_file.dart';
 import 'package:test/test.dart';
 
 const _t0 = 1_800_000_000_000;

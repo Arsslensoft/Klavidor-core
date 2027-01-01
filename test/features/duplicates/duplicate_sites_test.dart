@@ -1,5 +1,5 @@
-import 'package:kemlock_core/core/public_suffix_list.dart';
-import 'package:kemlock_core/features/duplicates/duplicate_sites.dart';
+import 'package:klavidor_core/core/public_suffix_list.dart';
+import 'package:klavidor_core/features/duplicates/duplicate_sites.dart';
 import 'package:test/test.dart';
 
 void main() {

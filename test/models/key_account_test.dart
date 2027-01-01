@@ -3,9 +3,9 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/features/sync/sync_merge.dart' show canonical;
-import 'package:kemlock_core/models/json.dart';
-import 'package:kemlock_core/models/key_account.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart' show canonical;
+import 'package:klavidor_core/models/json.dart';
+import 'package:klavidor_core/models/key_account.dart';
 import 'package:test/test.dart';
 
 const _json = <String, Object?>{

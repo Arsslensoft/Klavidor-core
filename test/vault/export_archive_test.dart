@@ -5,9 +5,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:kemlock_core/crypto/attachment_format.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/vault/export_archive.dart';
+import 'package:klavidor_core/crypto/attachment_format.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/vault/export_archive.dart';
 import 'package:test/test.dart';
 
 Uint8List _zip(List<ArchiveFile> entries) {

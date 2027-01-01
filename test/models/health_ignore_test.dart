@@ -3,8 +3,8 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/models/health_ignore.dart';
-import 'package:kemlock_core/models/login.dart';
+import 'package:klavidor_core/models/health_ignore.dart';
+import 'package:klavidor_core/models/login.dart';
 import 'package:test/test.dart';
 
 /// A login as every version before `healthIgnore` wrote it, in the order `toJson` writes it.

@@ -27,7 +27,7 @@ import '../duplicates/duplicate_normalise.dart';
 import '../duplicates/duplicate_rules.dart';
 import '../duplicates/duplicate_sites.dart';
 import '../keys/key_bridge.dart' show keyIdentity;
-import '../sync/kemlock/km_files.dart' show kmUnnamedFile;
+import '../sync/klavidor/km_files.dart' show kmUnnamedFile;
 import 'formats/cxf.dart' show CxfCuts;
 import 'formats/import_extras.dart';
 import 'importers.dart' show ForeignImport;

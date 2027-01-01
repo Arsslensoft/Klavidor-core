@@ -3,8 +3,8 @@ library;
 
 // Who runs a space's report and over which items: a confirmed Owner or Admin, or a member with `manage` on a collection for that
 // collection's items; and which of those items the person's grants hide the password of.
-import 'package:kemlock_core/features/reports/space_report_access.dart';
-import 'package:kemlock_core/features/spaces/space_state.dart';
+import 'package:klavidor_core/features/reports/space_report_access.dart';
+import 'package:klavidor_core/features/spaces/space_state.dart';
 import 'package:test/test.dart';
 
 import '../spaces/chain_kit.dart';

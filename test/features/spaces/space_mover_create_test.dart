@@ -7,17 +7,17 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:kemlock_core/features/spaces/server_spaces.dart';
-import 'package:kemlock_core/features/spaces/space_chain.dart';
-import 'package:kemlock_core/features/spaces/space_mover.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_account.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_device_key.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_dpop.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_session.dart';
+import 'package:klavidor_core/features/spaces/server_spaces.dart';
+import 'package:klavidor_core/features/spaces/space_chain.dart';
+import 'package:klavidor_core/features/spaces/space_mover.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_account.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_api.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_device_key.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_dpop.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_session.dart';
 import 'package:test/test.dart';
 
-import '../sync/kemlock/fake_kemlock_accounts.dart';
+import '../sync/klavidor/fake_klavidor_accounts.dart';
 
 const _space = '00000000-0000-4000-8000-0000000000aa';
 

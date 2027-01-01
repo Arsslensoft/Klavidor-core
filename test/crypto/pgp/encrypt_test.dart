@@ -8,14 +8,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/openpgp/armor.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/message.dart' show writeEncryptedMessage;
-import 'package:kemlock_core/crypto/keys/openpgp/modes.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/packets.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/session_key.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/stream.dart';
-import 'package:kemlock_core/crypto/keys/pgp.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/armor.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/message.dart' show writeEncryptedMessage;
+import 'package:klavidor_core/crypto/keys/openpgp/modes.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/packets.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/session_key.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/stream.dart';
+import 'package:klavidor_core/crypto/keys/pgp.dart';
 import 'package:test/test.dart';
 
 import 'decrypt_test.dart' show throwsProblem;
@@ -32,26 +32,26 @@ List<(int, bool)> _packets(Uint8List data) {
 
 void main() {
   late List<Sample> samples;
-  setUpAll(() async => samples = await kemlockSamples());
+  setUpAll(() async => samples = await klavidorSamples());
 
   group('with fixed randomness', () {
     test('every sample is the file written once into the fixtures', () async {
-      final manifest = pgpFixtureText('kemlock/manifest.txt').trim().split('\n');
+      final manifest = pgpFixtureText('klavidor/manifest.txt').trim().split('\n');
       expect(manifest, hasLength(samples.length));
       for (final (i, sample) in samples.indexed) {
-        expect(await sample.make(), pgpFixture('kemlock/${sample.file}'), reason: sample.file);
+        expect(await sample.make(), pgpFixture('klavidor/${sample.file}'), reason: sample.file);
         expect(manifest[i].split(' ').first, sample.file);
       }
     });
 
     test('Klavidor\'s own reader opens each with each recipient\'s key', () async {
-      final verifiers = [Keys.edPublic, Keys.rsaPublic, Keys.kemlockEd, Keys.kemlockRsa];
+      final verifiers = [Keys.edPublic, Keys.rsaPublic, Keys.klavidorEd, Keys.klavidorRsa];
       for (final sample in samples.where((s) => s.kind == SampleKind.toKeys || s.kind == SampleKind.toPassphrase)) {
         final plain = pgpFixture('gnupg/${sample.plain}');
         final openers = sample.kind == SampleKind.toPassphrase ? <Uint8List Function()?>[null] : sample.recipients;
         for (final recipient in openers) {
           final result = await decrypt(
-            data: PgpData.bytes(pgpFixture('kemlock/${sample.file}')),
+            data: PgpData.bytes(pgpFixture('klavidor/${sample.file}')),
             keys: [if (recipient != null) PgpSecretKey(recipient())],
             passphrase: recipient == null ? fixturePassphrase : null,
             verifiers: verifiers,
@@ -72,7 +72,7 @@ void main() {
         if (sample.kind == SampleKind.toKeys) {
           await expectLater(
             decrypt(
-              data: PgpData.bytes(pgpFixture('kemlock/${sample.file}')),
+              data: PgpData.bytes(pgpFixture('klavidor/${sample.file}')),
               keys: [PgpSecretKey(Keys.edProtected, passphrase: fixturePassphrase)],
             ),
             throwsProblem(PgpProblem.noKeyOpensIt),
@@ -82,10 +82,10 @@ void main() {
     });
 
     test('the signatures among them verify', () async {
-      final verifiers = [Keys.edPublic, Keys.rsaPublic, Keys.kemlockEd, Keys.kemlockRsa];
+      final verifiers = [Keys.edPublic, Keys.rsaPublic, Keys.klavidorEd, Keys.klavidorRsa];
       for (final sample in samples.where((s) => s.kind == SampleKind.clearSigned || s.kind == SampleKind.detached)) {
         final verified = await verify(
-          signed: PgpData.bytes(pgpFixture('kemlock/${sample.file}')),
+          signed: PgpData.bytes(pgpFixture('klavidor/${sample.file}')),
           data: sample.kind == SampleKind.detached ? PgpData.bytes(pgpFixture('gnupg/${sample.plain}')) : null,
           verifiers: verifiers,
           now: sampleTime,
@@ -98,7 +98,7 @@ void main() {
 
   group('the one written form', () {
     test('to people: a PKESK version 3 each, then SEIPD version 1', () {
-      final binary = readArmorBlock(pgpFixture('kemlock/to-two.signed.asc'), type: pgpMessageBlock);
+      final binary = readArmorBlock(pgpFixture('klavidor/to-two.signed.asc'), type: pgpMessageBlock);
       // A typed message has definite lengths throughout
       expect(_packets(binary), [(1, false), (1, false), (18, false)]);
       final reader = PacketReader(PgpReader.bytes(binary));
@@ -110,7 +110,7 @@ void main() {
     });
 
     test('a file: binary, in partial lengths', () {
-      final file = pgpFixture('kemlock/report.txt.gpg');
+      final file = pgpFixture('klavidor/report.txt.gpg');
       expect(_packets(file), [(1, false), (1, false), (18, true)]);
       // New-format headers; 64 KiB pieces
       expect(file[0], 0xc1);
@@ -119,7 +119,7 @@ void main() {
     });
 
     test('with a passphrase: one SKESK version 4 with no key in it', () {
-      final binary = readArmorBlock(pgpFixture('kemlock/passphrase.asc'));
+      final binary = readArmorBlock(pgpFixture('klavidor/passphrase.asc'));
       expect(_packets(binary), [(3, false), (18, false)]);
       final skesk = parseSkesk(PacketReader(PgpReader.bytes(binary)).next()!.body.rest(max: 100));
       // AES-256, Iterated and Salted S2K over SHA-256, the count key export uses
@@ -129,7 +129,7 @@ void main() {
     });
 
     test('text is armored with the CRC line GnuPG writes', () {
-      final text = pgpFixtureText('kemlock/to-ed25519.asc');
+      final text = pgpFixtureText('klavidor/to-ed25519.asc');
       expect(text, startsWith('-----BEGIN PGP MESSAGE-----\n\n'));
       expect(text, endsWith('-----END PGP MESSAGE-----\n'));
       final lines = text.trimRight().split('\n');
@@ -138,7 +138,7 @@ void main() {
     });
 
     test('inside: a one-pass signature, literal data with date zero, the signature', () {
-      final file = pgpFixture('kemlock/report.txt.gpg');
+      final file = pgpFixture('klavidor/report.txt.gpg');
       final outer = PacketReader(PgpReader.bytes(file))
         ..next()
         ..next();
@@ -240,11 +240,11 @@ void main() {
 
   // openspec: add-post-quantum-pgp, task 6.1
   group('the version 2 form', () {
-    final recipient = readPackets(binaryKey('keys/kemlock/pgp-pq-standard.public.asc'))
+    final recipient = readPackets(binaryKey('keys/klavidor/pgp-pq-standard.public.asc'))
         .where((p) => p.tag == PgpTag.publicSubkey)
         .map(parseKeyPacket)
         .single;
-    final key = binaryKey('keys/kemlock/pgp-pq-standard.unprotected.asc');
+    final key = binaryKey('keys/klavidor/pgp-pq-standard.unprotected.asc');
     final random = MessageRandom(
       sessionKey: Uint8List.fromList(List.generate(32, (i) => i * 3)),
       prefix: Uint8List(16),
@@ -382,10 +382,10 @@ void main() {
 
   // openspec: add-post-quantum-pgp, task 6.4
   group('to post-quantum recipients', () {
-    final standard = binaryKey('keys/kemlock/pgp-pq-standard.unprotected.asc');
-    final gnupg = binaryKey('keys/kemlock/pgp-pq-gnupg.unprotected.asc');
-    final standardPublic = binaryKey('keys/kemlock/pgp-pq-standard.public.asc');
-    final gnupgPublic = binaryKey('keys/kemlock/pgp-pq-gnupg.public.asc');
+    final standard = binaryKey('keys/klavidor/pgp-pq-standard.unprotected.asc');
+    final gnupg = binaryKey('keys/klavidor/pgp-pq-gnupg.unprotected.asc');
+    final standardPublic = binaryKey('keys/klavidor/pgp-pq-standard.public.asc');
+    final gnupgPublic = binaryKey('keys/klavidor/pgp-pq-gnupg.public.asc');
     final data = _utf8('To whom it may concern, post-quantum.\n');
 
     for (final (name, recipients, keys, form) in [

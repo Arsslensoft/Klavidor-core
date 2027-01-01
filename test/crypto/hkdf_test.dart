@@ -3,7 +3,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/hkdf.dart';
+import 'package:klavidor_core/crypto/hkdf.dart';
 import 'package:test/test.dart';
 
 Uint8List _hex(String hex) => Uint8List.fromList([for (var i = 0; i < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)]);

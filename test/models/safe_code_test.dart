@@ -1,10 +1,10 @@
 @Tags(['wasm'])
 library;
 
-import 'package:kemlock_core/models/custom_field.dart';
-import 'package:kemlock_core/models/item_link.dart';
-import 'package:kemlock_core/models/safe_code.dart';
-import 'package:kemlock_core/models/trash.dart';
+import 'package:klavidor_core/models/custom_field.dart';
+import 'package:klavidor_core/models/item_link.dart';
+import 'package:klavidor_core/models/safe_code.dart';
+import 'package:klavidor_core/models/trash.dart';
 import 'package:test/test.dart';
 
 void main() {

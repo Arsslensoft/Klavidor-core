@@ -1,8 +1,8 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/reports/report_links.dart';
-import 'package:kemlock_core/features/reports/report_types.dart';
+import 'package:klavidor_core/features/reports/report_links.dart';
+import 'package:klavidor_core/features/reports/report_types.dart';
 import 'package:test/test.dart';
 
 void main() {

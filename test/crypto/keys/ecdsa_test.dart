@@ -4,8 +4,8 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/algorithms.dart';
-import 'package:kemlock_core/crypto/keys/der.dart';
+import 'package:klavidor_core/crypto/keys/algorithms.dart';
+import 'package:klavidor_core/crypto/keys/der.dart';
 import 'package:test/test.dart';
 
 // The ECDSA test vectors of RFC 6979, appendix A.2.5 (P-256) and A.2.6

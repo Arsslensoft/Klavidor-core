@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/scrypt.dart';
+import 'package:klavidor_core/crypto/scrypt.dart';
 
 /// scrypt with tiny parameters, so behaviour tests don't spend a quarter of
 /// a second per password. The real parameters are checked against the

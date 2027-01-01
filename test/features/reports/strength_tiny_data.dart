@@ -1,4 +1,4 @@
-import 'package:kemlock_core/features/reports/strength/strength.dart';
+import 'package:klavidor_core/features/reports/strength/strength.dart';
 
 /// A small `strength_data.json` for the tests that do not read the real file (the wasm run cannot): five words
 /// in each of two lists, and a few keys of each keyboard. The expected values in the tests that use it were made by

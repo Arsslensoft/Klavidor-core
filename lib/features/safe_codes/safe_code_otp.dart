@@ -121,7 +121,7 @@ String formatSafeCodeDigits(String digits) => formatCode(digits);
 /// from [key] and [counter] using domain-separated HMAC-SHA256 with rejection
 /// sampling.
 ///
-/// Block 0 computes `HMAC-SHA256(key, "kemlock-safe-words-v1" || be64(counter))`.
+/// Block 0 computes `HMAC-SHA256(key, "klavidor-safe-words-v1" || be64(counter))`.
 /// If all eight big-endian uint32 draws in a block are rejected (probability < 10^-50),
 /// subsequent blocks append a 1-byte block counter `0x01, 0x02, ...`.
 (int, int) safeCodeWordIndices(List<int> key, int counter, int wordlistLength) {
@@ -222,7 +222,7 @@ final _positiveInt = RegExp(r'^[1-9]\d{0,5}$');
 final _queryKeyPattern = RegExp(r'^[A-Za-z0-9_-]{1,32}$');
 final _unsafeNameChars = RegExp(r'[\x00-\x1F\x7F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]');
 
-/// Query parameter keys allowed in a Kemlock Safe Code `otpauth://totp/` URI.
+/// Query parameter keys allowed in a Klavidor Safe Code `otpauth://totp/` URI.
 /// Restricting to this allowlist prevents parser differentials with other OTP
 /// URI parameters such as `encoder=steam`.
 const _allowedSafeCodeQueryKeys = <String>{'issuer', 'secret', 'algorithm', 'digits', 'period', 'kemlock', 'wordlist'};
@@ -241,7 +241,7 @@ String _asciiLower(String input) {
   return String.fromCharCodes([for (final c in units) (c >= 0x41 && c <= 0x5A) ? c + 0x20 : c]);
 }
 
-/// Wordlist identifiers currently supported by all Kemlock clients.
+/// Wordlist identifiers currently supported by all Klavidor clients.
 const supportedSafeCodeWordlists = <String>{safeCodeDefaultWordlist};
 
 String _sanitizeSafeCodeName(String raw, {required String fallback}) {
@@ -252,11 +252,11 @@ String _sanitizeSafeCodeName(String raw, {required String fallback}) {
   return String.fromCharCodes(runes.take(_maxSafeCodeNameLength)).trim();
 }
 
-/// Builds a standard `otpauth://totp/` link carrying optional Kemlock Safe Code
-/// parameters (`kemlock=safe_code&wordlist=...`).
+/// Builds a standard `otpauth://totp/` link carrying optional Klavidor Safe Code
+/// parameters (`klavidor=safe_code&wordlist=...`).
 ///
 /// Third-party authenticators ignore the extra parameters and import the 6-digit
-/// TOTP cleanly, while Kemlock recognizes the link as a [SafeCode].
+/// TOTP cleanly, while Klavidor recognizes the link as a [SafeCode].
 String buildSafeCodeUri(SafeCode code, {String issuer = safeCodeDefaultIssuer}) {
   if (code.period < safeCodeMinPeriod || code.period > safeCodeMaxPeriod) {
     throw const FormatException('Safe Code period out of range');
@@ -286,10 +286,10 @@ String buildSafeCodeUri(SafeCode code, {String issuer = safeCodeDefaultIssuer}) 
       '&wordlist=${e(wordlist)}';
 }
 
-/// Whether [uri] is a valid Kemlock Safe Code `otpauth://totp/` link.
+/// Whether [uri] is a valid Klavidor Safe Code `otpauth://totp/` link.
 bool isSafeCodeUri(String uri) => parseSafeCodeUri(uri) != null;
 
-/// Whether [uri] explicitly declares `kemlock=safe_code` in its query string
+/// Whether [uri] explicitly declares `klavidor=safe_code` in its query string
 /// (even if malformed), so callers do not silently fall through to regular 2FA
 /// account import.
 bool isSafeCodeLinkCandidate(String uri) {
@@ -317,7 +317,7 @@ bool isSafeCodeLinkCandidate(String uri) {
   return false;
 }
 
-/// Parses a Kemlock Safe Code `otpauth://totp/` link into a new [SafeCode]
+/// Parses a Klavidor Safe Code `otpauth://totp/` link into a new [SafeCode]
 /// (with `id: ''` and `addedAt: 0`), or returns null if [uri] is not a valid
 /// Safe Code link.
 SafeCode? parseSafeCodeUri(String uri) {
@@ -346,8 +346,8 @@ SafeCode? parseSafeCodeUri(String uri) {
       params[key] = value;
     }
 
-    final kemlockValue = params['kemlock'];
-    if (kemlockValue == null || _asciiLower(kemlockValue) != 'safe_code') return null;
+    final klavidorValue = params['kemlock'];
+    if (klavidorValue == null || _asciiLower(klavidorValue) != 'safe_code') return null;
 
     final rawSecret = params['secret'];
     if (rawSecret == null || rawSecret.length > 256 || !_secretPattern.hasMatch(rawSecret)) return null;

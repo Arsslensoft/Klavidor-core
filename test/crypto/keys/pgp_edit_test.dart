@@ -8,15 +8,15 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/keys.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/armor.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/edit.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/packets.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/pgp_error.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/secret_key.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/signatures.dart';
-import 'package:kemlock_core/crypto/keys/pgp.dart' as pgp;
+import 'package:klavidor_core/crypto/keys/keys.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/armor.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/edit.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/packets.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/pgp_error.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/secret_key.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/signatures.dart';
+import 'package:klavidor_core/crypto/keys/pgp.dart' as pgp;
 import 'package:test/test.dart';
 
 import 'fixtures.dart';
@@ -79,7 +79,7 @@ Future<PgpKeyInfo> _expectChanged(Uint8List before, Uint8List after) async {
 void main() {
   group('what can be changed', () {
     test('keys GnuPG, Sequoia and Klavidor made, protected or not', () {
-      for (final path in [_signing, _rsa, _protected, _direct, 'kemlock/pgp-ed25519.unprotected.asc', 'kemlock/pgp-rsa4096.secret.asc']) {
+      for (final path in [_signing, _rsa, _protected, _direct, 'klavidor/pgp-ed25519.unprotected.asc', 'klavidor/pgp-rsa4096.secret.asc']) {
         expect(editRefusal(_key(path)), isNull, reason: path);
       }
       expect(primaryNeedsPassphrase(_key(_protected)), isTrue);
@@ -506,7 +506,7 @@ void main() {
 
   // openspec: add-post-quantum-pgp, task 9.1 (design decision 14)
   group('a version 6 key', () {
-    const standard = 'kemlock/pgp-pq-standard.unprotected.asc';
+    const standard = 'klavidor/pgp-pq-standard.unprotected.asc';
 
     /// Every signature [after] adds is version 6 over SHA-512 with its 32-byte
     /// salt, of the key's own algorithm.
@@ -521,7 +521,7 @@ void main() {
     test('a standard key, RFC 9980\'s and RFC 9580\'s samples can be changed', () {
       for (final path in [
         standard,
-        'kemlock/pgp-pq-standard.secret.asc',
+        'klavidor/pgp-pq-standard.secret.asc',
         'sequoia/pqc/standard.secret.asc',
         'rfc9980/a3-secret.asc',
         'rfc9980/a4-secret.asc',
@@ -546,7 +546,7 @@ void main() {
     });
 
     test('never, on the protected copy, which stays protected', () async {
-      final before = _key('kemlock/pgp-pq-standard.secret.asc');
+      final before = _key('klavidor/pgp-pq-standard.secret.asc');
       final after = await setExpiry(before, PgpSigner.of(before, passphrase: _passphrase), expires: null, now: _now);
       final info = await _expectChanged(before, after);
       expect((info.primary.expires, info.protected), (null, true));
@@ -636,7 +636,7 @@ void main() {
     }
 
     test('ML-KEM-768+X25519 on a version 4 Ed25519 key: version 4, the fingerprint kept, and a message to the key goes to it', () async {
-      final (before, after, sub) = await add('kemlock/pgp-ed25519.unprotected.asc', PgpKeyType.pqStandard);
+      final (before, after, sub) = await add('klavidor/pgp-ed25519.unprotected.asc', PgpKeyType.pqStandard);
       expect((sub.version, sub.algorithm, sub.canEncrypt, sub.canSign, sub.created), (4, 'mlk768', true, false, _now));
       expect(readPgpKeyInfo(after).primary.fingerprintHex, readPgpKeyInfo(before).primary.fingerprintHex);
       final opened = await roundTrip(after);
@@ -645,7 +645,7 @@ void main() {
     });
 
     test("Kyber-768 with X25519: version 5, its secret in gpg-agent's form, protected with the key's own passphrase", () async {
-      final (_, after, sub) = await add('kemlock/pgp-ed25519.secret.asc', PgpKeyType.pqGnupg, passphrase: _passphrase);
+      final (_, after, sub) = await add('klavidor/pgp-ed25519.secret.asc', PgpKeyType.pqGnupg, passphrase: _passphrase);
       expect((sub.version, sub.algorithm, sub.canEncrypt, sub.protected), (5, 'ky768_cv25519', true, true));
       final packet = parseKeyPacket(readPackets(after)[readPackets(after).length - 2]);
       expect(packet.agentKey, isNotNull);
@@ -655,7 +655,7 @@ void main() {
     });
 
     test("a version 6 key's own: ML-KEM-768+X25519 to encrypt, ML-DSA-65+Ed25519 to sign with its back-signature", () async {
-      const standard = 'kemlock/pgp-pq-standard.unprotected.asc';
+      const standard = 'klavidor/pgp-pq-standard.unprotected.asc';
       final (_, encrypting, e) = await add(standard, PgpKeyType.pqStandard);
       expect((e.version, e.algorithm, e.canEncrypt), (6, 'mlk768', true));
       expect((await roundTrip(encrypting)).encrypted, isTrue);
@@ -673,8 +673,8 @@ void main() {
         return addSubkey(key, PgpSigner.of(key), type: type, use: use, now: _now);
       }
 
-      const v4 = 'kemlock/pgp-ed25519.unprotected.asc';
-      const v6 = 'kemlock/pgp-pq-standard.unprotected.asc';
+      const v4 = 'klavidor/pgp-ed25519.unprotected.asc';
+      const v6 = 'klavidor/pgp-pq-standard.unprotected.asc';
       await expectLater(adding(v4, PgpKeyType.pqStandard, PgpSubkeyUse.sign), throwsArgumentError);
       await expectLater(adding(v4, PgpKeyType.pqGnupg, PgpSubkeyUse.sign), throwsArgumentError);
       for (final type in [PgpKeyType.ed25519, PgpKeyType.rsa4096, PgpKeyType.pqGnupg]) {

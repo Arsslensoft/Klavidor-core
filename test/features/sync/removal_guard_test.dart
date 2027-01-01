@@ -2,8 +2,8 @@
 library;
 
 // The removal guard Klavidor Server sync and the move off Vaultwarden share: the same cases pin both.
-import 'package:kemlock_core/features/sync/removal_guard.dart';
-import 'package:kemlock_core/features/sync/vaultwarden/vw_move_read.dart' as vw;
+import 'package:klavidor_core/features/sync/removal_guard.dart';
+import 'package:klavidor_core/features/sync/vaultwarden/vw_move_read.dart' as vw;
 import 'package:test/test.dart';
 
 const _now = 1000 * 60 * 60 * 24 * 30;

@@ -3,11 +3,11 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/account/agent1.dart';
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/kx1.dart';
-import 'package:kemlock_core/crypto/account/sig2.dart';
-import 'package:kemlock_core/crypto/bytes.dart' show constantTimeEquals, randomBytes;
+import 'package:klavidor_core/crypto/account/agent1.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/kx1.dart';
+import 'package:klavidor_core/crypto/account/sig2.dart';
+import 'package:klavidor_core/crypto/bytes.dart' show constantTimeEquals, randomBytes;
 import 'package:test/test.dart';
 
 void main() {

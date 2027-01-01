@@ -3,17 +3,17 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/der.dart';
-import 'package:kemlock_core/crypto/keys/keys.dart';
-import 'package:kemlock_core/crypto/keys/pbes2.dart';
-import 'package:kemlock_core/crypto/keys/pem.dart';
+import 'package:klavidor_core/crypto/keys/der.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart';
+import 'package:klavidor_core/crypto/keys/pbes2.dart';
+import 'package:klavidor_core/crypto/keys/pem.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';
 
 // The encrypted keys in test/fixtures/keys/openssl were made by
 // `openssl pkcs8 -topk8` from the plain keys beside them, with the
-// passphrase below; kemlock/p256.pbes2.pem was written by
+// passphrase below; klavidor/p256.pbes2.pem was written by
 // tool/keys/write_samples.dart, and NOTES.md records `openssl pkey`
 // opening it.
 
@@ -102,7 +102,7 @@ void main() {
     });
 
     test('the key Klavidor wrote that `openssl pkey` opened (NOTES.md)', () async {
-      final key = await readPrivateKey(keyFixtureText('kemlock/p256.pbes2.pem'), passphrase: _passphrase);
+      final key = await readPrivateKey(keyFixtureText('klavidor/p256.pbes2.pem'), passphrase: _passphrase);
       expect(key.private, keyFixture('openssl/p256.pkcs8.der'));
     });
   });

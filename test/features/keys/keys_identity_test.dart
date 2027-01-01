@@ -4,8 +4,8 @@ library;
 // How the vault tells a key it holds (openspec: add-pgp-key-editing,
 // design decision 2): a PGP key by its fingerprint, any other as before.
 
-import 'package:kemlock_core/features/keys/key_bridge.dart';
-import 'package:kemlock_core/models/vault_key.dart';
+import 'package:klavidor_core/features/keys/key_bridge.dart';
+import 'package:klavidor_core/models/vault_key.dart';
 import 'package:test/test.dart';
 
 import 'pgp_kit.dart';

@@ -3,8 +3,8 @@ library;
 
 // A website rule saved with no scheme (the default, which keeps only the host) fills on https, and on plain http only on a local
 // network host, unless the caller says the person accepts it.
-import 'package:kemlock_core/core/website_rules.dart';
-import 'package:kemlock_core/models/website_rule.dart';
+import 'package:klavidor_core/core/website_rules.dart';
+import 'package:klavidor_core/models/website_rule.dart';
 import 'package:test/test.dart';
 
 void main() {

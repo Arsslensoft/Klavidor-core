@@ -5,12 +5,12 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/der.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/packets.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/pgp_error.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/rsa.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/secret_key.dart';
+import 'package:klavidor_core/crypto/keys/der.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/packets.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/pgp_error.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/rsa.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/secret_key.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';

@@ -5,19 +5,19 @@ library;
 // demand and checked, and deleted only when nothing names them any more.
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/attachment_core.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/features/sync/attachment_sync.dart';
-import 'package:kemlock_core/features/sync/space_bridge_run.dart';
-import 'package:kemlock_core/features/sync/sync.dart';
-import 'package:kemlock_core/features/sync/sync_crypto.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/features/sync/sync_personal.dart';
-import 'package:kemlock_core/features/sync/webdav.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/vault_file.dart';
-import 'package:kemlock_core/vault/attachment_blob_store.dart';
-import 'package:kemlock_core/vault/attachment_seal.dart';
+import 'package:klavidor_core/crypto/attachment_core.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/features/sync/attachment_sync.dart';
+import 'package:klavidor_core/features/sync/space_bridge_run.dart';
+import 'package:klavidor_core/features/sync/sync.dart';
+import 'package:klavidor_core/features/sync/sync_crypto.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/features/sync/sync_personal.dart';
+import 'package:klavidor_core/features/sync/webdav.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/vault_file.dart';
+import 'package:klavidor_core/vault/attachment_blob_store.dart';
+import 'package:klavidor_core/vault/attachment_seal.dart';
 import 'package:test/test.dart';
 
 import 'fake_webdav.dart';
@@ -331,7 +331,7 @@ void main() {
       expect(scopedAttachmentKey(id), id);
       expect(scopedAttachmentKey(id, scope: ''), id);
       expect(scopedAttachmentKey(id, scope: personalScope), id);
-      expect(scopedAttachmentKey(id, scope: kemlockScope), id);
+      expect(scopedAttachmentKey(id, scope: klavidorScope), id);
 
       final spaceA = scopedAttachmentKey(id, scope: 'space-a');
       final spaceB = scopedAttachmentKey(id, scope: 'space-b');

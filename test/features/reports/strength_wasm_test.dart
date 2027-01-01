@@ -1,7 +1,7 @@
 @Tags(['wasm'])
 library;
 
-import 'package:kemlock_core/features/reports/strength/strength.dart';
+import 'package:klavidor_core/features/reports/strength/strength.dart';
 import 'package:test/test.dart';
 
 import 'strength_tiny_data.dart';

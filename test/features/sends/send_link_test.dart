@@ -3,9 +3,9 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/send.dart';
-import 'package:kemlock_core/features/sends/send_link.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/send.dart';
+import 'package:klavidor_core/features/sends/send_link.dart';
 import 'package:test/test.dart';
 
 import '../../crypto/account/server_vectors.dart';
@@ -32,8 +32,8 @@ void main() {
 
     test('keeps the port and the path of the server', () {
       expect(
-        sendLink(Uri.parse('https://example.com:8443/kemlock'), sendId, key),
-        'https://example.com:8443/kemlock/#/send/$access/$keyText',
+        sendLink(Uri.parse('https://example.com:8443/klavidor'), sendId, key),
+        'https://example.com:8443/klavidor/#/send/$access/$keyText',
       );
     });
 
@@ -68,8 +68,8 @@ void main() {
     });
 
     test('reads a path before the #, and drops its trailing slash', () {
-      final parsed = read('https://example.com/kemlock/#/send/$access/$keyText');
-      expect(parsed.server.toString(), 'https://example.com/kemlock');
+      final parsed = read('https://example.com/klavidor/#/send/$access/$keyText');
+      expect(parsed.server.toString(), 'https://example.com/klavidor');
       expect(read('https://example.com:8443/#/send/$access/$keyText').server.toString(), 'https://example.com:8443');
     });
 

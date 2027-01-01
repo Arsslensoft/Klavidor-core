@@ -39,8 +39,8 @@ library;
 
 import '../../crypto/account/encoding.dart' show Owner;
 import '../../models/json.dart';
-import '../sync/kemlock/km_cache.dart';
-import '../sync/kemlock/km_kinds.dart';
+import '../sync/klavidor/km_cache.dart';
+import '../sync/klavidor/km_kinds.dart';
 import '../sync/sync.dart' show Space;
 import 'space_state.dart';
 

@@ -6,7 +6,7 @@
 // This is the first of two steps (decision 2): it applies the format's
 // version rule, its rules for unknown fields and enumeration values and
 // the limits below, and a mapper then turns the records into Klavidor's
-// kinds. Pure Dart, no Flutter: it moves into `kemlock_core` with the
+// kinds. Pure Dart, no Flutter: it moves into `klavidor_core` with the
 // other importers.
 //
 // Nothing here puts a value into an error: a payload's values stay in the

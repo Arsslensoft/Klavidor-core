@@ -3,22 +3,22 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/core/storage/key_value_store.dart';
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/features/export/export_scope.dart';
-import 'package:kemlock_core/features/import/import_merge.dart';
-import 'package:kemlock_core/features/spaces/space_scope.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_kinds.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/contact.dart';
-import 'package:kemlock_core/models/item_link.dart';
-import 'package:kemlock_core/models/safe_code.dart';
-import 'package:kemlock_core/vault/item_links.dart';
-import 'package:kemlock_core/vault/qr_transfer.dart';
-import 'package:kemlock_core/vault/trash.dart';
-import 'package:kemlock_core/vault/vault_export.dart';
-import 'package:kemlock_core/vault/vault_registry.dart';
-import 'package:kemlock_core/vault/vault_store.dart';
+import 'package:klavidor_core/core/storage/key_value_store.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/features/export/export_scope.dart';
+import 'package:klavidor_core/features/import/import_merge.dart';
+import 'package:klavidor_core/features/spaces/space_scope.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_kinds.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/contact.dart';
+import 'package:klavidor_core/models/item_link.dart';
+import 'package:klavidor_core/models/safe_code.dart';
+import 'package:klavidor_core/vault/item_links.dart';
+import 'package:klavidor_core/vault/qr_transfer.dart';
+import 'package:klavidor_core/vault/trash.dart';
+import 'package:klavidor_core/vault/vault_export.dart';
+import 'package:klavidor_core/vault/vault_registry.dart';
+import 'package:klavidor_core/vault/vault_store.dart';
 import 'package:test/test.dart';
 
 import 'fast_kdf.dart';

@@ -8,26 +8,26 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
-import 'package:kemlock_core/crypto/account/argon2id.dart';
-import 'package:kemlock_core/crypto/account/encoding.dart';
-import 'package:kemlock_core/crypto/account/send.dart';
-import 'package:kemlock_core/crypto/attachment_format.dart';
-import 'package:kemlock_core/features/sends/send_link.dart';
-import 'package:kemlock_core/features/sends/sends_recipient.dart';
-import 'package:kemlock_core/features/sends/sends_service.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_account.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_api.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_device_key.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_dpop.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_host.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_sends_api.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_session.dart';
+import 'package:klavidor_core/crypto/account/argon2id.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart';
+import 'package:klavidor_core/crypto/account/send.dart';
+import 'package:klavidor_core/crypto/attachment_format.dart';
+import 'package:klavidor_core/features/sends/send_link.dart';
+import 'package:klavidor_core/features/sends/sends_recipient.dart';
+import 'package:klavidor_core/features/sends/sends_service.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_account.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_api.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_device_key.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_dpop.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_host.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_sends_api.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_session.dart';
 import 'package:test/test.dart';
 
-import '../sync/kemlock/fake_kemlock_accounts.dart';
-import '../sync/kemlock/fake_kemlock_server.dart';
-import '../sync/kemlock/fake_sends.dart';
-import '../sync/kemlock/km_sync_kit.dart';
+import '../sync/klavidor/fake_klavidor_accounts.dart';
+import '../sync/klavidor/fake_klavidor_server.dart';
+import '../sync/klavidor/fake_sends.dart';
+import '../sync/klavidor/km_sync_kit.dart';
 
 class _Values implements KmVaultValues {
   final values = <String, Object?>{};
@@ -72,7 +72,7 @@ class _Argon {
 class _Rig {
   _Rig(this.server, this.service, this.argon);
 
-  final FakeKemlockAccountServer server;
+  final FakeKlavidorAccountServer server;
   final SendsService service;
   final _Argon argon;
 
@@ -80,15 +80,15 @@ class _Rig {
 }
 
 Future<_Rig> _rig() async {
-  final server = FakeKemlockAccountServer(userId: _test.userId);
+  final server = FakeKlavidorAccountServer(userId: _test.userId);
   final key = SoftwareDeviceKey.generate();
-  final tokens = server.issueTokens(FakeKemlockServer.thumbprint(key.publicJwk));
+  final tokens = server.issueTokens(FakeKlavidorServer.thumbprint(key.publicJwk));
   final values = _Values();
   await values.save(
-    keyKemlockSession,
+    keyKlavidorSession,
     KmSession(
       userId: _test.userId,
-      deviceId: FakeKemlockServer.deviceId,
+      deviceId: FakeKlavidorServer.deviceId,
       tokens: KmTokens(
         access: tokens['accessToken']! as String,
         refresh: tokens['refreshToken']! as String,
@@ -98,7 +98,7 @@ Future<_Rig> _rig() async {
       deviceKey: const {'protection': 'software'},
     ).toJson(),
   );
-  await values.save(keyKemlockAccount, _account().toJson());
+  await values.save(keyKlavidorAccount, _account().toJson());
   final host = KmHost(values: values, clientFor: (pin) => server.client, proofsFor: (session) async => KmDpop(key));
   final argon = _Argon();
   return _Rig(server, SendsService(host: host, target: kmTarget, proofRunner: argon.run), argon);

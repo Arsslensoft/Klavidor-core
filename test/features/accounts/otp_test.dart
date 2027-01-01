@@ -4,8 +4,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/accounts/otp.dart';
-import 'package:kemlock_core/models/otp_account.dart';
+import 'package:klavidor_core/features/accounts/otp.dart';
+import 'package:klavidor_core/models/otp_account.dart';
 import 'package:test/test.dart';
 
 // "12345678901234567890", the RFC 4226 / 6238 test secret

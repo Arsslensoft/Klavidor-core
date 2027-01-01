@@ -12,9 +12,9 @@ the tarball checked against SHA-256
 `tool/keys/make_pqc_fixtures.sh` made every file in one run on 2026-11-17
 and is the exact record of the commands:
 
-    docker build -t kemlock-gnupg:2.5.24 -f tool/keys/docker/gnupg-2.5.24.Dockerfile tool/keys/docker
+    docker build -t klavidor-gnupg:2.5.24 -f tool/keys/docker/gnupg-2.5.24.Dockerfile tool/keys/docker
     docker run --rm -v "$PWD/test/fixtures/keys:/fixtures" -v "$PWD/tool/keys:/tool:ro" \
-      kemlock-gnupg:2.5.24 sh /tool/make_pqc_fixtures.sh /fixtures/gnupg/pqc
+      klavidor-gnupg:2.5.24 sh /tool/make_pqc_fixtures.sh /fixtures/gnupg/pqc
 
 **Never regenerate these files.** Add new ones beside them.
 
@@ -64,8 +64,8 @@ What GnuPG wrote:
   packet (tag 20), AES-256 with OCB, holding ZLIB-compressed literal data.
 - `ky768-cv25519.force-ocb.gpg`: the same with `--force-ocb`, which
   changes nothing here.
-- `ky768-cv25519.seipd1.gpg`: to the Kyber key and to Kemlock's Ed25519
-  key `../../kemlock/pgp-ed25519.public.asc` together. That key does not
+- `ky768-cv25519.seipd1.gpg`: to the Kyber key and to Klavidor's Ed25519
+  key `../../klavidor/pgp-ed25519.public.asc` together. That key does not
   advertise AEAD, so GnuPG writes SEIPD version 1 (tag 18) beside the
   Kyber session key.
 
@@ -73,11 +73,11 @@ What GnuPG wrote:
 `session-keys.txt` what `gpg --show-session-key` printed for each,
 `<cipher>[.<AEAD mode>]:<session key in hex>`.
 
-## Kemlock's keys in GnuPG
+## Klavidor's keys in GnuPG
 
-`kemlock-check.txt` is what `tool/keys/gnupg_check.sh` printed on
+`klavidor-check.txt` is what `tool/keys/gnupg_check.sh` printed on
 2026-11-17, run in the same image over keys `tool/keys/write_pgp_keys.dart`
-had just made: GnuPG 2.5.24 imported Kemlock's Ed25519, RSA 4096 and
+had just made: GnuPG 2.5.24 imported Klavidor's Ed25519, RSA 4096 and
 GnuPG-format post-quantum keys, public and protected secret, found every
 signature good, listed the `ky768_cv25519` subkey as `[E]`, encrypted to it
 with a version 3 PKESK of algorithm 8 (and SEIPD version 1, the key
@@ -98,18 +98,18 @@ cert,sign 0`, then `gpg --quick-add-key <fpr> ky768_cv25519 encr 0`,
 `sleep 2` and `gpg --quick-add-key <fpr> cv25519 encr 0`, exported and
 listed as the others.
 
-`kemlock-messages-check.txt` is the same check run again on 2026-11-17
+`klavidor-messages-check.txt` is the same check run again on 2026-11-17
 over fresh keys and the messages `tool/keys/write_pq_messages.dart` wrote
-with them: GnuPG decrypted, with the GnuPG-format key, a message Kemlock
+with them: GnuPG decrypted, with the GnuPG-format key, a message Klavidor
 encrypted to it and signed (a good signature) and a message to the
 standard, the GnuPG-format and an RSA key at once (version 3 PKESKs of
 algorithms 35, 8 and 1, then SEIPD version 1), which it decrypted with
 the RSA key too; it verified a detached signature by the GnuPG-format
 key. Its only warning, "Using untrusted key", is about trust in a fresh
-keyring, not about what Kemlock wrote.
+keyring, not about what Klavidor wrote.
 
-`kemlock-edit-check.txt` is `tool/keys/pq_edit_check.sh`, run on
-2026-11-17 in the same image over the Ed25519 key to which Kemlock's key
+`klavidor-edit-check.txt` is `tool/keys/pq_edit_check.sh`, run on
+2026-11-17 in the same image over the Ed25519 key to which Klavidor's key
 editing had just added a Kyber-768 with X25519 subkey, protected with the
 key's own passphrase (`tool/keys/write_pq_edited_keys.dart`,
 add-post-quantum-pgp task 9.2): GnuPG imported it with no error, its

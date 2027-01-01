@@ -8,11 +8,11 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as hash;
 import 'package:cryptography/cryptography.dart';
 import 'package:cryptography/dart.dart';
-import 'package:kemlock_core/crypto/bitwarden.dart';
-import 'package:kemlock_core/crypto/pbkdf2.dart';
-import 'package:kemlock_core/features/import/import_file.dart';
-import 'package:kemlock_core/features/import/importers.dart';
-import 'package:kemlock_core/features/import/password_managers.dart';
+import 'package:klavidor_core/crypto/bitwarden.dart';
+import 'package:klavidor_core/crypto/pbkdf2.dart';
+import 'package:klavidor_core/features/import/import_file.dart';
+import 'package:klavidor_core/features/import/importers.dart';
+import 'package:klavidor_core/features/import/password_managers.dart';
 import 'package:test/test.dart';
 
 const _password = 'correct horse battery staple';

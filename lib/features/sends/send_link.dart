@@ -11,7 +11,7 @@ import 'dart:typed_data';
 
 import '../../crypto/account/encoding.dart';
 import '../../crypto/account/send.dart';
-import '../sync/kemlock/km_api.dart';
+import '../sync/klavidor/km_api.dart';
 
 /// The link of the Send [sendId] with key [linkKey] on [server], the address the account signed in to, path
 /// included, for a Send of [format].

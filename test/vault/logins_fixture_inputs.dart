@@ -2,9 +2,9 @@
 // add-passwords, task 7.7), shared by the generator that wrote them once and
 // the tests that open them. Never change these: the fixtures were written
 // from them and are frozen.
-import 'package:kemlock_core/models/generated_password.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/otp_account.dart';
+import 'package:klavidor_core/models/generated_password.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/otp_account.dart';
 
 const loginsFixturePassword = 'fixture password';
 

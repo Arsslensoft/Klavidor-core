@@ -4,7 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/breaches/breach_list.dart';
+import 'package:klavidor_core/features/breaches/breach_list.dart';
 import 'package:test/test.dart';
 
 // test/fixtures/breaches/hibp-breaches.json is 21 of the breaches Have I Been Pwned's

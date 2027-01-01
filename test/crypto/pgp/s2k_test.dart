@@ -7,12 +7,12 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/openpgp/modes.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/pgp_error.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/s2k.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/session_key.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/stream.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/writer.dart' as writer;
+import 'package:klavidor_core/crypto/keys/openpgp/modes.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/pgp_error.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/s2k.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/session_key.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/stream.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/writer.dart' as writer;
 import 'package:test/test.dart';
 
 import 'fixtures.dart';

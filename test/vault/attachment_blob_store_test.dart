@@ -3,10 +3,10 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/attachment_core.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/vault/attachment_blob_store.dart';
-import 'package:kemlock_core/vault/attachment_store_interface.dart';
+import 'package:klavidor_core/crypto/attachment_core.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/vault/attachment_blob_store.dart';
+import 'package:klavidor_core/vault/attachment_store_interface.dart';
 import 'package:test/test.dart';
 
 void main() {

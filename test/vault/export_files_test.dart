@@ -5,14 +5,14 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:kemlock_core/crypto/attachment_core.dart';
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/models/secure_note.dart';
-import 'package:kemlock_core/models/vault_file.dart';
-import 'package:kemlock_core/vault/attachment_blob_store.dart';
-import 'package:kemlock_core/vault/attachment_seal.dart';
-import 'package:kemlock_core/vault/export_archive.dart';
-import 'package:kemlock_core/vault/export_files.dart';
+import 'package:klavidor_core/crypto/attachment_core.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/models/secure_note.dart';
+import 'package:klavidor_core/models/vault_file.dart';
+import 'package:klavidor_core/vault/attachment_blob_store.dart';
+import 'package:klavidor_core/vault/attachment_seal.dart';
+import 'package:klavidor_core/vault/export_archive.dart';
+import 'package:klavidor_core/vault/export_files.dart';
 import 'package:test/test.dart';
 
 const _json = '{"version": 2, "app": "BackMyCodes"}';

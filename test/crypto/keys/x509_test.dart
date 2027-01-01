@@ -4,12 +4,12 @@ library;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as hash;
-import 'package:kemlock_core/crypto/keys/algorithms.dart';
-import 'package:kemlock_core/crypto/keys/der.dart';
-import 'package:kemlock_core/crypto/keys/key_error.dart';
-import 'package:kemlock_core/crypto/keys/pem.dart';
-import 'package:kemlock_core/crypto/keys/pkcs8.dart';
-import 'package:kemlock_core/crypto/keys/x509.dart';
+import 'package:klavidor_core/crypto/keys/algorithms.dart';
+import 'package:klavidor_core/crypto/keys/der.dart';
+import 'package:klavidor_core/crypto/keys/key_error.dart';
+import 'package:klavidor_core/crypto/keys/pem.dart';
+import 'package:klavidor_core/crypto/keys/pkcs8.dart';
+import 'package:klavidor_core/crypto/keys/x509.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';
@@ -303,7 +303,7 @@ void main() {
     // What Klavidor wrote once, kept so OpenSSL's verdict on it can be read
     // in the fixtures' README. RSA signatures and RFC 6979 ECDSA are both
     // deterministic, so the same inputs give the same bytes again.
-    test('the three outputs OpenSSL accepted (fixtures/keys/kemlock/x509)', () async {
+    test('the three outputs OpenSSL accepted (fixtures/keys/klavidor/x509)', () async {
       final serial = Uint8List.fromList(List.generate(16, (i) => 0x10 + i));
       final rsaCertificate = await buildSelfSigned(
         publicKey: rsa.publicHalf,
@@ -325,9 +325,9 @@ void main() {
       );
       final p384Request = await buildRequest(publicKey: p384.publicHalf, commonName: 'Ada Example', sign: signer(p384));
 
-      expect(rsaCertificate, keyFixture('kemlock/x509/rsa2048.selfsigned.der'));
-      expect(p256Certificate, keyFixture('kemlock/x509/p256.selfsigned.der'));
-      expect(p384Request, keyFixture('kemlock/x509/p384.request.der'));
+      expect(rsaCertificate, keyFixture('klavidor/x509/rsa2048.selfsigned.der'));
+      expect(p256Certificate, keyFixture('klavidor/x509/p256.selfsigned.der'));
+      expect(p384Request, keyFixture('klavidor/x509/p384.request.der'));
     });
   });
 

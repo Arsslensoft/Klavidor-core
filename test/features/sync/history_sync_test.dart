@@ -3,10 +3,10 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/item_history.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/secure_note.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/item_history.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/secure_note.dart';
 import 'package:test/test.dart';
 
 const now = 1_800_000_000_000;

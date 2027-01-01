@@ -2,7 +2,7 @@
 
 Messages and signatures made by the programs people use, for the message
 code in `lib/crypto/keys/openpgp` and the tests in `test/crypto/pgp`. The
-keys are the test keys of `../keys/gnupg` and `../keys/kemlock`, imported
+keys are the test keys of `../keys/gnupg` and `../keys/klavidor`, imported
 and never regenerated.
 
 **Never regenerate these files.** Session keys, salts and signing times are
@@ -78,8 +78,8 @@ OCB packet (tag 20, chunk size octet 16, 4 MiB).
 - `gnupg/to-two.gpg`: to both.
 - `gnupg/hidden.gpg`: `--throw-keyids`, to the Ed25519 key; the key ID in
   its PKESK is zero.
-- `gnupg/to-kemlock-ed25519.gpg`, `gnupg/to-kemlock-rsa4096.gpg`: to the
-  keys Kemlock generated, with no option: both are SEIPD 1, as those keys
+- `gnupg/to-klavidor-ed25519.gpg`, `gnupg/to-klavidor-rsa4096.gpg`: to the
+  keys Klavidor generated, with no option: both are SEIPD 1, as those keys
   advertise.
 - `gnupg/to-protected-ed25519.gpg`, `gnupg/to-protected-rsa3072.gpg`: to
   the two keys that keep a passphrase.
@@ -89,7 +89,7 @@ OCB packet (tag 20, chunk size octet 16, 4 MiB).
 - `gnupg/armored.asc`: `--armor`. `gnupg/armored-headers.asc`: with
   `--emit-version --comment 'a comment header'`.
 - `gnupg/cast5.gpg`: `--cipher-algo CAST5 --allow-old-cipher-algos`, SEIPD
-  1 with CAST5, which Kemlock refuses by name.
+  1 with CAST5, which Klavidor refuses by name.
 
 ### Compressed, large, signed
 
@@ -149,35 +149,35 @@ OCB packet (tag 20, chunk size octet 16, 4 MiB).
 - `gnupg/message.txt.sha1.sig`: `--digest-algo SHA1
   --allow-weak-digest-algos`, by the RSA 3072 key.
 
-## `kemlock/`: written by Kemlock
+## `klavidor/`: written by Klavidor
 
 `tool/pgp/write_samples.dart` wrote these on 2026-11-16 from the samples in
 `test/crypto/pgp/samples.dart`: `gnupg/message.txt` and `gnupg/report.txt`,
 with fixed randomness (SHA-256 of a label, in counter mode) and the fixed
 time 2026-11-20T09:30:00Z. `test/crypto/pgp/encrypt_test.dart` checks that
-the writers still give these bytes, so a change in what Kemlock writes
-shows as a failing test. `kemlock/manifest.txt` lists each file, what it
+the writers still give these bytes, so a change in what Klavidor writes
+shows as a failing test. `klavidor/manifest.txt` lists each file, what it
 is, the plain file it was made from and the fingerprints of its signers.
 
-- `kemlock/to-ed25519.asc`: `gnupg/message.txt` as a typed message (armored,
+- `klavidor/to-ed25519.asc`: `gnupg/message.txt` as a typed message (armored,
   literal data of format `u`, definite lengths) to the Ed25519 fixture key.
-- `kemlock/to-rsa3072.signed.asc`: to the RSA 3072 key, signed by it.
-- `kemlock/to-two.signed.asc`: to both, signed by the Ed25519 key.
-- `kemlock/to-kemlock.signed.asc`: to the two keys Kemlock generated,
+- `klavidor/to-rsa3072.signed.asc`: to the RSA 3072 key, signed by it.
+- `klavidor/to-two.signed.asc`: to both, signed by the Ed25519 key.
+- `klavidor/to-klavidor.signed.asc`: to the two keys Klavidor generated,
   signed by the RSA 4096 one.
-- `kemlock/report.txt.gpg`: `gnupg/report.txt` as a file (binary, format `b`,
+- `klavidor/report.txt.gpg`: `gnupg/report.txt` as a file (binary, format `b`,
   partial lengths of 64 KiB) to both GnuPG keys, signed by the Ed25519 key
-  Kemlock generated. `kemlock/report.txt.unsigned.gpg`: to the RSA key,
+  Klavidor generated. `klavidor/report.txt.unsigned.gpg`: to the RSA key,
   unsigned.
-- `kemlock/passphrase.asc`: `gnupg/message.txt` with the passphrase
-  `fixture passphrase`. `kemlock/passphrase.signed.gpg`: `gnupg/report.txt` with
+- `klavidor/passphrase.asc`: `gnupg/message.txt` with the passphrase
+  `fixture passphrase`. `klavidor/passphrase.signed.gpg`: `gnupg/report.txt` with
   it, signed by the Ed25519 key.
-- `kemlock/clearsigned.asc`, `kemlock/clearsigned-rsa.asc`: `gnupg/message.txt`
+- `klavidor/clearsigned.asc`, `klavidor/clearsigned-rsa.asc`: `gnupg/message.txt`
   clear-signed by the Ed25519 and the RSA 3072 key. Their text part is
   byte for byte what GnuPG wrote in `gnupg/clearsigned.asc`.
-- `kemlock/report.txt.ed25519.sig`, `kemlock/report.txt.rsa3072.sig`,
-  `kemlock/message.txt.kemlock-ed25519.sig`: detached signatures, binary.
-  `kemlock/report.txt.kemlock-rsa4096.sig.asc`: armored.
+- `klavidor/report.txt.ed25519.sig`, `klavidor/report.txt.rsa3072.sig`,
+  `klavidor/message.txt.klavidor-ed25519.sig`: detached signatures, binary.
+  `klavidor/report.txt.klavidor-rsa4096.sig.asc`: armored.
 
 ### What GnuPG says of them
 
@@ -195,7 +195,7 @@ Git for Windows:
 ok  to-ed25519.asc
 ok  to-rsa3072.signed.asc
 ok  to-two.signed.asc
-ok  to-kemlock.signed.asc
+ok  to-klavidor.signed.asc
 ok  report.txt.gpg
 ok  report.txt.unsigned.gpg
 ok  passphrase.asc
@@ -204,9 +204,9 @@ ok  clearsigned.asc
 ok  clearsigned-rsa.asc
 ok  report.txt.ed25519.sig
 ok  report.txt.rsa3072.sig
-ok  report.txt.kemlock-rsa4096.sig.asc
-ok  message.txt.kemlock-ed25519.sig
-PASS: GnuPG decrypted and verified all 14 files Kemlock wrote, with no warning
+ok  report.txt.klavidor-rsa4096.sig.asc
+ok  message.txt.klavidor-ed25519.sig
+PASS: GnuPG decrypted and verified all 14 files Klavidor wrote, with no warning
 ```
 
 From a clear-signed text gpg gives the text back without the trailing
@@ -223,11 +223,11 @@ came from 2.5.24 on a Mac, where the script should be run once more.
   made on 2026-11-17 with GnuPG 2.4.9 as `make_fixtures.sh` made the NIST
   P-256 key (`--quick-generate-key ... brainpoolP256r1 cert,sign 0`, then
   `--quick-add-key ... brainpoolP256r1 encr 0`, exported unprotected).
-  Once Kemlock checked and wrote to NIST P-256 keys (an OpenPGP card's
-  key may be on that curve), the tests that a curve Kemlock does not use
+  Once Klavidor checked and wrote to NIST P-256 keys (an OpenPGP card's
+  key may be on that curve), the tests that a curve Klavidor does not use
   is refused by name use this one.
 - `gnupg/message.txt.brainpoolP256r1.sig`: `--detach-sign` of
   `gnupg/message.txt` by the brainpoolP256r1 key, with GnuPG 2.4.9 on
   2026-11-17, its defaults (SHA-256); `gpg --verify` called it good. The
-  test that a signature by a key of a curve Kemlock does not check names
+  test that a signature by a key of a curve Klavidor does not check names
   the curve uses it, since `gnupg/message.txt.nistp256.sig` now checks.

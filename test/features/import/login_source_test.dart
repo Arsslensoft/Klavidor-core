@@ -3,8 +3,8 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/features/import/formats/csv_logins.dart';
-import 'package:kemlock_core/models/login.dart';
+import 'package:klavidor_core/features/import/formats/csv_logins.dart';
+import 'package:klavidor_core/models/login.dart';
 import 'package:test/test.dart';
 
 void main() {

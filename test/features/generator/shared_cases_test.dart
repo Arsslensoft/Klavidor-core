@@ -7,8 +7,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/generator/generator.dart';
-import 'package:kemlock_core/features/generator/password_rules.dart';
+import 'package:klavidor_core/features/generator/generator.dart';
+import 'package:klavidor_core/features/generator/password_rules.dart';
 import 'package:test/test.dart';
 
 List<int> _unhex(String hex) => [for (var i = 0; i < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)];

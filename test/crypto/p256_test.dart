@@ -3,8 +3,8 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/algorithms.dart';
-import 'package:kemlock_core/crypto/p256.dart';
+import 'package:klavidor_core/crypto/keys/algorithms.dart';
+import 'package:klavidor_core/crypto/p256.dart';
 import 'package:pointycastle/export.dart' as pc;
 import 'package:test/test.dart';
 

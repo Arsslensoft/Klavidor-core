@@ -3,11 +3,11 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/crypto/account/encoding.dart' show Owner;
-import 'package:kemlock_core/features/sync/kemlock/km_kinds.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart';
-import 'package:kemlock_core/models/login.dart';
-import 'package:kemlock_core/models/report_settings.dart';
+import 'package:klavidor_core/crypto/account/encoding.dart' show Owner;
+import 'package:klavidor_core/features/sync/klavidor/km_kinds.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart';
+import 'package:klavidor_core/models/login.dart';
+import 'package:klavidor_core/models/report_settings.dart';
 import 'package:test/test.dart';
 
 final _id = settingsItemId('user-1');

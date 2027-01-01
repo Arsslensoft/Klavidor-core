@@ -5,8 +5,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/account/send.dart';
-import 'package:kemlock_core/features/sends/send_link.dart';
+import 'package:klavidor_core/crypto/account/send.dart';
+import 'package:klavidor_core/features/sends/send_link.dart';
 import 'package:test/test.dart';
 
 import '../../crypto/vectors.dart';

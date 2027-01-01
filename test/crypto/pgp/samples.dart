@@ -1,6 +1,6 @@
 // The messages and signatures Klavidor writes for fixed inputs, fixed
 // randomness and a fixed time. `tool/pgp/write_samples.dart` wrote them
-// once into test/fixtures/pgp/kemlock, `encrypt_test.dart` checks the
+// once into test/fixtures/pgp/klavidor, `encrypt_test.dart` checks the
 // writers still give those bytes, and `tool/pgp/gnupg_check.sh` gives the
 // files to GnuPG.
 
@@ -8,9 +8,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as hash;
-import 'package:kemlock_core/crypto/keys/openpgp/session_key.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/usable_keys.dart';
-import 'package:kemlock_core/crypto/keys/pgp.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/session_key.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/usable_keys.dart';
+import 'package:klavidor_core/crypto/keys/pgp.dart';
 
 import 'fixtures.dart';
 
@@ -59,7 +59,7 @@ enum SampleKind {
 class Sample {
   const Sample(this.file, this.kind, this.plain, this.make, {this.signers = const [], this.recipients = const []});
 
-  /// The file under test/fixtures/pgp/kemlock.
+  /// The file under test/fixtures/pgp/klavidor.
   final String file;
   final SampleKind kind;
 
@@ -103,9 +103,9 @@ Future<Uint8List> _sign(String plain, Uint8List signer, PgpSignatureForm form) =
 /// The fingerprint of the two keys Klavidor generated, read from the keys.
 Future<String> _fingerprint(Uint8List key) async => (await PgpCertificate.read(key)).fingerprintHex;
 
-Future<List<Sample>> kemlockSamples() async {
-  final kemlockEd = await _fingerprint(Keys.kemlockEd);
-  final kemlockRsa = await _fingerprint(Keys.kemlockRsa);
+Future<List<Sample>> klavidorSamples() async {
+  final klavidorEd = await _fingerprint(Keys.klavidorEd);
+  final klavidorRsa = await _fingerprint(Keys.klavidorRsa);
   return [
     // A typed message: armored, format "u", definite lengths
     Sample(
@@ -132,20 +132,26 @@ Future<List<Sample>> kemlockSamples() async {
       recipients: [() => Keys.ed, () => Keys.rsa],
     ),
     Sample(
-      'to-kemlock.signed.asc',
+      'to-klavidor.signed.asc',
       SampleKind.toKeys,
       'message.txt',
-      () => _encrypt('to-kemlock.signed', plain: 'message.txt', to: [Keys.kemlockEd, Keys.kemlockRsa], signer: Keys.kemlockRsa, text: true),
-      signers: [kemlockRsa],
-      recipients: [() => Keys.kemlockEd, () => Keys.kemlockRsa],
+      () => _encrypt(
+        'to-kemlock.signed', // the seed of the recorded file's randomness
+        plain: 'message.txt',
+        to: [Keys.klavidorEd, Keys.klavidorRsa],
+        signer: Keys.klavidorRsa,
+        text: true,
+      ),
+      signers: [klavidorRsa],
+      recipients: [() => Keys.klavidorEd, () => Keys.klavidorRsa],
     ),
     // A file: binary, format "b", partial lengths
     Sample(
       'report.txt.gpg',
       SampleKind.toKeys,
       'report.txt',
-      () => _encrypt('report.txt', plain: 'report.txt', to: [Keys.edPublic, Keys.rsaPublic], signer: Keys.kemlockEd, text: false),
-      signers: [kemlockEd],
+      () => _encrypt('report.txt', plain: 'report.txt', to: [Keys.edPublic, Keys.rsaPublic], signer: Keys.klavidorEd, text: false),
+      signers: [klavidorEd],
       recipients: [() => Keys.ed, () => Keys.rsa],
     ),
     Sample(
@@ -199,18 +205,18 @@ Future<List<Sample>> kemlockSamples() async {
       signers: [Keys.rsaFingerprint],
     ),
     Sample(
-      'report.txt.kemlock-rsa4096.sig.asc',
+      'report.txt.klavidor-rsa4096.sig.asc',
       SampleKind.detached,
       'report.txt',
-      () => _sign('report.txt', Keys.kemlockRsa, PgpSignatureForm.detachedArmored),
-      signers: [kemlockRsa],
+      () => _sign('report.txt', Keys.klavidorRsa, PgpSignatureForm.detachedArmored),
+      signers: [klavidorRsa],
     ),
     Sample(
-      'message.txt.kemlock-ed25519.sig',
+      'message.txt.klavidor-ed25519.sig',
       SampleKind.detached,
       'message.txt',
-      () => _sign('message.txt', Keys.kemlockEd, PgpSignatureForm.detached),
-      signers: [kemlockEd],
+      () => _sign('message.txt', Keys.klavidorEd, PgpSignatureForm.detached),
+      signers: [klavidorEd],
     ),
   ];
 }

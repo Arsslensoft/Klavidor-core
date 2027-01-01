@@ -40,7 +40,7 @@ import '../../models/website_rule.dart';
 import '../../vault/item_links.dart';
 import '../contacts/contact_key_info.dart';
 import '../keys/key_bridge.dart' show combinedPgpKey;
-import '../sync/kemlock/km_files.dart' show kmUnnamedFile;
+import '../sync/klavidor/km_files.dart' show kmUnnamedFile;
 import '../sync/sync_merge.dart' show Lists;
 import 'dedup_cache.dart';
 import 'dedup_tagger.dart';

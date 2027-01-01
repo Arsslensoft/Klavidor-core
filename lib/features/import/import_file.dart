@@ -1,5 +1,5 @@
 // Opening a file to import, without a sheet: what the app's import sheet does between "choose a file" and "review what it holds"
-// (`import_sheet.dart`'s `_detect`, `_readKemlock` and `_readForeign`), as functions that throw one [ImportReadError] for every way
+// (`import_sheet.dart`'s `_detect`, `_readKlavidor` and `_readForeign`), as functions that throw one [ImportReadError] for every way
 // a file can fail to open. A host with another screen (the browser extension's transfer page) uses these, and the app should switch
 // to them when it takes the rest of the import code from here.
 //

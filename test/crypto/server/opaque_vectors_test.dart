@@ -4,8 +4,8 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/opaque/opaque_client.dart';
-import 'package:kemlock_core/crypto/opaque/opaque_messages.dart';
+import 'package:klavidor_core/crypto/opaque/opaque_client.dart';
+import 'package:klavidor_core/crypto/opaque/opaque_messages.dart';
 import 'package:test/test.dart';
 
 import '../account/server_vectors.dart';
@@ -52,8 +52,8 @@ void main() {
       OpaqueClient signingIn() => OpaqueClient(random: _drawing([draw('client_nonce'), draw('client_keyshare_seed')]));
 
       test('$name: the configuration is the Klavidor one', () {
-        expect(c['context_text'], kemlockOpaqueContext);
-        expect(toHex(utf8.encode(kemlockOpaqueContext)), c['context']);
+        expect(c['context_text'], klavidorOpaqueContext);
+        expect(toHex(utf8.encode(klavidorOpaqueContext)), c['context']);
         // The credential identifier is the e-mail trimmed and lower-cased, as UTF-8.
         final identifier = c['credential_identifier_text']! as String;
         expect(identifier, identifier.trim().toLowerCase());

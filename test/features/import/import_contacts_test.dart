@@ -1,9 +1,9 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/features/import/import_merge.dart';
-import 'package:kemlock_core/models/contact.dart';
-import 'package:kemlock_core/vault/vault_export.dart';
+import 'package:klavidor_core/features/import/import_merge.dart';
+import 'package:klavidor_core/models/contact.dart';
+import 'package:klavidor_core/vault/vault_export.dart';
 import 'package:test/test.dart';
 
 import '../contacts/contacts_kit.dart';

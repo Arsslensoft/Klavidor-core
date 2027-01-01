@@ -7,11 +7,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/bytes.dart';
-import 'package:kemlock_core/features/import/importers.dart';
-import 'package:kemlock_core/features/passkeys/passkey_bytes.dart';
-import 'package:kemlock_core/features/passkeys/passkey_provider.dart';
-import 'package:kemlock_core/models/passkey.dart';
+import 'package:klavidor_core/crypto/bytes.dart';
+import 'package:klavidor_core/features/import/importers.dart';
+import 'package:klavidor_core/features/passkeys/passkey_bytes.dart';
+import 'package:klavidor_core/features/passkeys/passkey_provider.dart';
+import 'package:klavidor_core/models/passkey.dart';
 import 'package:test/test.dart';
 
 void main() {

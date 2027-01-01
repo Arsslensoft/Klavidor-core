@@ -4,16 +4,16 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/import/formats/dashlane_csv.dart';
-import 'package:kemlock_core/features/import/formats/foreign_items.dart' show isoDate;
-import 'package:kemlock_core/features/import/formats/generic_csv.dart';
-import 'package:kemlock_core/features/import/formats/import_extras.dart';
-import 'package:kemlock_core/features/import/import_file.dart';
-import 'package:kemlock_core/features/import/importers.dart';
-import 'package:kemlock_core/features/import/password_managers.dart';
-import 'package:kemlock_core/models/custom_field.dart';
-import 'package:kemlock_core/models/identity.dart';
-import 'package:kemlock_core/models/website_rule.dart';
+import 'package:klavidor_core/features/import/formats/dashlane_csv.dart';
+import 'package:klavidor_core/features/import/formats/foreign_items.dart' show isoDate;
+import 'package:klavidor_core/features/import/formats/generic_csv.dart';
+import 'package:klavidor_core/features/import/formats/import_extras.dart';
+import 'package:klavidor_core/features/import/import_file.dart';
+import 'package:klavidor_core/features/import/importers.dart';
+import 'package:klavidor_core/features/import/password_managers.dart';
+import 'package:klavidor_core/models/custom_field.dart';
+import 'package:klavidor_core/models/identity.dart';
+import 'package:klavidor_core/models/website_rule.dart';
 import 'package:test/test.dart';
 
 String _fixture(String name) => File('test/fixtures/import/managers/$name').readAsStringSync();

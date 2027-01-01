@@ -3,7 +3,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/account/kx1.dart';
+import 'package:klavidor_core/crypto/account/kx1.dart';
 import 'package:test/test.dart';
 
 import '../account/server_vectors.dart';

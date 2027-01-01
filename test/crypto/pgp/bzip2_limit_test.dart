@@ -6,8 +6,8 @@ library;
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/message.dart' show maxBzip2Output, maxUnpackedSize;
-import 'package:kemlock_core/crypto/keys/pgp.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/message.dart' show maxBzip2Output, maxUnpackedSize;
+import 'package:klavidor_core/crypto/keys/pgp.dart';
 import 'package:test/test.dart';
 
 import 'decrypt_test.dart' show throwsProblem;

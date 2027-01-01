@@ -3,7 +3,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:kemlock_core/models/report_settings.dart';
+import 'package:klavidor_core/models/report_settings.dart';
 import 'package:test/test.dart';
 
 ReportSettings _read(String text) => ReportSettings.fromJson(jsonDecode(text) as Map<String, Object?>);

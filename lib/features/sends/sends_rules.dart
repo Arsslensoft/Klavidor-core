@@ -5,7 +5,7 @@
 /// Pure Dart, no Flutter.
 library;
 
-import '../sync/kemlock/km_sends_api.dart';
+import '../sync/klavidor/km_sends_api.dart';
 import 'sends_recipient.dart';
 
 /// The wait a rate-limited answer asks for, in whole seconds, at least 1 and at most a minute: the server's limit is

@@ -1,6 +1,6 @@
 # Item version history and sync conflict copies
 
-This is the shared format of an item's earlier versions. It is read and written by kemlock-core (Dart), the
+This is the shared format of an item's earlier versions. It is read and written by klavidor-core (Dart), the
 Klavidor app and the browser extension (both on core). The Klavidor Server web vault (TypeScript) only has to
 keep the key and record its own edits when it saves an item (see section 6).
 
@@ -57,7 +57,7 @@ section 2's list (a pin or tag alone is no version); a save that leaves the cont
 content before is what the newest version holds already; an item's first save; a save that sets `history`
 itself (a restore).
 
-In kemlock-core this is done by `stampChanged`, which every change of the app and the extension already goes
+In klavidor-core this is done by `stampChanged`, which every change of the app and the extension already goes
 through, using `keepingChange` in `lib/models/item_history.dart`.
 
 A login's password history (`previousPasswords`) is unchanged and independent: it keeps the passwords alone,

@@ -4,7 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/import/importers.dart';
+import 'package:klavidor_core/features/import/importers.dart';
 import 'package:test/test.dart';
 
 typedef Json = Map<String, Object?>;

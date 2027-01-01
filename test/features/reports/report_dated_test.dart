@@ -4,17 +4,17 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kemlock_core/features/reports/report_dismiss.dart';
-import 'package:kemlock_core/features/reports/report_expiry.dart';
-import 'package:kemlock_core/features/reports/report_types.dart';
-import 'package:kemlock_core/features/sync/kemlock/km_kinds.dart';
-import 'package:kemlock_core/features/sync/sync_merge.dart' show SyncDoc, canonical;
-import 'package:kemlock_core/models/health_ignore.dart';
-import 'package:kemlock_core/models/identity.dart';
-import 'package:kemlock_core/models/json.dart';
-import 'package:kemlock_core/models/payment_card.dart';
-import 'package:kemlock_core/models/vault_key.dart';
-import 'package:kemlock_core/vault/vault_export.dart';
+import 'package:klavidor_core/features/reports/report_dismiss.dart';
+import 'package:klavidor_core/features/reports/report_expiry.dart';
+import 'package:klavidor_core/features/reports/report_types.dart';
+import 'package:klavidor_core/features/sync/klavidor/km_kinds.dart';
+import 'package:klavidor_core/features/sync/sync_merge.dart' show SyncDoc, canonical;
+import 'package:klavidor_core/models/health_ignore.dart';
+import 'package:klavidor_core/models/identity.dart';
+import 'package:klavidor_core/models/json.dart';
+import 'package:klavidor_core/models/payment_card.dart';
+import 'package:klavidor_core/models/vault_key.dart';
+import 'package:klavidor_core/vault/vault_export.dart';
 import 'package:test/test.dart';
 
 typedef Json = Map<String, Object?>;

@@ -1,7 +1,7 @@
 @TestOn('vm')
 library;
 
-import 'package:kemlock_core/crypto/keys/keys.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart';
 import 'package:test/test.dart';
 
 void main() {

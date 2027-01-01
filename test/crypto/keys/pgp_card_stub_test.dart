@@ -3,10 +3,10 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:kemlock_core/crypto/keys/keys.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/key_info.dart' show parseKeyPacket;
-import 'package:kemlock_core/crypto/keys/openpgp/packets.dart';
-import 'package:kemlock_core/crypto/keys/openpgp/writer.dart';
+import 'package:klavidor_core/crypto/keys/keys.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/key_info.dart' show parseKeyPacket;
+import 'package:klavidor_core/crypto/keys/openpgp/packets.dart';
+import 'package:klavidor_core/crypto/keys/openpgp/writer.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';

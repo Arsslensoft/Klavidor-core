@@ -25,8 +25,8 @@ import '../../crypto/account/argon2id.dart';
 import '../../crypto/account/encoding.dart';
 import '../../crypto/account/send.dart';
 import '../../crypto/attachment_format.dart';
-import '../sync/kemlock/km_api.dart';
-import '../sync/kemlock/km_sends_api.dart';
+import '../sync/klavidor/km_api.dart';
+import '../sync/klavidor/km_sends_api.dart';
 import 'send_link.dart';
 import 'sends_service.dart' show sendFileLimit;
 
@@ -108,7 +108,7 @@ String? shownSenderEmail(String? email) {
 class SendsRecipient {
   SendsRecipient({required this.clientFor, this.proofRunner = isolateArgon2id});
 
-  /// The gated client factory (`kemlockClientFactoryProvider`), asked with no pin.
+  /// The gated client factory (`klavidorClientFactoryProvider`), asked with no pin.
   final http.Client Function(String? pin) clientFor;
 
   /// Runs Argon2id for the password proof.
